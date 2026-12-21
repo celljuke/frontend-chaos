@@ -18,7 +18,7 @@ export {
   type Profile,
 } from "@frontend-chaos/core";
 export { localOrigin, decisions } from "@frontend-chaos/network";
-export { stress, inspect, type Issue } from "@frontend-chaos/ui";
+export { stress, inspect, summarize, type Issue } from "@frontend-chaos/ui";
 export type Plan = z.input<typeof sessionSchema>;
 export type Action = z.input<typeof action>;
 export type Rule = z.input<typeof rule>;

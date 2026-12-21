@@ -6,14 +6,18 @@ import {
   runScenario,
   parseScenario,
   decisions,
+  inspect,
+  summarize,
 } from "../../dist/packages/playwright/src/index.js";
 import {
   load,
   pageFor,
   execute,
   replayData,
+  compare,
+  spec,
 } from "../../dist/packages/reporter/src/index.js";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 const input = () => load("skills/frontend-chaos/scenarios/pending.json");
 test("seeded failures and jitter are reproducible", () => {
   const plan = input();
@@ -67,15 +71,128 @@ describe("resilience controls", () => {
   test("layout stress finds clipped text", async () => {
     const r = await run({
       name: "layout",
-      path: "/",
+      path: "/fixture",
       steps: [
         { op: "viewport", width: 340, height: 650 },
-        { op: "stress", selector: "h1", profile: "names" },
+        { op: "stress", selector: "#label", profile: "names" },
       ],
       expect: { selector: "body", maxIssues: 0 },
     });
     assert.equal(r.status, "fail", JSON.stringify(r));
     assert.ok(r.issues.length);
+  });
+  test("native text scrolling is valid, outer overflow and label clipping still count", async () => {
+    const page = await pageFor(browser, server.origin);
+    try {
+      await page.setContent(
+        '<main style="width:120px"><input type="search" style="width:100px"><div id="label" style="width:80px;overflow:hidden">' +
+          "W".repeat(50) +
+          "</div></main>",
+      );
+      await page.fill("input", "x".repeat(100));
+      const issues = await page.locator("body").evaluate(inspect);
+      assert.deepEqual(
+        issues.map((i) => i.target),
+        ["#label"],
+      );
+      assert.equal(issues[0].severity, "error");
+      await page.addStyleTag({
+        content: "input {width:2000px} #label {overflow:visible}",
+      });
+      const wide = await page.locator("body").evaluate(inspect);
+      const result = summarize(wide);
+      assert.ok(
+        wide.some((i) => i.target === "input" && i.kind === "outside-viewport"),
+      );
+      assert.ok(result.warnings > 0 && result.errors > 0);
+      assert.ok(result.groups.length < wide.length);
+      assert.ok(result.groups.every((g) => g.hint));
+    } finally {
+      await page.close();
+    }
+  });
+  test("warning threshold is opt-in and leaves evidence intact", async () => {
+    const scenario = {
+      name: "warning",
+      path: "/fixture",
+      expect: { selector: "#offscreen", maxIssues: 0 },
+    };
+    const strict = await run(scenario);
+    assert.equal(strict.status, "fail");
+    const relaxed = await run({
+      ...scenario,
+      expect: { ...scenario.expect, minSeverity: "error" },
+    });
+    assert.equal(relaxed.status, "pass");
+    assert.equal(relaxed.warnings, 1);
+    assert.equal(relaxed.actual, 0);
+  });
+  for (const [name, width, height] of [
+    ["mobile-long-result", 375, 800],
+    ["desktop-long-result", 1280, 800],
+    ["mobile-long-names", 340, 650],
+    ["desktop-names", 1280, 800],
+  ]) {
+    test(name + " retains the single-line search field", async () => {
+      const city = "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch";
+      const names = name.endsWith("names");
+      const plan = {
+        name,
+        path: "/",
+        requests: names
+          ? []
+          : [
+              {
+                id: "long",
+                url: "/search?q=" + city,
+                response: { kind: "json", body: { result: city } },
+              },
+            ],
+        steps: [
+          { op: "viewport", width, height },
+          ...(names
+            ? [{ op: "stress", selector: "body", profile: "names" }]
+            : [
+                { op: "fill", selector: "#query", value: city },
+                { op: "hold", id: "long" },
+                { op: "release", id: "long" },
+                { op: "wait", selector: "#status", text: "Settled" },
+              ]),
+        ],
+        expect: { selector: "body", maxIssues: 0 },
+      };
+      const page = await pageFor(browser, server.origin);
+      try {
+        const r = await runScenario(page, server.origin, plan);
+        assert.equal(r.status, "pass", JSON.stringify(r));
+        assert.equal(await page.locator("input#query").count(), 1);
+        if (!names)
+          assert.equal(await page.locator("#fixed").innerText(), city);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+  test("compare embeds masked evidence and rejects changed assertions", async () => {
+    const plan = { ...input(), mask: ["#query"] };
+    const left = await execute(browser, server.origin, plan, {
+      screenshot: true,
+    });
+    const right = await execute(browser, server.origin, plan, {
+      screenshot: true,
+    });
+    const file = compare(left.dir, right.dir).file;
+    const html = readFileSync(file, "utf8");
+    assert.equal(html.match(/data:image\/png;base64/g)?.length, 2);
+    const other = await execute(browser, server.origin, {
+      ...plan,
+      expect: { selector: "#fixed", text: "wrong" },
+    });
+    assert.throws(() => compare(left.dir, other.dir), /identical/);
+    assert.match(
+      spec({ ...plan, expect: { selector: "body", maxIssues: 0 } }, true),
+      /executePlan/,
+    );
   });
   test("live GET and trace, masks guard", async () => {
     const p = input();

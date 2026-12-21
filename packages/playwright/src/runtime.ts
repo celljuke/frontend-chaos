@@ -6,7 +6,7 @@ import type {
   Rule,
   Plan,
 } from "@frontend-chaos/core";
-import { stress, inspect, type Issue } from "@frontend-chaos/ui";
+import { stress, inspect, summarize, type Issue } from "@frontend-chaos/ui";
 import {
   localOrigin,
   decisions,
@@ -275,7 +275,10 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
         const hits = await target.evaluate(inspect, null, { timeout });
         issues.push(...hits);
         expected = expect.maxIssues;
-        actual = hits.length;
+        actual =
+          expect.minSeverity === "error"
+            ? hits.filter((i) => i.severity === "error").length
+            : hits.length;
         pass = actual <= expected;
       } else {
         expected = expect.text;
@@ -292,6 +295,7 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
       events,
       timeline,
       issues,
+      ...summarize(issues),
       requests: summary(),
     };
   }

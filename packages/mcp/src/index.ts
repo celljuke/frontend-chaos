@@ -21,6 +21,8 @@ import {
 } from "@frontend-chaos/core";
 import {
   description,
+  compare,
+  digest,
   execute,
   newDir,
   pageFor,
@@ -32,7 +34,7 @@ import {
 } from "@frontend-chaos/reporter";
 
 export async function start() {
-  const server = new McpServer({ name: "frontend-chaos", version: "0.4.0" });
+  const server = new McpServer({ name: "frontend-chaos", version: "0.4.1" });
   const origin = localOrigin(
     process.env.CHAOS_ORIGIN ?? "http://127.0.0.1:4173",
   );
@@ -72,9 +74,9 @@ export async function start() {
     if (history.size >= 100) history.delete(history.keys().next().value!);
     history.set(run, scenario);
   }
-  async function run(input: unknown) {
+  async function run(input: unknown, screenshot = false) {
     const plan = parseScenario(input);
-    const report = await execute(await ensure(), origin, plan);
+    const report = await execute(await ensure(), origin, plan, { screenshot });
     remember(report.dir, plan);
     return report;
   }
@@ -145,19 +147,29 @@ export async function start() {
   tool(
     "run",
     "Execute a complete scenario on the configured test origin. Writes local run evidence.",
-    { scenario: object },
-    ({ scenario }) => run(scenario),
+    { scenario: object, screenshot: z.boolean().optional() },
+    ({ scenario, screenshot }) => run(scenario, screenshot),
   );
   tool(
     "replay",
     "Replay a run by its dir from this server process.",
-    { dir: id },
-    ({ dir }) => {
+    { dir: id, screenshot: z.boolean().optional() },
+    ({ dir, screenshot }) => {
       if (!history.has(dir))
         throw Error(
           "Unknown run. Use the CLI for saved runs from previous sessions.",
         );
-      return run(history.get(dir));
+      return run(history.get(dir), screenshot);
+    },
+  );
+  tool(
+    "compare",
+    "Create a local side-by-side report for two runs of the same scenario. Request screenshot on both runs.",
+    { before: id, after: id },
+    ({ before, after }) => {
+      if (!history.has(before) || !history.has(after))
+        throw Error("Unknown run in this session");
+      return compare(before, after);
     },
   );
   tool(
@@ -250,7 +262,13 @@ export async function start() {
       const dir = newDir(plan.name);
       await evidence(page, dir, plan.mask);
       save(join(dir, "scenario.json"), json(plan));
-      const result = { ...report, origin, dir, screenshot: true };
+      const result = {
+        ...report,
+        origin,
+        dir,
+        fingerprint: digest(plan),
+        screenshot: true,
+      };
       save(join(dir, "report.json"), json(result));
       remember(dir, plan);
       await stop();

@@ -20,6 +20,13 @@ cli export skills/frontend-chaos/scenarios/race-fixed.json "$work/fixed.spec.mjs
 pnpm exec playwright test "$work/fixed.spec.mjs" --reporter=list
 cli export skills/frontend-chaos/scenarios/race-fixed.json "$work/standalone.spec.mjs" --standalone
 pnpm exec playwright test "$work/standalone.spec.mjs" --reporter=list
+test "$(wc -l < "$work/standalone.spec.mjs")" -lt 60
+cli export skills/frontend-chaos/scenarios/race-broken.json "$work/broken.spec.mjs" --standalone
+assert_failure pnpm exec playwright test "$work/broken.spec.mjs" --reporter=list > "$work/broken.log" 2>&1
+grep -q Paris "$work/broken.log"
+grep -q London "$work/broken.log"
+cli export skills/frontend-chaos/examples/mobile-labels.json "$work/layout.spec.mjs" --standalone
+pnpm exec playwright test "$work/layout.spec.mjs" --reporter=list
 mkdir "$work/suite"
 cp skills/frontend-chaos/scenarios/race-fixed.json "$work/suite/"
 GITHUB_STEP_SUMMARY="$work/summary" cli suite "$work/suite" "$origin" --summary

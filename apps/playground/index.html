@@ -47,6 +47,25 @@
       grid-template-columns: 1fr 1fr;
       gap: 18px;
     }
+    section > * {
+      min-width: 0;
+    }
+    header,
+    h1,
+    h2,
+    p,
+    label,
+    small,
+    output,
+    li,
+    #status,
+    button {
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+    button {
+      white-space: normal;
+    }
     input,
     button {
       font: inherit;

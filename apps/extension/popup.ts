@@ -1,5 +1,5 @@
 import { panel } from "./panel.js";
-import { stress, inspect } from "@frontend-chaos/ui";
+import { stress, inspect, summarize } from "@frontend-chaos/ui";
 const $ = (id: string) => document.querySelector<HTMLInputElement>("#" + id)!;
 async function operate(action: string, id: number | null = null) {
   try {
@@ -32,12 +32,28 @@ async function operate(action: string, id: number | null = null) {
       const selector = $("selector").value;
       if (action === "apply") await run(stress, [selector, $("profile").value]);
       const issues = await run(inspect, [selector]);
+      const { errors, warnings, groups } = summarize(issues);
       $("result").textContent =
-        issues.length +
-        " possible issues\n" +
-        issues
+        errors +
+        " errors, " +
+        warnings +
+        " warnings · " +
+        groups.length +
+        " groups\n" +
+        groups
           .slice(0, 40)
-          .map((i) => i.kind + " " + i.target)
+          .map(
+            (g) =>
+              g.severity +
+              " · " +
+              g.kind +
+              " " +
+              g.target +
+              " (" +
+              g.count +
+              ")\n" +
+              g.hint,
+          )
           .join("\n");
       return;
     }

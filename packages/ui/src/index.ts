@@ -1,4 +1,6 @@
 export type Issue = {
+  severity: "error" | "warning";
+  group: string;
   kind: string;
   target: string;
   pixels?: number;
@@ -47,14 +49,21 @@ export function inspect(input: Element | string) {
     typeof input === "string" ? document.querySelector(input) : input;
   if (!root) throw Error("Missing target");
   const issues: Issue[] = [];
+  const nodes: Element[] = [];
   const label = (el: Element) =>
     el.id
       ? "#" + el.id
       : el.tagName.toLowerCase() +
-        "." +
-        [...el.classList].slice(0, 2).join(".");
-  const add = (kind: string, el: Element, more: Partial<Issue> = {}) =>
-    issues.push({ kind, target: label(el), ...more });
+        [...el.classList]
+          .slice(0, 2)
+          .map((c) => "." + c)
+          .join("");
+  const add = (kind: string, el: Element, more: Partial<Issue> = {}) => {
+    nodes.push(el);
+    const severity =
+      kind === "outside-viewport" || kind === "overlap" ? "warning" : "error";
+    issues.push({ kind, target: label(el), severity, group: "", ...more });
+  };
   const all = [root, ...root.querySelectorAll("*")];
   for (const el of all) {
     const style = getComputedStyle(el),
@@ -70,7 +79,15 @@ export function inspect(input: Element | string) {
     )
       add("invisible-control", el);
     if (!box.width || !box.height) continue;
+    // Single-line text controls scroll their value internally, even when
+    // Chromium reports overflow: clip. Still inspect their outer bounds.
+    const scrollsValue =
+      el instanceof HTMLInputElement &&
+      ["text", "search", "email", "url", "tel", "password", "number"].includes(
+        el.type,
+      );
     if (
+      !scrollsValue &&
       el.clientWidth &&
       el.scrollWidth > el.clientWidth + 1 &&
       !["scroll", "auto"].includes(style.overflowX)
@@ -102,5 +119,67 @@ export function inspect(input: Element | string) {
           add("overlap", controls[i], { with: label(other) });
       }
   }
+  // Attribute propagated horizontal overflow to the deepest affected branch.
+  // Keep siblings independent and leave each raw measurement available.
+  const horizontal = new Map<Element, number>();
+  const groups = new Map<Element, string>();
+  const overflow = (i: Issue) =>
+    i.kind === "overflow" ||
+    i.kind === "clipped" ||
+    i.kind === "outside-viewport";
+  for (const [n, i] of issues.entries())
+    if (overflow(i) && !horizontal.has(nodes[n])) horizontal.set(nodes[n], n);
+  for (const [el, n] of [...horizontal].reverse()) {
+    const child = [...el.children].find((c) => groups.has(c));
+    groups.set(
+      el,
+      (child && issues[n].kind === "overflow"
+        ? groups.get(child)
+        : undefined) ?? "x" + n,
+    );
+  }
+  for (const [n, i] of issues.entries()) {
+    const el = nodes[n];
+    const parent = el.parentElement;
+    if (i.kind === "outside-viewport" && parent && groups.has(parent))
+      groups.set(el, groups.get(parent)!);
+    i.group = overflow(i) ? groups.get(el)! : "issue" + n;
+  }
   return issues;
+}
+
+export function summarize(issues: Issue[]) {
+  const buckets = new Map<string, Issue[]>();
+  for (const item of issues) {
+    const list = buckets.get(item.group) ?? [];
+    list.push(item);
+    buckets.set(item.group, list);
+  }
+  const hints: Record<string, string> = {
+    overflow:
+      "Check intrinsic widths. Try min-width: 0 on flex or grid children and overflow-wrap: anywhere on long labels.",
+    clipped:
+      "Check constrained widths and wrapping. Preserve readable text and native control semantics.",
+    "outside-viewport":
+      "Check the nearest container width and positioning. Verify whether off-screen placement is intentional.",
+    "vertical-clip": "Check fixed heights and line height with larger fonts.",
+    "broken-image": "Check the image response and fallback.",
+    "invisible-control":
+      "Check visibility and dimensions before changing an intentionally hidden control.",
+    overlap: "Check sibling spacing, wrapping and stacking at this viewport.",
+  };
+  const groups = Array.from(buckets, ([id, items]) => {
+    const cause =
+      items.filter((i) => i.severity === "error").at(-1) ?? items[0];
+    return {
+      id,
+      kind: cause.kind,
+      target: cause.target,
+      severity: cause.severity,
+      count: items.length,
+      hint: hints[cause.kind] ?? "Inspect this element visually.",
+    };
+  });
+  const errors = issues.filter((i) => i.severity === "error").length;
+  return { errors, warnings: issues.length - errors, groups };
 }

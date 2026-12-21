@@ -17,10 +17,6 @@ test("README scenarios match their documented outcomes", async (t) => {
   assert.equal(examples.length, 3);
   for (const plan of examples) {
     const report = await execute(browser, server.origin, plan);
-    assert.equal(
-      report.status,
-      plan.name === "mobile-labels" ? "fail" : "pass",
-      JSON.stringify(report),
-    );
+    assert.equal(report.status, "pass", JSON.stringify(report));
   }
 });

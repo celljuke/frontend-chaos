@@ -106,3 +106,10 @@ The field triggers a GET per edit. London must remain selected after both reques
 ## Local resources
 
 Use [the scenario guide](references/authoring.md) to select a control. The scenarios directory contains the seven playground checks. The examples directory contains complete retry, streaming and layout plans for /fixture. Copy a plan into the target project before editing it.
+
+## Repair without changing the intended interaction
+
+- Reproduce twice. Review the screenshot, severity and related findings before editing. A group is a hypothesis. Check its deepest affected element and the parent constraints.
+- Preserve native roles, keyboard behavior, focus, accessible names and form submission. Keep single-line search fields single-line. Internal scrolling of a long input value is expected. Verify that the control itself fits the viewport.
+- Never swap input for textarea, hide overflow, weaken maxIssues, change the severity threshold or remove content just to pass. If the only remaining finding is intentional behavior, report the scanner limitation and stop.
+- Capture both runs with screenshot enabled and identical masks. Use chaos_compare in one MCP session or frontend-chaos compare BEFORE_DIR AFTER_DIR. Verify the original assertion and controls before reporting a fix. Keep screenshots and comparison files private.

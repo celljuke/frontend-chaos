@@ -61,7 +61,17 @@ describe("MCP stdio", () => {
         expect: { selector: "#fixed", text: "Try again" },
       });
       assert.equal(capture.status, "pass");
-      assert.equal((await call("replay", { dir: capture.dir })).status, "pass");
+      const replay = await call("replay", {
+        dir: capture.dir,
+        screenshot: true,
+      });
+      assert.equal(replay.status, "pass");
+      assert.equal(replay.screenshot, true);
+      assert.match(
+        (await call("compare", { before: capture.dir, after: replay.dir }))
+          .file,
+        /comparison.html$/,
+      );
       await call("close_session");
     },
   );

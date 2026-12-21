@@ -1,3 +1,5 @@
+import { readable } from "./readable.js";
+import { comparison, findings } from "./visual.js";
 import { suggest } from "@frontend-chaos/core";
 import { lstatSync } from "node:fs";
 import {
@@ -24,7 +26,7 @@ export const load = (file: string) =>
 export const save = (file: string, data: string) =>
   writeFileSync(file, data, { flag: "wx", mode: 0o600 });
 export const description = () => z.toJSONSchema(schema, { io: "input" });
-const digest = (x: unknown) =>
+export const digest = (x: unknown) =>
   createHash("sha256").update(json(x)).digest("hex");
 export function newDir(name: string) {
   mkdirSync(".frontend-chaos", { recursive: true, mode: 0o700 });
@@ -78,6 +80,7 @@ export function render(report: SavedReport) {
     escape(report.name + " / " + report.status) +
     "</h1>" +
     (report.screenshot ? '<img src="screen.png" alt="Browser evidence">' : "") +
+    findings(report) +
     "<pre>" +
     escape(json(report)) +
     "</pre>"
@@ -87,7 +90,7 @@ export async function execute(
   browser: Browser,
   origin: string,
   input: unknown,
-  { trace = false } = {},
+  { trace = false, screenshot = false } = {},
 ) {
   const plan = parseScenario(input);
   const page = await pageFor(browser, origin);
@@ -113,7 +116,7 @@ export async function execute(
       fingerprint: digest(plan),
       seed: plan.seed,
     };
-    if (result.status !== "pass")
+    if (screenshot || result.status !== "pass")
       await evidence(page, dir, plan.mask).then(
         () => (report.screenshot = true),
         () => (report.screenshot = false),
@@ -134,15 +137,32 @@ export function replayData(dir: string) {
     throw Error("Saved scenario changed. Use run instead.");
   return { scenario, origin: report.origin };
 }
+export function compare(before: string, after: string) {
+  const a = replayData(before).scenario,
+    b = replayData(after).scenario;
+  const fingerprint = digest(a);
+  if (fingerprint !== digest(b))
+    throw Error(
+      "Comparison requires identical scenarios, including assertions and masks.",
+    );
+  const { html, ...statuses } = comparison(before, after, a.name, fingerprint);
+  const file = join(newDir("comparison"), "comparison.html");
+  save(file, html);
+  return { file, fingerprint, ...statuses };
+}
 export function spec(input: unknown, standalone = false) {
   const plan = parseScenario(input);
+  const direct = standalone ? readable(plan) : undefined;
+  if (direct) return direct;
   const sources = standalone
     ? readFileSync(new URL("../../../standalone.mjs", import.meta.url), "utf8")
     : "";
   return `import {test,expect} from '@playwright/test'
 ${standalone ? sources : "import {runScenario as executePlan} from 'frontend-chaos'"}
 test.use({serviceWorkers:'block'})
-const scenario=JSON.parse(${JSON.stringify(json(plan))})
+const scenario=JSON.parse(String.raw\`${json(plan)
+    .replaceAll("\`", "\\u0060")
+    .replaceAll("$" + "{", "\\u0024{")}\`)
 test(scenario.name,async ({page})=>{
  const report=await executePlan(page,process.env.CHAOS_ORIGIN || 'http://127.0.0.1:4173',scenario)
  expect(report.status,JSON.stringify(report)).toBe('pass')

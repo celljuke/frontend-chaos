@@ -66,7 +66,11 @@ export const action = z.discriminatedUnion("op", [
 ]);
 export const assertion = z.union([
   z.strictObject({ ...selector, text: z.string() }),
-  z.strictObject({ ...selector, maxIssues: count }),
+  z.strictObject({
+    ...selector,
+    maxIssues: count,
+    minSeverity: z.enum(["warning", "error"]).optional(),
+  }),
   z.strictObject({ url: path, method: rule.shape.method, count }),
 ]);
 export const schema = z.strictObject({

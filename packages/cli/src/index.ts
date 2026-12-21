@@ -6,6 +6,7 @@ import { chromium } from "playwright";
 import { serve } from "@frontend-chaos/playground";
 import {
   execute,
+  compare,
   json,
   description,
   catalog,
@@ -20,9 +21,9 @@ const args = process.argv.slice(2);
 const [command, arg, extra] = args.filter((a) => !a.startsWith("--"));
 const usage = `frontend-chaos demo | serve | init [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
 frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]
-frontend-chaos run FILE ORIGIN [--trace] | replay RUN_DIR [ORIGIN]
+frontend-chaos run FILE ORIGIN [--trace] [--screenshot] | replay RUN_DIR [ORIGIN] [--screenshot]
 frontend-chaos suite DIR ORIGIN [--diff=HEAD] [--trace] [--summary]
-frontend-chaos report RUN_DIR | export FILE OUT.spec.mjs [--standalone]`;
+frontend-chaos compare BEFORE_DIR AFTER_DIR | report RUN_DIR | export FILE OUT.spec.mjs [--standalone]`;
 async function main() {
   if (!command || ["help", "--help", "-h"].includes(command))
     return console.log(usage);
@@ -49,6 +50,10 @@ async function main() {
     );
   if (command === "diff")
     return console.log(json(affected(catalog(arg), extra)));
+  if (command === "compare") {
+    if (!arg || !extra) throw Error(usage);
+    return console.log(json(compare(arg, extra)));
+  }
   if (command === "report")
     return console.log(readFileSync(join(arg, "report.json"), "utf8"));
   if (command === "export") {
@@ -80,6 +85,7 @@ async function main() {
     for (const { plan } of entries) {
       const result = await execute(browser, origin, plan, {
         trace: args.includes("--trace"),
+        screenshot: args.includes("--screenshot"),
       });
       reports.push(result);
       if (demo && plan.name === "race-broken") {

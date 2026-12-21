@@ -144,12 +144,12 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     rules.map(({ id, route, done, cancelled, delay, fail }) => ({
       id,
       state: cancelled
-        ? "cancelled"
+        ? ("cancelled" as const)
         : done
-          ? "released"
+          ? ("released" as const)
           : route
-            ? "pending"
-            : "waiting",
+            ? ("pending" as const)
+            : ("waiting" as const),
       delay,
       fail,
     }));
@@ -161,16 +161,14 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     };
     switch (s.op) {
       case "upload":
-        await page
-          .locator(s.selector)
-          .setInputFiles(
-            {
-              name: s.name,
-              mimeType: s.mime,
-              buffer: Buffer.alloc(s.bytes, 65),
-            },
-            { timeout },
-          );
+        await page.locator(s.selector).setInputFiles(
+          {
+            name: s.name,
+            mimeType: s.mime,
+            buffer: Buffer.alloc(s.bytes, 65),
+          },
+          { timeout },
+        );
         break;
       case "click":
         await page.locator(s.selector).click({ timeout });

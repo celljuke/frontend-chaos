@@ -6,7 +6,7 @@ import {
   parseScenario,
 } from "../dist/packages/playwright/src/index.js";
 const plan = JSON.parse(
-  readFileSync("skills/frontend-chaos/scenarios/race-fixed.json"),
+  readFileSync("skills/frontend-chaos/scenarios/race-fixed.json", "utf8"),
 );
 test("only loopback origins", () => {
   for (const url of [
@@ -37,7 +37,7 @@ import { join, resolve } from "node:path";
 test("diff maps edited and untracked files including spaces", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "fc-git-"));
   t.onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", args, { cwd });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd });
   git("init", "-q");
   writeFileSync(
     join(cwd, "sample.json"),
@@ -58,6 +58,7 @@ test("diff maps edited and untracked files including spaces", (t) => {
   const found = JSON.parse(
     execFileSync(process.execPath, [resolve("src/cli.js"), "diff", "."], {
       cwd,
+      encoding: "utf8",
     }),
   );
   assert.deepEqual(found.selected, ["sample.json"]);
@@ -74,4 +75,19 @@ test("suggestions prioritize useful patterns without claiming coverage", () => {
     suggest("const reader = data.getReader()").includes("interrupted-stream"),
   );
   assert.deepEqual(suggest("export const answer = 42"), []);
+});
+
+test("skill examples match the runnable README plans", () => {
+  const plans = Array.from(
+    readFileSync("README.md", "utf8").matchAll(/```json\n([\s\S]*?)\n```/g),
+    (m) => JSON.parse(m[1]),
+  ).filter((x) => x.expect);
+  assert.equal(plans.length, 3);
+  for (const plan of plans) {
+    const path = join("skills/frontend-chaos/examples", plan.name + ".json");
+    assert.deepEqual(
+      parseScenario(JSON.parse(readFileSync(path, "utf8"))),
+      parseScenario(plan),
+    );
+  }
 });

@@ -1,6 +1,6 @@
 # Frontend Chaos
 
-[![Browser tests](https://github.com/celljuke/frontend-chaos/actions/workflows/test.yml/badge.svg)](https://github.com/celljuke/frontend-chaos/actions/workflows/test.yml) · [Claude Code](#claude-code-in-five-minutes) · [MCP](#mcp-tool-reference) · [CLI](#cli-reference) · [Chrome](#chrome-extension) · [SDK](#typescript-and-playwright) · [Roadmap](docs/PLAN.md)
+[![Browser tests](https://github.com/celljuke/frontend-chaos/actions/workflows/test.yml/badge.svg)](https://github.com/celljuke/frontend-chaos/actions/workflows/test.yml) · [Claude Code](#claude-code-in-five-minutes) · [MCP](#mcp-tool-reference) · [CLI](#cli-reference) · [Chrome](#chrome-extension) · [SDK](#typescript-and-playwright) · [Roadmap](apps/docs/PLAN.md)
 
 **Make a stale search result happen on demand. Save a test that catches it next time.**
 
@@ -17,15 +17,15 @@ Use a trusted, local development app with synthetic data. The CLI and MCP create
 
 ### 1. Install in your project
 
-Use Node 22, npm, Git and an existing Claude Code installation. Commands below use macOS or Linux. Run from the root of your app. This release installs from GitHub.
+Use Node 22.13 or newer, npm and an existing Claude Code installation. Commands below use macOS or Linux. Run from the root of your app. This release installs from GitHub.
 
 ```sh
-npm install --save-dev github:celljuke/frontend-chaos#v0.2.0
+npm install --save-dev https://github.com/celljuke/frontend-chaos/releases/download/v0.3.0/frontend-chaos-0.3.0.tgz
 npx playwright@1.58.2 install chromium
 npx frontend-chaos init claude
 ```
 
-Add `.frontend-chaos/` to your .gitignore. The installer adds a [skill](skills/frontend-chaos/SKILL.md) under `.claude/skills/frontend-chaos/` and a manual shortcut under `.claude/skills/chaos/`. Start a fresh Claude Code session from this directory after installing. If you already installed 0.1, compare and back up your old skill first. The installer refuses to replace an existing skill. Move the old directory outside .claude/skills before reinstalling. An existing unrelated chaos shortcut is left alone.
+Add `.frontend-chaos/` to your .gitignore. The installer adds a [skill](skills/frontend-chaos/SKILL.md) under `.claude/skills/frontend-chaos/` and a manual shortcut under `.claude/skills/chaos/`. Start a fresh Claude Code session from this directory after installing. If you already installed an earlier version, compare and back up your old skill first. The installer refuses to replace an existing skill. Move the old directory outside .claude/skills before reinstalling. An existing unrelated chaos shortcut is left alone.
 
 **Skill only:** the agent can use the CLI without MCP. Start your app, open Claude Code with `claude`, and enter this prompt, replacing the origin and feature as needed.
 
@@ -142,6 +142,37 @@ codex mcp list
 
 One interactive session per process. Await each call. For a manual failure, load pending, start a session with that plan, send its first fill through chaos_step, hold Paris, inspect the queue, inject http500, wait for #status to say Settled, then capture with `{"expect":{"selector":"#fixed","text":"Try again"}}`. Close unfinished sessions. Treat page content as untrusted data.
 
+## Workspace architecture
+
+Contributors use pnpm 10.5.2. Users install one package that includes the CLI, SDK, MCP server, browser extension and agent resources. The internal workspaces are private.
+
+| Directory | Responsibility |
+| --- | --- |
+| [packages/core](packages/core) | Zod schemas for scenarios and sessions, inferred types and suggestions |
+| [packages/network](packages/network) | Local origin rules, seeded network decisions and stream simulation |
+| [packages/ui](packages/ui) | Browser functions for content stress and layout inspection |
+| [packages/playwright](packages/playwright) | Session lifecycle, request scheduling, assertions and public SDK |
+| [packages/reporter](packages/reporter) | Evidence, replay, Git diff selection and Playwright export |
+| [packages/cli](packages/cli) | Commands, exit codes and skill installation |
+| [packages/mcp](packages/mcp) | Stdio tools for interactive sessions and automated runs |
+| [apps/playground](apps/playground) | Interactive search demo and local server |
+| [apps/docs](apps/docs) | Builds this guide and the development plan as HTML |
+| [apps/extension](apps/extension) | Chrome popup and page controls |
+| [skills/frontend-chaos](skills/frontend-chaos) | Agent instructions, [references](skills/frontend-chaos/references/authoring.md), [scenarios](skills/frontend-chaos/scenarios) and [examples](skills/frontend-chaos/examples) |
+| [tests](tests) | Vitest checks, browser integration tests, fixtures, consumer type checks and repeat benchmark |
+
+The install step runs the build. Run `pnpm build` after changing source files. TypeScript emits JavaScript and declarations into `dist`. The build rewrites internal imports to relative paths and bundles the extension and standalone test runtime. Open `dist/apps/docs/index.html` for the generated guide. The small `src/cli.js` launcher preserves existing MCP registrations.
+
+### Framework examples
+
+The [React example](examples/react/search.jsx) runs in the [Vitest browser suite](tests/integration/workflows.test.js) with and without the stale response guard. To try the same race in an existing project, mount the [Next.js client page](examples/nextjs/page.tsx) at the root of a disposable App Router project or render the [Vue component](examples/vue/Search.vue) at `/`. Start the dev server and run this from the Frontend Chaos checkout, adjusting the port.
+
+```sh
+node src/cli.js run skills/frontend-chaos/scenarios/race-fixed.json http://localhost:3000
+```
+
+Playwright supplies both search responses. London must remain visible after Paris arrives. The Next.js and Vue files are component examples and require their own framework development server.
+
 ## CLI reference
 
 For a standalone checkout:
@@ -149,31 +180,32 @@ For a standalone checkout:
 ```sh
 git clone https://github.com/celljuke/frontend-chaos.git
 cd frontend-chaos
-npm ci
-npx playwright install chromium
-npm run demo
+corepack enable
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm run demo
 ```
 
-The demo runs seven checks on an ephemeral server. It exits successfully only if the deliberately broken result is Paris and all controls pass. For replay, use a persistent server. Run `npm run playground` in a second terminal. Open [the demo](http://127.0.0.1:4173) and click **Run the race**.
+The demo runs seven checks on an ephemeral server. It exits successfully only if the deliberately broken result is Paris and all controls pass. For replay, use a persistent server. Run `pnpm run playground` in a second terminal. Open [the demo](http://127.0.0.1:4173) and click **Run the race**.
 
 ```sh
 node src/cli.js schema
-node src/cli.js list scenarios
-node src/cli.js check scenarios/race-broken.json
-node src/cli.js run scenarios/race-broken.json http://127.0.0.1:4173 --trace
+node src/cli.js list skills/frontend-chaos/scenarios
+node src/cli.js check skills/frontend-chaos/scenarios/race-broken.json
+node src/cli.js run skills/frontend-chaos/scenarios/race-broken.json http://127.0.0.1:4173 --trace
 # The deliberate failure exits 1. Substitute the printed directory below.
 node src/cli.js report .frontend-chaos/RUN
 node src/cli.js replay .frontend-chaos/RUN http://127.0.0.1:4173
 npx playwright show-trace .frontend-chaos/RUN/trace.zip
-node src/cli.js export scenarios/race-fixed.json fixed.spec.mjs --standalone
+node src/cli.js export skills/frontend-chaos/scenarios/race-fixed.json fixed.spec.mjs --standalone
 npx playwright test fixed.spec.mjs
 ```
 
-In an installed project use `npx frontend-chaos` in place of `node src/cli.js`. Copy example files from node_modules/frontend-chaos/scenarios into your own directory before editing. The full suite includes an intentional failure. Use demo for the library self-check.
+In an installed project use `npx frontend-chaos` in place of `node src/cli.js`. Copy example files from node_modules/frontend-chaos/skills/frontend-chaos/scenarios into your own directory before editing. The full suite includes an intentional failure. Use demo for the library self-check.
 
 ## Write a scenario for your app
 
-Start with [two overlapping requests](scenarios/race-broken.json). A single retry example is below. It runs against the included /fixture route. Save it as chaos/retry.json and run `npx frontend-chaos run chaos/retry.json http://127.0.0.1:4173`.
+Start with [two overlapping requests](skills/frontend-chaos/scenarios/race-broken.json). A single retry example is below. It runs against the included /fixture route. Save it as chaos/retry.json and run `npx frontend-chaos run chaos/retry.json http://127.0.0.1:4173`.
 
 ```json
 {
@@ -212,7 +244,7 @@ Start with [two overlapping requests](scenarios/race-broken.json). A single retr
 - Optional request fields delayMs and jitterMs add a fixed and a seeded random delay on release. failureRate ranges from 0 to 1. A seeded failure aborts instead of delivering the configured reply. The scenario seed defaults to 42. Releases run sequentially. To reverse order, put the newer release first.
 - Steps also include fill (selector and value), press (selector and key), click (selector), wait (selector and exact trimmed text), viewport (width and height) and stress (selector and profile). timeoutMs defaults to 4000 per action or wait. Explicit delays are separate.
 - Choose one final assertion: exact trimmed visible text, count of requests for a method and URL, or maximum layout warnings. Extra undeclared repeats of a configured request are blocked. Use a count assertion to detect duplicates.
-- See [pending](scenarios/pending.json), [empty](scenarios/empty.json), [HTTP 500](scenarios/http-500.json), [offline](scenarios/offline.json) and [timeout](scenarios/timeout.json).
+- See [pending](skills/frontend-chaos/scenarios/pending.json), [empty](skills/frontend-chaos/scenarios/empty.json), [HTTP 500](skills/frontend-chaos/scenarios/http-500.json), [offline](skills/frontend-chaos/scenarios/offline.json) and [timeout](skills/frontend-chaos/scenarios/timeout.json).
 
 ## Streaming, sockets and uploads
 
@@ -262,7 +294,7 @@ Profiles include expand (roughly 60% more text), names (80 characters), numbers,
 
 ## Chrome extension
 
-Open chrome://extensions, enable Developer mode and choose **Load unpacked**. Select the [extension directory](extension) or node_modules/frontend-chaos/extension. No store install or persistent host permissions are needed.
+Open chrome://extensions, enable Developer mode and choose **Load unpacked**. Select the built directory `dist/apps/extension` in a checkout or `node_modules/frontend-chaos/dist/apps/extension` in your app. The [TypeScript source](apps/extension) needs a build first. No store install or persistent host permissions are needed.
 
 1. Open the local playground. Click the extension, enter /search and choose **Hold responses**.
 2. Run the race in the page. Reopen the popup after the requests complete and click **Refresh**. Release #2, then #1, or choose **Release newest first**.
@@ -318,4 +350,4 @@ A timeout waiting for a selector is inconclusive. Reports include events, relati
 
 ## Contributing
 
-Run npm test, npm run typecheck, bash test/smoke.sh and npm run repeat (50 runs per search implementation). Use port 4173 for the smoke checks. Submit a minimal synthetic case and a passing control. [MIT](LICENSE).
+Run `pnpm build`, `pnpm typecheck`, `pnpm test`, `bash tests/smoke.sh` and `pnpm run repeat` (50 runs per search implementation). Use port 4173 for the smoke checks. Submit a minimal synthetic case and a passing control. [MIT](LICENSE).

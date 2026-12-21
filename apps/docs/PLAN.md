@@ -1,23 +1,23 @@
 # Frontend Chaos · Open-source development plan
 
-## Release 0.2
+## Release 0.3
 
 A user should be able to trigger a timing failure, inspect evidence, keep a regression test and rerun it after a fix. A coding agent can plan the interaction. A browser must supply the observation. All capabilities below run locally or in a user's CI.
 
 | Area            | Delivered                                                                                                                      | Verification                                                                                           |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| HTTP scheduling | Exact paths, occurrence IDs, manual ordering, cancellation, delay, seeded jitter and failures, count assertions, mocked writes | [Browser fixtures](../test/advanced.test.js)                                                           |
-| UI              | Eight content profiles, viewport, keyboard, layout heuristics, synthetic files                                                 | [Workflow tests](../test/workflows.test.js)                                                            |
-| Real-time       | Synthetic fetch chunks and WebSocket events, duplicate messages and disconnects                                                | [Test fixture](../demo/fixture.html)                                                                   |
-| SDK and CLI     | Type declarations, JSON Schema, run, suite, Git diff, pattern suggestions, summaries, replay and two export modes              | [Smoke checks](../test/smoke.sh)                                                                       |
-| Agents          | Claude Code shortcut, shared skill, MCP over stdio, interactive evidence collection                                            | [MCP client test](../test/mcp.test.js)                                                                 |
+| HTTP scheduling | Exact paths, occurrence IDs, manual ordering, cancellation, delay, seeded jitter and failures, count assertions, mocked writes | [Browser fixtures](../../tests/integration/advanced.test.js)                                                           |
+| UI              | Eight content profiles, viewport, keyboard, layout heuristics, synthetic files                                                 | [Workflow tests](../../tests/integration/workflows.test.js)                                                            |
+| Real-time       | Synthetic fetch chunks and WebSocket events, duplicate messages and disconnects                                                | [Test fixture](../../tests/fixtures/fixture.html)                                                                   |
+| SDK and CLI     | Type declarations, JSON Schema, run, suite, Git diff, pattern suggestions, summaries, replay and two export modes              | [Smoke checks](../../tests/smoke.sh)                                                                       |
+| Agents          | Claude Code shortcut, shared skill, MCP over stdio, interactive evidence collection                                            | [MCP client test](../../tests/integration/mcp.test.js)                                                                 |
 | Browser panel   | Local unpacked Chrome extension, fetch queue and DOM checks                                                                    | Page-side functions tested in Chromium. Manual popup and permission UX still need cross-version review |
-| Evidence        | Local HTML and JSON, fixture fingerprints, masks, optional Playwright trace                                                    | [Repeat benchmark](../test/repeat.js) and CI                                                           |
+| Evidence        | Local HTML and JSON, fixture fingerprints, masks, optional Playwright trace                                                    | [Repeat benchmark](../../tests/benchmarks/repeat.js) and CI                                                           |
 | Compatibility   | Local Chromium, vanilla playground and a React debounce fixture                                                                | No claim of certification for every editor, app framework or browser                                   |
 
 ## Acceptance and next checks
 
-1. Run npm ci, npm run typecheck, npm test, npm run demo, bash test/smoke.sh and npm run repeat. Require the broken search to return Paris and the guarded search London 50 times each. Keep traces and screenshots private unless explicitly reviewed.
+1. Run pnpm install --frozen-lockfile, pnpm typecheck, pnpm test, pnpm run demo, bash tests/smoke.sh and pnpm run repeat. Require the broken search to return Paris and the guarded search London 50 times each. Keep traces and screenshots private unless explicitly reviewed.
 2. Install the packed release in a clean project. Check the CLI, skill paths, schema validation and stdio health. Test the three editors with the same prompt and a disposable app. Record skill discovery, tool calls, time to evidence and whether the agent preserved the assertion. A protocol connection alone is not an end-to-end model trial.
 3. In Chrome, load the unpacked extension, hold /search, run the demo, release #2 then #1 and reload. Check a normal external tab is rejected. Review any layout warnings visually.
 4. Ask five developers to reproduce their own timing bug. Track setup failures, unsupported requests and whether they retained the exported test. Aim for four unassisted reproductions in under ten minutes.

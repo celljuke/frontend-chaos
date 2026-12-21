@@ -24,8 +24,8 @@
   },
   "scripts": {
     "build": "tsc && tsc-alias && node scripts/assets.mjs",
-    "typecheck": "tsc --noEmit && tsc --ignoreConfig --noEmit --module nodenext --types node --strict --target es2022 tests/api.ts",
-    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --ignoreConfig --noEmit --module nodenext --types node --strict --target es2022 tests/api.ts tests/core.test.ts",
+    "test": "pnpm build && vitest run",
     "demo": "node src/cli.js demo",
     "playground": "node src/cli.js serve",
     "repeat": "node tests/benchmarks/repeat.js",

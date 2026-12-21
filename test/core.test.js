@@ -58,3 +58,15 @@ test("diff maps edited and untracked files including spaces", (t) => {
   assert.deepEqual(found.selected, ["sample.json"]);
   assert.deepEqual(found.unmapped, ["other.ts"]);
 });
+import { suggest } from "../src/suggest.js";
+test("suggestions prioritize useful patterns without claiming coverage", () => {
+  assert.deepEqual(suggest("useMutation({onMutate(){}})"), [
+    "duplicate-write",
+    "rollback",
+    "http-500",
+  ]);
+  assert.ok(
+    suggest("const reader = data.getReader()").includes("interrupted-stream"),
+  );
+  assert.deepEqual(suggest("export const answer = 42"), []);
+});

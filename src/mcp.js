@@ -1,3 +1,4 @@
+import { suggest } from "./suggest.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { chromium } from "playwright";
@@ -85,6 +86,12 @@ export async function start() {
       },
     );
   }
+  tool(
+    "suggest",
+    "Suggest scenarios from a supplied sanitized code excerpt. Never reads files.",
+    { source: z.string().max(100000) },
+    ({ source }) => ({ checks: suggest(source) }),
+  );
   tool(
     "catalog",
     "Show configured origin, scenario schema and bundled example names. No browser needed.",

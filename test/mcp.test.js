@@ -21,6 +21,9 @@ test("stdio discovery, validation and export", async (t) => {
   };
   assert.ok((await client.listTools()).tools.length >= 12);
   assert.equal((await call("catalog")).origin, server.origin);
+  assert.ok(
+    (await call("suggest", { source: "useQuery()" })).checks.includes("race"),
+  );
   const scenario = await call("example", { name: "race-broken" });
   assert.match((await call("export_test", { scenario })).source, /Paris/);
   assert.equal(

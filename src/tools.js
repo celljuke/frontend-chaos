@@ -1,3 +1,5 @@
+import { suggest } from "./suggest.js";
+import { lstatSync } from "node:fs";
 import {
   mkdirSync,
   mkdtempSync,
@@ -147,11 +149,20 @@ export function affected(entries, ref = "HEAD") {
       ...git("ls-files", "--others", "--exclude-standard", "-z"),
     ]),
   ].filter((f) => !f.startsWith(".frontend-chaos/"));
+  const suggestions = [];
+  for (const file of files) {
+    if (!/\.(?:[cm]?[jt]sx?|vue|svelte|css|scss)$/i.test(file)) continue;
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (!info?.isFile() || info.size > 512000) continue;
+    const checks = suggest(readFileSync(file, "utf8"));
+    if (checks.length) suggestions.push({ file, checks });
+  }
   const matches = (e, f) =>
     e.plan.files.some((x) => (x.endsWith("/") ? f.startsWith(x) : x === f)) ||
     e.file.replace(/^\.\//, "") === f;
   return {
     files,
+    suggestions,
     selected: entries
       .filter((e) => files.some((f) => matches(e, f)))
       .map((e) => e.file),

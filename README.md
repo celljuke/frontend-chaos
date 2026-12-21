@@ -1,19 +1,150 @@
 # Frontend Chaos
 
-[![Browser tests](https://github.com/celljuke/frontend-chaos/actions/workflows/test.yml/badge.svg)](https://github.com/celljuke/frontend-chaos/actions/workflows/test.yml)
+[![Browser tests](https://github.com/celljuke/frontend-chaos/actions/workflows/test.yml/badge.svg)](https://github.com/celljuke/frontend-chaos/actions/workflows/test.yml) · [Claude Code](#claude-code-in-five-minutes) · [MCP](#mcp-tool-reference) · [CLI](#cli-reference) · [Chrome](#chrome-extension) · [SDK](#typescript-and-playwright) · [Roadmap](docs/PLAN.md)
 
-**Make the older search response arrive last. See whether the UI lies.**
+**Make a stale search result happen on demand. Save a test that catches it next time.**
 
-Frontend Chaos holds selected GET requests in Playwright until your scenario releases a mock response. It saves the scenario and observed result so you or your coding agent can replay exactly the same steps after a fix. No API key, cloud account or application instrumentation required.
+When someone searches for Paris, then London, what happens if Paris returns last? Frontend Chaos pauses individual requests, delivers controlled responses and checks what the user sees. Run it from a terminal, a coding agent or an existing Playwright suite. No model API key or hosted service is required by the runner.
 
-| Search for Paris, then London | First response | Last response | Final UI |
-| --- | --- | --- | --- |
-| Unguarded component | London | Paris | **Paris** (bug) |
-| Latest request only | London | Paris | **London** (correct) |
+| Same two requests   | First result | Last response | Final UI             |
+| ------------------- | ------------ | ------------- | -------------------- |
+| Unguarded component | London       | Paris         | **Paris** (stale)    |
+| Latest request only | London       | Paris         | **London** (correct) |
 
-## Try the seven checks
+Use a trusted, local development app with synthetic data. The CLI and MCP create fresh Chromium pages. They block off-origin HTTP requests, redirects, unmatched writes, unmocked WebSockets and service workers. Local GET requests still run. This can affect authentication, external resources, live reload and streaming. These checks are not a security sandbox. Do not point them at production or a local proxy to real customer systems.
 
-Use Node 22 and npm. The source install works without an npm release.
+## Claude Code in five minutes
+
+### 1. Install in your project
+
+Use Node 22, npm, Git and an existing Claude Code installation. Commands below use macOS or Linux. Run from the root of your app. This release installs from GitHub.
+
+```sh
+npm install --save-dev github:celljuke/frontend-chaos#v0.2.0
+npx playwright@1.58.2 install chromium
+npx frontend-chaos init claude
+```
+
+Add `.frontend-chaos/` to your .gitignore. The installer adds a [skill](skills/frontend-chaos/SKILL.md) under `.claude/skills/frontend-chaos/` and a manual shortcut under `.claude/skills/chaos/`. Start a fresh Claude Code session from this directory after installing. If you already installed 0.1, compare and back up your old skill first. The installer refuses to replace an existing skill. Move the old directory outside .claude/skills before reinstalling. An existing unrelated chaos shortcut is left alone.
+
+**Skill only:** the agent can use the CLI without MCP. Start your app, open Claude Code with `claude`, and enter this prompt, replacing the origin and feature as needed.
+
+```text
+/chaos diff Review my changed search component at http://localhost:3000.
+Use synthetic responses. Reproduce any stale result twice.
+Save a failing standalone Playwright test. Do not edit application code yet.
+```
+
+**Skill + MCP:** add the server below to control each request interactively. The skill explains what to test. The server provides browser tools.
+
+### 2. Connect MCP to a known example
+
+In terminal A, start the included playground and leave it running.
+
+```sh
+npx frontend-chaos serve
+```
+
+In terminal B, from the same project:
+
+```sh
+claude mcp add --transport stdio --scope local frontend-chaos -- node "$PWD/node_modules/frontend-chaos/src/cli.js" mcp
+claude mcp list
+claude
+```
+
+Look for **Connected**. Inside Claude Code, use `/mcp` to inspect the server. A connection proves the protocol handshake. The first browser run also needs Chromium and a reachable app. Review tool approvals in your client.
+
+### 3. Try this prompt in Claude Code
+
+```text
+/chaos Use frontend-chaos MCP. Check chaos_catalog and confirm the origin is
+http://127.0.0.1:4173. Load race-broken with chaos_example and pass the
+returned scenario to chaos_run. Replay its dir with chaos_replay.
+Show expected vs actual, then run race-fixed as a separate control.
+Return a standalone Playwright test for race-broken. Do not modify files.
+```
+
+Expected: race-broken fails with expected London and actual Paris. Replay should reproduce Paris. The separate race-fixed component passes. For a real repair, run the **same failing assertion** before and after the code change.
+
+### 4. Connect to your own app
+
+Stop the playground, start your development server and replace the demo registration. Skip the remove command for a first-time setup. Set the exact origin, including the port and hostname. Do not include a route or credentials.
+
+```sh
+claude mcp remove frontend-chaos --scope local
+claude mcp add --env CHAOS_ORIGIN=http://localhost:3000 --transport stdio --scope local frontend-chaos -- node "$PWD/node_modules/frontend-chaos/src/cli.js" mcp
+claude mcp list
+```
+
+Restart Claude Code. Each server is bound to one origin. The agent cannot choose a different host through tool arguments. To change ports, replace the registration. For a cloned Frontend Chaos checkout use `"$PWD/src/cli.js"` in these commands.
+
+| Prompt inside Claude Code                                             | Intent                                                 |
+| --------------------------------------------------------------------- | ------------------------------------------------------ |
+| `/chaos`                                                              | Read the diff and choose a relevant interaction        |
+| `/chaos race Test the product search`                                 | Hold both requests and deliver the newest first        |
+| `/chaos network Test checkout with a mocked 503`                      | Check retry, rollback or error UI without a real write |
+| `/chaos ui Stress the cart at 375px with longer names and RTL`        | Review layout warnings                                 |
+| `/chaos replay .frontend-chaos/RUN`                                   | Ask the agent to reproduce a saved result              |
+| `/chaos fix Repair the confirmed failure and rerun the original test` | Request an agent edit and verification                 |
+| `/chaos report Summarize this run and list missing coverage`          | Review evidence                                        |
+
+These are natural-language skill instructions. The agent reasons about source code and makes any requested edits. The server has no source-editing tool. If the shortcut is unavailable use `/frontend-chaos` or ask Claude to read the installed SKILL.md. See [Claude skills](https://code.claude.com/docs/en/skills) and [MCP configuration](https://code.claude.com/docs/en/mcp).
+
+## Other clients
+
+Run `npx frontend-chaos init cursor` for .cursor/skills, `init codex` (or `init agents`) for .agents/skills, or `init all` to install all three layouts and skip already installed skills. Ask your agent to use the frontend-chaos skill. Slash command names vary by client.
+
+**Cursor** · Merge this entry into your project's .cursor/mcp.json, replacing the absolute path. Do not replace other servers.
+
+```json
+{
+  "mcpServers": {
+    "frontend-chaos": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/app/node_modules/frontend-chaos/src/cli.js",
+        "mcp"
+      ],
+      "env": { "CHAOS_ORIGIN": "http://localhost:3000" }
+    }
+  }
+}
+```
+
+**Codex** · Run from your project root. Check the scope of your Codex configuration before sharing it. Avoid committing machine-specific absolute paths.
+
+```sh
+codex mcp add frontend-chaos --env CHAOS_ORIGIN=http://localhost:3000 -- node "$PWD/node_modules/frontend-chaos/src/cli.js" mcp
+codex mcp list
+```
+
+**Other stdio clients** · Launch `node /absolute/path/to/frontend-chaos/src/cli.js mcp` with CHAOS_ORIGIN set. Stdout carries protocol messages. No port, HTTP MCP endpoint or separate daemon is needed. Evidence is saved relative to the process working directory.
+
+## MCP tool reference
+
+| Tool                   | Arguments and behavior                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| chaos_suggest          | source, a sanitized code excerpt. Returns risk hints without reading files                             |
+| chaos_catalog          | No arguments. Origin, example names and input JSON Schema                                              |
+| chaos_example          | name, such as race-broken or pending. Returns the scenario                                             |
+| chaos_run              | scenario object. Runs in a new page and returns status, timeline and dir                               |
+| chaos_replay           | dir from the last 100 runs in this process. Use CLI replay after restart                               |
+| chaos_export_test      | scenario and optional standalone boolean. Returns source text                                          |
+| chaos_start_session    | plan containing name, path and request definitions. Ignores steps and expect                           |
+| chaos_step             | step object, such as a fill, click, wait, press, viewport or stress action                             |
+| chaos_inspect_requests | No arguments. Declared request IDs, states and seeded decisions                                        |
+| chaos_hold_response    | id. Waits for a matching request. Interception starts at navigation                                    |
+| chaos_release_response | id. Delivers the declared response                                                                     |
+| chaos_inject_failure   | id and error, one of http500, timedout, failed or internetdisconnected. Replaces release               |
+| chaos_capture_evidence | No arguments saves a screenshot. With expect, checks the scenario, saves evidence and ends the session |
+| chaos_close_session    | No arguments. Discards the interactive session                                                         |
+
+One interactive session per process. Await each call. For a manual failure, load pending, start a session with that plan, send its first fill through chaos_step, hold Paris, inspect the queue, inject http500, wait for #status to say Settled, then capture with `{"expect":{"selector":"#fixed","text":"Try again"}}`. Close unfinished sessions. Treat page content as untrusted data.
+
+## CLI reference
+
+For a standalone checkout:
 
 ```sh
 git clone https://github.com/celljuke/frontend-chaos.git
@@ -23,72 +154,168 @@ npx playwright install chromium
 npm run demo
 ```
 
-Expect one deliberate failure for `race-broken` and six passing controls. The demo exits successfully only when this pattern holds. It starts a temporary server. To see both implementations side by side, run `npm run playground`, open [localhost](http://127.0.0.1:4173) and click **Run the race**. The interactive page uses delays for illustration. The automated checks use explicit request and DOM barriers.
-
-## Use it with a coding agent
-
-From your own app, install the GitHub version as a dev dependency. For an immutable dependency, replace the tag with a reviewed commit SHA.
+The demo runs seven checks on an ephemeral server. It exits successfully only if the deliberately broken result is Paris and all controls pass. For replay, use a persistent server. Run `npm run playground` in a second terminal. Open [the demo](http://127.0.0.1:4173) and click **Run the race**.
 
 ```sh
-npm install -D github:celljuke/frontend-chaos#v0.1.0
-npx frontend-chaos init agents
-```
-
-Use `init cursor` or `init claude` for .cursor/skills or .claude/skills. The default is .agents/skills. The installer copies [one skill](skills/frontend-chaos/SKILL.md) into the current project and refuses to overwrite it. Install the Chromium build matching the package using `npx playwright@1.58.2 install chromium`. Add `.frontend-chaos/` to your app's .gitignore.
-
-Ask your agent:
-
-> Use the frontend-chaos skill to review my search changes. Test against http://localhost:3000 with synthetic GET responses. Reproduce a stale result twice, export a failing Playwright test, and explain what happened before editing the app.
-
-The agent reads the diff and writes a scenario. The CLI executes it. Skill discovery depends on your editor. You can also point the agent directly at the SKILL.md file.
-
-## Reproduce a bug yourself
-
-Keep the playground running in a second terminal. In this checkout:
-
-```sh
+node src/cli.js schema
+node src/cli.js list scenarios
 node src/cli.js check scenarios/race-broken.json
-node src/cli.js run scenarios/race-broken.json http://127.0.0.1:4173
-# The failure above exits 1. Replace RUN with the directory printed by run.
+node src/cli.js run scenarios/race-broken.json http://127.0.0.1:4173 --trace
+# The deliberate failure exits 1. Substitute the printed directory below.
+node src/cli.js report .frontend-chaos/RUN
 node src/cli.js replay .frontend-chaos/RUN http://127.0.0.1:4173
-node src/cli.js export scenarios/race-fixed.json fixed.spec.mjs
+npx playwright show-trace .frontend-chaos/RUN/trace.zip
+node src/cli.js export scenarios/race-fixed.json fixed.spec.mjs --standalone
 npx playwright test fixed.spec.mjs
 ```
 
-Export embeds the scenario in a Playwright test that imports frontend-chaos. It requires @playwright/test and defaults to the playground origin. Set CHAOS_ORIGIN for another app. The demo shows two separate components. For real fixes keep the scenario, selector and expected text unchanged.
+In an installed project use `npx frontend-chaos` in place of `node src/cli.js`. Copy example files from node_modules/frontend-chaos/scenarios into your own directory before editing. The full suite includes an intentional failure. Use demo for the library self-check.
 
-## Write a scenario
+## Write a scenario for your app
 
-Start with [the race](scenarios/race-broken.json), [a loading state](scenarios/pending.json), [empty data](scenarios/empty.json), [HTTP 500](scenarios/http-500.json), [a timeout error](scenarios/timeout.json) or [an offline error](scenarios/offline.json). The last two simulate individual browser request errors, not elapsed deadlines or a disconnected device.
+Start with [two overlapping requests](scenarios/race-broken.json). A single retry example is below. It runs against the included /fixture route. Save it as chaos/retry.json and run `npx frontend-chaos run chaos/retry.json http://127.0.0.1:4173`.
 
-1. Set path and unique request IDs with exact same-origin paths including query strings. Use one GET per URL. Provide a JSON response or abort error.
-2. Use fill or click to trigger each request. Interception begins before navigation. A hold step waits for that request to arrive. Release supplies its response.
-3. Wait for observable UI milestones between releases. The race waits until London renders before releasing Paris. Wait for an independent completion indicator after the final release.
-4. The final expect compares trimmed visible innerText once. A mismatch is a failed assertion. Missing requests, missing selectors and timed-out waits are inconclusive. Use timeoutMs for per-step waits (default 4000).
-
-| CLI result | Exit | Evidence |
-| --- | --- | --- |
-| pass | 0 | Expected text observed |
-| fail | 1 | Different text observed |
-| error | 2 | Incomplete run or invalid setup |
-
-Browser runs save scenario.json and report.json under .frontend-chaos and attempt a screenshot on failure or error. Replay uses the current app and saved fixtures. It does not restore databases or the previous app build. Supply a new origin for runs from the temporary demo.
-
-## Use the library
-
-```js
-import { runScenario } from 'frontend-chaos'
-const result = await runScenario(page, 'http://localhost:3000', scenario)
+```json
+{
+  "name": "save-retry",
+  "path": "/fixture",
+  "files": ["src/Save.tsx", "src/api/"],
+  "requests": [
+    {
+      "id": "one",
+      "method": "POST",
+      "url": "/save",
+      "response": { "kind": "json", "status": 503, "body": {} }
+    },
+    {
+      "id": "two",
+      "method": "POST",
+      "url": "/save",
+      "delayMs": 150,
+      "response": { "kind": "json", "body": {} }
+    }
+  ],
+  "steps": [
+    { "op": "click", "selector": "#retry" },
+    { "op": "hold", "id": "one" },
+    { "op": "release", "id": "one" },
+    { "op": "hold", "id": "two" },
+    { "op": "release", "id": "two" },
+    { "op": "wait", "selector": "#out", "text": "saved" }
+  ],
+  "expect": { "url": "/save", "method": "POST", "count": 2 }
+}
 ```
 
-Pass a fresh Playwright page with service workers blocked. Close the page when done. See [browser tests](test/browser.test.js).
+- Match exact same-origin paths including query order. Assign a unique ID per occurrence. GET is the default. POST, PUT, PATCH and DELETE are mocked only. A response can be json, abort or pass (forward the held local GET on release). Use an abort error of failed, timedout or internetdisconnected. An aborted request simulates a browser error. To exercise an actual client deadline use a held request, a client timeout and a cancelled step.
+- Each declared request is intercepted automatically. Every hold must be paired with release or cancelled. Wait for an independent UI signal between releases. For example, show London before releasing Paris, then wait until both operations settle. Never wait for the final assertion itself.
+- Optional request fields delayMs and jitterMs add a fixed and a seeded random delay on release. failureRate ranges from 0 to 1. A seeded failure aborts instead of delivering the configured reply. The scenario seed defaults to 42. Releases run sequentially. To reverse order, put the newer release first.
+- Steps also include fill (selector and value), press (selector and key), click (selector), wait (selector and exact trimmed text), viewport (width and height) and stress (selector and profile). timeoutMs defaults to 4000 per action or wait. Explicit delays are separate.
+- Choose one final assertion: exact trimmed visible text, count of requests for a method and URL, or maximum layout warnings. Extra undeclared repeats of a configured request are blocked. Use a count assertion to detect duplicates.
+- See [pending](scenarios/pending.json), [empty](scenarios/empty.json), [HTTP 500](scenarios/http-500.json), [offline](scenarios/offline.json) and [timeout](scenarios/timeout.json).
 
-## Scope and privacy
+## Streaming, sockets and uploads
 
-Use trusted local test apps and synthetic data. The starting origin is limited to loopback. **Unmatched traffic, writes and redirects can still reach real services.** This is not a sandbox. Review scenarios before running them. Screenshots, selectors, input values, fixtures and reports can contain private data. Keep them local. Your coding agent has its own data policy.
+For a chat UI, add a streams array at the top of a scenario. This fixture wraps matching browser fetch calls and returns a text/event-stream Response. Messages are raw strings. Include any SSE delimiters or JSON framing the app expects. Set interrupt to true to error after the final chunk. The fixture bypasses the backend and does not count as an HTTP rule.
 
-Version 0.1 targets Chromium and distinct same-origin GETs. No automatic endpoint discovery in the CLI, production recording, cancellation detection, multi-request retries or standalone test export. A passing scenario covers only the specified interaction.
+```json
+{
+  "name": "partial-chat",
+  "path": "/fixture",
+  "streams": [
+    {
+      "url": "/chat",
+      "messages": ["hello", "!"],
+      "intervalMs": 30,
+      "interrupt": true
+    }
+  ],
+  "steps": [
+    { "op": "click", "selector": "#chat" },
+    { "op": "wait", "selector": "#out", "text": "hello! [interrupted]" }
+  ],
+  "expect": { "selector": "#out", "text": "hello! [interrupted]" }
+}
+```
 
-## Contribute
+This example checks delivery of the fixture. In a product test, wait for an independent completion signal and assert the rendered fallback separately.
 
-Run `npm test`, then `bash test/smoke.sh` with port 4173 free. Include a synthetic failing example and a passing control for new behaviors. Remove private data from issues. See the [development plan](docs/PLAN.md). MIT licensed.
+- **Sockets** use the same shape under sockets. On /fixture click #ws with url /events and messages ["a","a"]. With interrupt enabled the expected #out is "aa [closed]". A page-level mock sends these messages on each connection and closes with code 1011. No real socket connects.
+- **Uploads** use a step such as {"op":"upload","selector":"#file","name":"notes.txt","bytes":1024,"mime":"text/plain"}. The synthetic buffer contains only the letter A. Maximum size is 10 MiB. No local file is read.
+- Always use a fresh page per scenario. Stream scripts and WebSocket routes stay registered for that page's lifetime. Browser fetch streams do not emulate native EventSource or server-side streaming.
+
+## UI stress and layout checks
+
+```json
+{
+  "name": "mobile-labels",
+  "path": "/",
+  "steps": [
+    { "op": "viewport", "width": 340, "height": 650 },
+    { "op": "stress", "selector": "h1", "profile": "names" }
+  ],
+  "expect": { "selector": "body", "maxIssues": 0 }
+}
+```
+
+Profiles include expand (roughly 60% more text), names (80 characters), numbers, rtl, zoom (double font sizes), images, empty and chaos (combined). Apply names to a specific label. These are DOM mutations, so a framework rerender can replace them. The scanner flags overflow, clipping, off-screen elements, broken images, hidden controls and overlapping sibling controls. Review warnings visually. Intentional clipping, hidden controls and carousels can produce false positives. This is not an accessibility certification.
+
+## Chrome extension
+
+Open chrome://extensions, enable Developer mode and choose **Load unpacked**. Select the [extension directory](extension) or node_modules/frontend-chaos/extension. No store install or persistent host permissions are needed.
+
+1. Open the local playground. Click the extension, enter /search and choose **Hold responses**.
+2. Run the race in the page. Reopen the popup after the requests complete and click **Refresh**. Release #2, then #1, or choose **Release newest first**.
+3. Select **Release & stop**. Try a CSS selector such as h1 with the names profile, then **Scan**. Reload to undo DOM changes.
+
+This manual panel wraps subsequent matching fetch GETs on loopback tabs. The backend still receives these requests. It cannot intercept XHR, cached fetch references or workers. Reverse release uses a short delay for inspection. Use the runner for deterministic barriers.
+
+## TypeScript and Playwright
+
+```ts
+import { test, expect } from "@playwright/test";
+import { runScenario, parseScenario } from "frontend-chaos";
+import { readFileSync } from "node:fs";
+
+test.use({ serviceWorkers: "block" });
+test("search keeps latest results", async ({ page }) => {
+  const plan = parseScenario(
+    JSON.parse(readFileSync("chaos/search.json", "utf8")),
+  );
+  const report = await runScenario(page, "http://localhost:3000", plan);
+  expect(report.status, JSON.stringify(report)).toBe("pass");
+});
+```
+
+For manual control call startSession(page, origin, plan), await session.step(action), inspect session.summary(), then await session.check(assertion). Always await session.close() in finally. The caller owns its page and context. SDK and exported tests use page-level routing. Unlike CLI isolation, the caller must handle redirects, WebSockets and other pages. See [types](src/index.d.ts) and [React example](test/react.jsx).
+
+Default export imports frontend-chaos. Standalone export inlines the scheduler and UI checks. Both require @playwright/test, default to http://127.0.0.1:4173 and accept CHAOS_ORIGIN. A real repair should change the implementation, leaving the original test intact.
+
+## CI and diff selection
+
+```sh
+npx frontend-chaos diff chaos origin/main
+npx frontend-chaos suite chaos http://127.0.0.1:3000 --diff=origin/main --summary
+```
+
+Fetch the base branch and enough history for a merge base. Start your app first. Each directory contains only top-level scenario JSON files. Use files entries for exact paths or directory prefixes ending in /. Diff includes tracked changes and untracked, nonignored files. HEAD compares the working tree with HEAD. A branch uses the merge base. Selection uses explicit mappings, not an inferred dependency graph. Review unmapped files. Suggestions use patterns in the changed JS, TS, CSS, Vue or Svelte files up to 500 KiB. They help the agent identify missing scenarios. They do not generate selectors or silently expand the suite. Omit --diff to run everything. --summary writes a GitHub step summary when GITHUB_STEP_SUMMARY exists. [Example CI](.github/workflows/test.yml).
+
+| Exit | Meaning                                            |
+| ---- | -------------------------------------------------- |
+| 0    | All selected assertions passed                     |
+| 1    | At least one mismatch                              |
+| 2    | Incomplete setup, runtime error or empty selection |
+
+A timeout waiting for a selector is inconclusive. Reports include events, relative timing, browser version, seed and scenario fingerprint. Inspect .frontend-chaos/RUN/report.html or report.json and a failure screenshot when available. Replay uses the current app and saved scenario, not the old build or database. Changed fixtures require a new run.
+
+## Privacy, limits and troubleshooting
+
+- Keep evidence local. Screenshots, traces, fixture JSON and error messages may contain sensitive data. Use mask with an array of screenshot selectors. This does not redact text reports. --trace is opt-in and cannot be combined with masks. Your coding agent may transmit tool output according to its own settings.
+- **Browser missing:** install the matching Playwright Chromium build. On supported Linux runners use `npx playwright@1.58.2 install --with-deps chromium`.
+- **Missing request:** check hostname, method, query order, debounce, navigation and cancellation. A hold must follow the triggering action. An SSR-only request never enters the browser.
+- **MCP connected but no results:** check chaos_catalog, start the app and verify its exact origin. Check that the server process has a writable working directory.
+- **Scope:** Chromium, HTTP scenarios, simulated browser streams and DOM checks. No production recording, hosted execution, automated code changes by the server or cross-browser guarantee.
+
+## Contributing
+
+Run npm test, npm run typecheck, bash test/smoke.sh and npm run repeat (50 runs per search implementation). Use port 4173 for the smoke checks. Submit a minimal synthetic case and a passing control. [MIT](LICENSE).

@@ -41,6 +41,7 @@ export async function workflow(command: string, args: string[]) {
             "origin",
             "ready",
             "profiles",
+            "widths",
             "trpc",
             "graphql",
             "api",
@@ -113,6 +114,10 @@ export async function workflow(command: string, args: string[]) {
         auth: flags.has("auth"),
         screenshot: flags.has("screenshot"),
         mask: masks,
+        widths:
+          opt("widths") === "auto"
+            ? "auto"
+            : opt("widths")?.split(",").map(Number),
         profiles: opt("profiles")?.split(","),
         slowMs: opt("slow") ? Number(opt("slow")) : undefined,
         timeoutMs: opt("timeout") ? Number(opt("timeout")) : undefined,

@@ -76,7 +76,10 @@ export const assertion = z.union([
   z.strictObject({ ...selector, text: z.string() }),
   z.strictObject({
     ...selector,
-    maxIssues: count,
+    maxIssues: count.max(
+      100,
+      "Layout budget exceeds 100. Use scan for measurement-only review.",
+    ),
     minSeverity: z.enum(["warning", "error"]).optional(),
   }),
   z.strictObject({ url: path, method: rule.shape.method, count }),

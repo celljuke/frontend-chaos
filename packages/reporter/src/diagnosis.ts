@@ -92,6 +92,7 @@ export function diagnose(issues: Issue[]) {
 }
 
 const priorRow = z.object({
+  geometry: z.object({ errors: z.array(z.string()) }).optional(),
   image: z.string().optional(),
   name: z.string(),
   width: z.number(),
@@ -134,7 +135,16 @@ export function compareRow(row: Row, old?: Prior) {
     [old.status, row.status].includes("incomplete")
   )
     return "Comparison unavailable for incomplete or missing checks.";
-  const change = old.status + " → " + row.status;
+  const change =
+    old.status +
+    " → " +
+    row.status +
+    (old.geometry && row.geometry
+      ? " · geometry " +
+        old.geometry.errors.length +
+        " → " +
+        row.geometry.errors.length
+      : "");
   if (!row.findings || !old.findings) return change;
   const key = (f: { selector: string; kind: string }) =>
     f.kind + " " + f.selector;

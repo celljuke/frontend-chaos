@@ -47,9 +47,22 @@ export function stress(input: Element | string, mode: string) {
     if (el.closest("script,style,textarea,svg,noscript,template")) continue;
     for (const n of el.childNodes) {
       if (!(n instanceof Text) || !n.data.trim()) continue;
-      if (modes.includes("expand"))
-        n.data +=
-          " " + n.data.trim().slice(0, Math.ceil(n.data.trim().length * 0.6));
+      if (modes.includes("expand")) {
+        const text = n.data.trim();
+        const words = text.split(/\s+/u);
+        let extra = words[0];
+        for (
+          let i = 1;
+          i < words.length && extra.length < text.length * 0.6;
+          i++
+        )
+          extra += " " + words[i];
+        n.data =
+          n.data.trimEnd() +
+          " " +
+          extra +
+          n.data.slice(n.data.trimEnd().length);
+      }
       if (modes.includes("numbers"))
         n.data = n.data.replace(/\d[\d,.]*/g, "999,999,999.99");
       if (modes.includes("names")) n.data = "Alexandria".repeat(8);
@@ -203,6 +216,44 @@ export function inspect(
     }
     return "no-scroller";
   };
+  // Only suppress a non-interactive form proxy when its visible peer exists.
+  function formProxy(el: Element, style: CSSStyleDeclaration) {
+    if (
+      !(el instanceof HTMLInputElement) ||
+      !el.form ||
+      !["checkbox", "radio"].includes(el.type) ||
+      el.getAttribute("aria-hidden") !== "true" ||
+      el.tabIndex !== -1 ||
+      style.opacity !== "0" ||
+      style.pointerEvents !== "none"
+    )
+      return false;
+    const roles = el.type === "radio" ? ["radio"] : ["checkbox", "switch"];
+    const candidates = [
+      el.previousElementSibling,
+      el.nextElementSibling,
+      el.parentElement,
+    ];
+    return candidates.some((peer) => {
+      if (
+        !peer ||
+        !roles.includes(peer.getAttribute("role") ?? "") ||
+        peer.closest('[aria-hidden="true"],[inert]') ||
+        peer.closest("form") !== el.form
+      )
+        return false;
+      const b = peer.getBoundingClientRect();
+      return (
+        b.width > 0 &&
+        b.height > 0 &&
+        peer.checkVisibility({
+          checkOpacity: true,
+          checkVisibilityCSS: true,
+        }) &&
+        (peer.matches("button") || (peer as HTMLElement).tabIndex >= 0)
+      );
+    });
+  }
   const all = [root, ...root.querySelectorAll("*")];
   for (const el of all) {
     const style = getComputedStyle(el),
@@ -219,7 +270,7 @@ export function inspect(
         !box.width ||
         !box.height)
     )
-      add("invisible-control", el);
+      if (!formProxy(el, style)) add("invisible-control", el);
     if (!box.width || !box.height) continue;
     // Single-line text controls scroll their value internally, even when
     // Chromium reports overflow: clip. Still inspect their outer bounds.

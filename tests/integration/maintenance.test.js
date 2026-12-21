@@ -130,3 +130,35 @@ test("project settings take precedence on fresh MCP connections", (t) => {
     "Origin differs",
   );
 });
+
+test("Cursor upgrades rotate the known server alias without losing comments or duplicating servers", (t) => {
+  const { run, read, write } = fixture(t);
+  const file = ".cursor/mcp.json";
+  const old =
+    "// preserve\n" +
+    read(file).replace('"frontend-chaos":', '"frontend-chaos-v08":');
+  write(file, old);
+  expect(run("update", "--agent=cursor", "--dry-run").stdout).toContain(
+    "Would rotate",
+  );
+  expect(read(file)).toBe(old);
+  expect(run("update", "--agent=cursor").status).toBe(0);
+  const refreshed = read(file);
+  expect(refreshed).toMatch(/^\/\/ preserve/);
+  expect(refreshed).toContain("frontend-chaos-v0-9-0");
+  expect(run("update", "--agent=cursor").stdout).not.toContain("[change]");
+  expect(run("init", "--agent=cursor", "--skip-browser", "--yes").status).toBe(
+    0,
+  );
+  expect(read(file)).toBe(refreshed);
+  expect(run("update", "--agent=cursor", "--refresh-mcp").status).toBe(0);
+  expect(read(file)).toContain("frontend-chaos-v0-9-0-r1");
+  const doctor = run("doctor", "--agent=cursor", "--offline");
+  expect(doctor.status, doctor.stdout).toBe(0);
+  expect(doctor.stdout).toContain("chaos_plan");
+  expect(doctor.stdout).toContain("fresh stdio");
+  const custom = read(file).replace('"node"', '"custom"');
+  write(file, custom);
+  expect(run("update", "--agent=cursor", "--refresh-mcp").status).toBe(1);
+  expect(read(file)).toBe(custom);
+});

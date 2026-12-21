@@ -11,6 +11,12 @@ function notes(row: Row) {
         row.viewport.groups +
         " groups",
     );
+  if (row.geometry?.errors.length)
+    list.push(
+      row.geometry.errors.length +
+        " control warnings · " +
+        row.geometry.errors[0],
+    );
   if (row.comparison) list.push(row.comparison);
   const first = row.findings?.[0];
   if (first)
@@ -40,6 +46,9 @@ export function readableScan(report: ScanReport) {
         "px)  " +
         notes(r).join(" · ").replace(" · \n", "\n"),
     ),
+    ...(report.regression
+      ? ["Playwright source: " + report.dir + "/" + report.regression]
+      : []),
     "Local report: " + report.dir + "/report.html",
   ].join("\n");
 }
@@ -92,6 +101,15 @@ function diagnoses(row: Row) {
       .join("")
   );
 }
+function matrix(report: ScanReport) {
+  const rows = report.rows
+    .map((row, i) => ({ row, i }))
+    .sort((a, b) => a.row.width - b.row.width);
+  return `<section><h2>Viewport review</h2>
+ ${report.breakpoints?.length ? "<p>CSS breakpoints in pixels · " + report.breakpoints.slice(0, 8).join(", ") + "</p>" : ""}
+ ${report.regression ? '<p><a href="geometry.spec.mjs.txt" download="geometry.spec.mjs">Save Playwright geometry tests</a> · Review the route, control counts and readiness before running.</p>' : ""}
+ <table><thead><tr><th>Width</th><th>Check</th><th>Status</th><th>Groups</th><th>Control warnings</th>${report.baseline ? "<th>Change</th>" : ""}</tr></thead><tbody>${rows.map(({ row: r, i }) => `<tr><td>${r.width}</td><td><a href="#check-${i}">${escape(r.name)}</a></td><td>${escape(r.status)}</td><td>${r.groups ?? "—"}</td><td>${r.geometry?.errors.length ?? "—"}</td>${report.baseline ? "<td>" + escape(r.comparison ?? "No baseline") + "</td>" : ""}</tr>`).join("")}</tbody></table></section>`;
+}
 export function renderScan(report: ScanReport) {
   const statuses = ["confirmed", "incomplete", "review", "pass"];
   const image = (file: string | undefined, label: string, row?: Row) =>
@@ -115,10 +133,12 @@ export function renderScan(report: ScanReport) {
  .confirmed{border-color:#ae2740}.incomplete{border-color:#516281}.review{border-color:#cf8000}
  .images{display:flex;gap:12px;flex-wrap:wrap}figure{margin:0;flex:1;min-width:min(100%,280px)}img{width:100%;display:block}.frame{position:relative;display:block;overflow:hidden}.box{position:absolute;outline:2px solid #bd1547;outline-offset:-2px;background:#fc23521c;pointer-events:none}.box b{position:absolute;top:0;left:0;background:#a10936;color:white;padding:0 5px;font-size:12px}.finding{padding:10px;border-top:1px solid #dae1e6}.finding[open]{background:#f4f8fb}.images{align-items:start}
  li{margin:5px 0}figcaption{font-size:14px}code{overflow-wrap:anywhere}summary{cursor:pointer}
+ section{overflow:auto;background:white;padding:16px;border-radius:12px}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}th,td{padding:8px;border-bottom:1px solid #dae1e6}a{color:#095a65}tr:hover{background:#eff7f7}
  </style><header><small>FRONTEND CHAOS / LOCAL REPORT</small><h1>${report.rows.length} checks</h1>
  <p>${statuses.map((s) => report.rows.filter((r) => r.status === s).length + " " + s).join(" · ")}</p>
  <p>Confirmed means the same declared text mismatch happened twice. Review layout measurements visually. Incomplete checks could not establish the outcome.</p><p>Confidence ranks review priority. New clipping ranks high unless ellipsis suggests intentional truncation. Positioned and transformed off-screen elements rank low. Numbers mark visible representatives of the first five groups.</p>
  ${report.baseline ? "<p>Compared with " + escape(report.baseline) + ". Matches use structural paths and issue kinds. Verify moved elements manually.</p>" : ""}</header>
+ ${matrix(report)}
  ${statuses
    .map((status) =>
      report.rows
@@ -126,7 +146,7 @@ export function renderScan(report: ScanReport) {
        .map(
          (
            r,
-         ) => `<article class="${status}"><small>${status.toUpperCase()}</small><h2>${escape(r.name)} · ${r.width}px</h2>
+         ) => `<article id="check-${report.rows.indexOf(r)}" class="${status}"><small>${status.toUpperCase()}</small><h2>${escape(r.name)} · ${r.width}px</h2>
  ${notes(r)
    .map((line) => "<p>" + escape(line) + "</p>")
    .join("")}
@@ -154,6 +174,7 @@ export function renderScan(report: ScanReport) {
        "</details>"
      : ""
  }
+ ${r.geometry?.errors.length ? "<details open><summary>Control geometry</summary><ul>" + r.geometry.errors.map((msg) => "<li>" + escape(msg) + "</li>").join("") + "</ul></details>" : ""}
  <div class="images">${image(r.priorImage, "Previous run")}${image(r.before, "Before stress")}${image(r.image, r.before ? "After stress" : "Browser evidence", r)}${image(r.repeatImage, "Reproduction")}</div>
  ${r.missing?.length ? "<details><summary>No longer measured (" + r.missing.length + ")</summary><ul>" + r.missing.map((m) => "<li>" + escape(m) + "</li>").join("") + "</ul></details>" : ""}
  ${diagnoses(r)}</article>`,

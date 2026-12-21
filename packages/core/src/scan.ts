@@ -11,6 +11,12 @@ export const scanShape = {
     .min(1)
     .max(5)
     .optional(),
+  widths: z
+    .union([
+      z.literal("auto"),
+      z.array(z.number().int().min(240).max(3840)).min(1).max(16),
+    ])
+    .optional(),
   screenshot: z.boolean().optional(),
   mask: z.array(selector).max(30).optional(),
   trpc: operation.optional(),
@@ -46,6 +52,8 @@ export const scanSchema = z.strictObject(scanShape).superRefine((v, ctx) => {
     error("Delay must be shorter than the timeout.");
   if (v.auth && !v.ready)
     error("Use a ready selector visible only after sign-in.");
+  if (Array.isArray(v.widths) && new Set(v.widths).size !== v.widths.length)
+    error("Choose distinct widths.");
   if (v.profiles && new Set(v.profiles).size !== v.profiles.length)
     error("Choose distinct profiles.");
 });
@@ -53,13 +61,41 @@ export type ScanInput = z.infer<typeof scanSchema>;
 export function planScan(raw: unknown) {
   const input = scanSchema.parse(raw);
   const profiles = input.profiles ?? ["desktop", "mobile", "expand"];
-  const checks = profiles.map((name) => ({
-    name,
-    width: name === "mobile" ? 375 : 1280,
-    stress: name === "desktop" || name === "mobile" ? undefined : name,
-  }));
+  const automatic =
+    input.widths === "auto" || (!input.profiles && !input.widths);
+  const widths = Array.isArray(input.widths)
+    ? input.widths
+    : automatic
+      ? [320, 640, 768, 820, 1024]
+      : [];
+  const checks = profiles
+    .map((name) => ({
+      name: String(name),
+      width: name === "mobile" ? 375 : 1280,
+      stress: name === "desktop" || name === "mobile" ? undefined : name,
+    }))
+    .filter(() => !Array.isArray(input.widths));
+  const modes =
+    input.profiles ??
+    (Array.isArray(input.widths)
+      ? (["desktop", "expand", "rtl", "zoom"] as const)
+      : (["desktop"] as const));
+  const extras = (width: number) => {
+    for (const profile of modes) {
+      const stress =
+        profile === "desktop" || profile === "mobile" ? undefined : profile;
+      if (!checks.some((c) => c.width === width && c.stress === stress))
+        checks.push({
+          name: (stress ?? "normal") + "-" + width,
+          width,
+          stress,
+        });
+    }
+  };
+  widths.forEach(extras);
   return {
     input,
+    automatic,
     checks: [
       ...checks,
       ...(input.slowMs

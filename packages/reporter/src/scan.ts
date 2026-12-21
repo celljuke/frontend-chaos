@@ -11,11 +11,19 @@ import {
 import { watchRead } from "./recovery.js";
 import { diagnose, readBaseline, compareRow } from "./diagnosis.js";
 import { newDir, save, json, digest } from "./index.js";
+import {
+  mediaWidths,
+  boundaries,
+  measureControls,
+  geometrySpec,
+} from "./responsive.js";
 import { renderScan } from "./scan-report.js";
 
 type Check = ReturnType<typeof planScan>["checks"][number];
 type Status = "pass" | "review" | "confirmed" | "incomplete";
 export type Row = {
+  mode?: string;
+  geometry?: ReturnType<typeof measureControls>;
   name: string;
   width: number;
   status: Status;
@@ -35,6 +43,8 @@ export type Row = {
   repeatImage?: string;
 };
 export type ScanReport = {
+  regression?: string;
+  breakpoints?: number[];
   fingerprint?: string;
   baseline?: string;
   dir: string;
@@ -71,11 +81,13 @@ async function attempt(
   input: ScanInput,
   check: Check,
   repeat = false,
+  discover = false,
 ) {
   const fault = check.name === "retry-503";
   const slow = check.name === "slow" ? input.slowMs : undefined;
   const row: Row = {
     name: check.name,
+    mode: check.stress,
     width: check.width,
     status: "incomplete",
     detail: "Could not open a fresh browser context.",
@@ -165,6 +177,7 @@ async function attempt(
         : "Injected one HTTP 503. A matching GET succeeded and the ready marker was visible.";
       return { row };
     }
+    const points = discover ? await page.evaluate(mediaWidths) : undefined;
     const root = page.locator("body");
     row.detail =
       "Could not inspect the page or capture evidence. Check screenshot masks.";
@@ -193,14 +206,18 @@ async function attempt(
     for (const issue of issues)
       row.counts[issue.kind] = (row.counts[issue.kind] ?? 0) + 1;
     row.image = await picture(page, dir, check.name, input);
-    row.status = issues.length ? "review" : "pass";
+    row.geometry = await page.evaluate(measureControls);
+    row.status =
+      issues.length || row.geometry.errors.length ? "review" : "pass";
     row.detail = issues.length
       ? issues.length +
         " measurements in " +
         row.groups +
         " groups. Review affected containers."
-      : "No layout findings.";
-    return { row };
+      : row.geometry.errors.length
+        ? "Review control geometry."
+        : "No layout findings.";
+    return { row, points };
   } catch {
     if (navigationHint(page)) row.detail = navigationHint(page)!;
     if (row.injected)
@@ -267,7 +284,8 @@ export async function scan(
   raw: unknown,
   baseline?: string,
 ) {
-  const { input, checks } = planScan(raw);
+  const { input, checks, automatic } = planScan(raw);
+  let breakpoints: number[] | undefined;
   const project = await scanProject(config, input);
   const fingerprint = digest({
     origin: project.origin,
@@ -278,7 +296,41 @@ export async function scan(
   const dir = newDir("scan");
   const rows: Row[] = [];
   for (const check of checks) {
-    const result = await attempt(browser, project, dir, input, check);
+    const result = await attempt(
+      browser,
+      project,
+      dir,
+      input,
+      check,
+      false,
+      automatic && breakpoints === undefined,
+    );
+    if (result.points) {
+      breakpoints = result.points;
+      const widths = boundaries(breakpoints);
+      const modes = input.profiles ?? ["desktop"];
+      // Revisit prior responsive widths even if a repair removed a media rule.
+      for (const previous of prior ?? [])
+        if (
+          /^(normal|zoom|rtl|expand)-[0-9]+$/.test(previous.name) &&
+          previous.width >= 240 &&
+          previous.width <= 1921 &&
+          !widths.includes(previous.width) &&
+          widths.length < 36
+        )
+          widths.push(previous.width);
+      for (const width of widths)
+        for (const profile of modes) {
+          const stress =
+            profile === "desktop" || profile === "mobile" ? undefined : profile;
+          if (!checks.some((c) => c.width === width && c.stress === stress))
+            checks.push({
+              name: (stress ?? "normal") + "-" + width,
+              width,
+              stress,
+            });
+        }
+    }
     const row = result.row;
     if (result.mismatch !== undefined) {
       const again = await attempt(browser, project, dir, input, check, true);
@@ -306,7 +358,24 @@ export async function scan(
       : rows.some((r) => r.status === "review")
         ? "review"
         : "pass";
-  const report: ScanReport = { dir, rows, status, fingerprint, baseline };
+  const report: ScanReport = {
+    dir,
+    rows,
+    status,
+    fingerprint,
+    baseline,
+    breakpoints,
+  };
+  const source = geometrySpec(
+    rows,
+    input,
+    project.origin,
+    !!project.storageState,
+  );
+  if (source) {
+    report.regression = "geometry.spec.mjs.txt";
+    save(join(dir, report.regression), source);
+  }
   save(join(dir, "report.json"), json(report));
   save(join(dir, "report.html"), renderScan(report));
   return report;

@@ -10,6 +10,8 @@ import {
   all,
   clients,
   readConfig,
+  serverKey,
+  cursorRefresh,
   record,
   skillTargets,
 } from "./setup-files.js";
@@ -17,7 +19,7 @@ import { project, select, addDependency } from "./init.js";
 import { inspectSkill, apply, type Edit } from "./sync.js";
 
 const help = `frontend-chaos doctor [--agent=cursor,claude,codex|all] [--offline] [--json]
-frontend-chaos update [--agent=cursor,claude,codex|all] [--dry-run] [--latest]
+frontend-chaos update [--agent=cursor,claude,codex|all] [--dry-run] [--latest] [--refresh-mcp]
 Update synchronizes installed skill resources. Use --latest to also upgrade the npm or pnpm development dependency.`;
 const local = "node_modules/frontend-chaos";
 const cli = join(local, "src/cli.js");
@@ -101,6 +103,8 @@ async function probe(entry: unknown, installed: string) {
     const { tools } = await client.listTools({}, timeout);
     const required = [
       "chaos_catalog",
+      "chaos_plan",
+      "chaos_scan",
       "chaos_run",
       "chaos_replay",
       "chaos_compare",
@@ -180,7 +184,9 @@ export async function maintain(
 ) {
   const doctor = command === "doctor";
   if (args.includes("--help") || args.includes("-h")) return console.log(help);
-  const options = doctor ? ["--json", "--offline"] : ["--dry-run", "--latest"];
+  const options = doctor
+    ? ["--json", "--offline"]
+    : ["--dry-run", "--latest", "--refresh-mcp"];
   if (args.some((a) => !options.includes(a) && !a.startsWith("--agent=")))
     throw Error(help);
   const agent = args.find((a) => a.startsWith("--agent="))?.slice(8);
@@ -276,7 +282,23 @@ export async function maintain(
       let entry: unknown;
       if (doctor) {
         try {
-          entry = readConfig(client).servers?.["frontend-chaos"];
+          const { servers } = readConfig(client);
+          const key = serverKey(client, servers);
+          entry = key ? servers?.[key] : undefined;
+          if (key && client === "cursor") {
+            const base = "frontend-chaos-v" + installed.replaceAll(".", "-");
+            const current = key === base || key.startsWith(base + "-r");
+            add(
+              current ? "ok" : "warn",
+              "Cursor tools",
+              key +
+                " · " +
+                (current
+                  ? "Verify chaos_plan and chaos_scan inside Cursor."
+                  : "Refresh registration with update --agent=cursor.") +
+                " A fresh probe cannot verify editor discovery. Use update --agent=cursor --refresh-mcp if tools are missing.",
+            );
+          }
         } catch {
           add(
             "error",
@@ -284,6 +306,31 @@ export async function maintain(
             "Invalid or unsafe configuration at " + clients[client].config,
           );
           if (agent === undefined && !detected) continue;
+        }
+      }
+      if (
+        !doctor &&
+        client === "cursor" &&
+        (detected || args.includes("--refresh-mcp") || agent !== undefined)
+      ) {
+        try {
+          const edit = cursorRefresh(installed, args.includes("--refresh-mcp"));
+          if (edit) edits.push(edit);
+          else if (
+            args.includes("--refresh-mcp") &&
+            !serverKey(client, readConfig(client).servers)
+          )
+            add(
+              "warn",
+              "Cursor MCP",
+              "No project server. Run init --agent=cursor.",
+            );
+        } catch (err) {
+          add(
+            args.includes("--refresh-mcp") ? "error" : "warn",
+            "Cursor MCP",
+            err instanceof Error ? err.message : "Review configuration",
+          );
         }
       }
       if (agent === undefined && !detected && entry === undefined) continue;
@@ -334,7 +381,17 @@ export async function maintain(
   if (!doctor && !checks.some((c) => c.status === "error")) {
     if (!dry) apply(edits);
     for (const e of edits)
-      add("change", e.file, dry ? "Would sync" : "Updated");
+      add(
+        "change",
+        e.file,
+        e.file === clients.cursor.config
+          ? dry
+            ? "Would rotate Cursor MCP identifier"
+            : "Rotated Cursor MCP identifier. Approve the new entry and verify chaos_plan and chaos_scan."
+          : dry
+            ? "Would sync"
+            : "Updated",
+      );
     if (edits.length && !dry)
       add(
         "ok",

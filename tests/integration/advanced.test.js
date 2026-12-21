@@ -1,6 +1,7 @@
 import { describe, beforeAll, afterAll, test } from "vitest";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { findings } from "../../dist/packages/reporter/src/visual.js";
 import { serve } from "../../dist/apps/playground/server.js";
 import {
   runScenario,
@@ -153,6 +154,16 @@ describe("resilience controls", () => {
         const outside = issues
           .filter((i) => i.kind === "outside-viewport")
           .map((i) => i.target);
+        const reasons = new Map(
+          issues
+            .filter((i) => i.kind === "outside-viewport")
+            .map((i) => [i.target, i.viewportReason]),
+        );
+        assert.equal(reasons.get("#fixed"), "positioned");
+        assert.equal(reasons.get("#lost"), "clipping-ancestor");
+        assert.equal(reasons.get("#child"), "offscreen-scroller");
+        assert.equal(reasons.get("#shifted"), "beyond-scroll-range");
+        assert.equal(reasons.get("#page-wide"), "no-scroller");
         for (const id of ["#wide", "#rtl"])
           assert.ok(!outside.includes(id), id);
         for (const id of [
@@ -168,6 +179,26 @@ describe("resilience controls", () => {
           issues.some((i) => i.kind === "clipped" && i.target === "#clip"),
         );
       }
+    } finally {
+      await page.close();
+    }
+  });
+  test("off-screen descendants share a group and retain their individual warnings", async () => {
+    const page = await pageFor(browser, server.origin);
+    try {
+      await page.setContent(
+        '<div style="position:fixed;left:2000px;width:180px"><div>One</div><div>Two</div></div>',
+      );
+      const issues = await page.locator("body").evaluate(inspect);
+      const report = summarize(issues);
+      assert.equal(report.warnings, 3);
+      assert.deepEqual(report.viewport, {
+        count: 3,
+        groups: 1,
+        reasons: { positioned: 3 },
+      });
+      assert.match(findings(report), /3 off-screen measurements in 1 groups?/);
+      assert.equal(summarize([]).viewport, undefined);
     } finally {
       await page.close();
     }

@@ -420,6 +420,8 @@ By default `maxIssues` counts both levels. To count only errors, use `{ "selecto
 
 The scanner skips invisible-control findings for controls without a layout rectangle, such as a responsive menu under `display: none`. It still flags rendered controls with zero dimensions, zero opacity or hidden visibility. Check separately that required controls exist at each viewport. A wide child reachable inside an on-screen horizontal scroller is allowed. Off-screen containers, clipped content and positioned elements that may escape the scroller still need review. A group combines related measurements and can contain several findings.
 
+When elements extend past the screen, the report includes `viewport.count`, `viewport.groups` and `viewport.reasons`. Review the groups first. A single panel can put dozens of descendants outside the viewport. Each reason describes where the scanner stopped checking scroll reachability. For positioned or transformed rows, verify reachability visually. These measurements do not establish how many fixes are needed.
+
 Long values scroll within native single-line text fields. The scanner ignores this internal horizontal overflow while still checking the control's outer bounds. Preserve native roles, keyboard behavior and form submission. Check text wrapping, grid or flex minimum widths and parent constraints first. Keep the original assertions.
 
 ### Compare a repair visually

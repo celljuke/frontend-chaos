@@ -31,6 +31,13 @@ const summary = z.object({
       }),
     )
     .optional(),
+  viewport: z
+    .object({
+      count: z.number(),
+      groups: z.number(),
+      reasons: z.record(z.string(), z.number()),
+    })
+    .optional(),
   errors: z.number().optional(),
   warnings: z.number().optional(),
   error: z.string().optional(),
@@ -41,6 +48,29 @@ export const escape = (s: unknown) =>
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
+const viewportHints = new Map([
+  [
+    "clipping-ancestor",
+    "A parent clips content. Check whether the missing portion should be visible.",
+  ],
+  [
+    "offscreen-scroller",
+    "The scroll container itself crosses the screen edge. Check its width and position.",
+  ],
+  [
+    "beyond-scroll-range",
+    "Part of the element lies beyond the horizontal scroll range.",
+  ],
+  [
+    "positioned",
+    "A positioned element may escape its scroller. Check fixed controls and virtualized rows.",
+  ],
+  [
+    "transformed",
+    "A CSS transform affects the element. Check translated rows and animated panels.",
+  ],
+  ["no-scroller", "No horizontal scroller was found before the page boundary."],
+]);
 export function findings(r: Summary) {
   if (!r.groups?.length) return "";
   return (
@@ -49,6 +79,27 @@ export function findings(r: Summary) {
     " errors · " +
     r.warnings +
     " warnings</h3>" +
+    (r.viewport
+      ? "<p>" +
+        r.viewport.count +
+        (r.viewport.count === 1
+          ? " off-screen measurement in "
+          : " off-screen measurements in ") +
+        r.viewport.groups +
+        (r.viewport.groups === 1 ? " group" : " groups") +
+        ". Check the containing layout before reviewing individual elements.</p><ul>" +
+        Object.entries(r.viewport.reasons)
+          .map(
+            ([key, n]) =>
+              "<li>" +
+              n +
+              " · " +
+              escape(viewportHints.get(key) ?? key.replaceAll("-", " ")) +
+              "</li>",
+          )
+          .join("") +
+        "</ul>"
+      : "") +
     r.groups
       .map(
         (g) =>

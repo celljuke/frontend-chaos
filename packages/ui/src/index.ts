@@ -1,4 +1,12 @@
+export type ViewportReason =
+  | "no-scroller"
+  | "clipping-ancestor"
+  | "offscreen-scroller"
+  | "beyond-scroll-range"
+  | "positioned"
+  | "transformed";
 export type Issue = {
+  viewportReason?: ViewportReason;
   severity: "error" | "warning";
   group: string;
   kind: string;
@@ -66,39 +74,41 @@ export function inspect(input: Element | string) {
   };
   // A wide table can extend beyond the viewport inside a visible scroll
   // container. Only exclude the part the user can actually scroll to.
-  const reachableByScrolling = (el: Element, box: DOMRect) => {
+  const viewportReason = (
+    el: Element,
+    box: DOMRect,
+  ): ViewportReason | undefined => {
     for (let node: Element | null = el; node; node = node.parentElement) {
       const style = getComputedStyle(node);
       if (node !== el) {
         if (node === document.body || node === document.documentElement)
-          return false;
+          return "no-scroller";
         if (style.overflowX === "hidden" || style.overflowX === "clip")
-          return false;
+          return "clipping-ancestor";
         if (
           (style.overflowX === "auto" || style.overflowX === "scroll") &&
           node.clientWidth &&
           node.scrollWidth > node.clientWidth + 1
         ) {
           const bounds = node.getBoundingClientRect();
-          if (bounds.left < -1 || bounds.right > innerWidth + 1) return false;
+          if (bounds.left < -1 || bounds.right > innerWidth + 1)
+            return "offscreen-scroller";
           const start = bounds.left + node.clientLeft;
           const range = node.scrollWidth - node.clientWidth;
           const min = style.direction === "rtl" ? -range : 0;
           const max = min + range;
-          return (
-            box.left + node.scrollLeft >= start + min - 1 &&
+          return box.left + node.scrollLeft >= start + min - 1 &&
             box.right + node.scrollLeft <= start + node.clientWidth + max + 1
-          );
+            ? undefined
+            : "beyond-scroll-range";
         }
       }
       // Positioned descendants can escape the scroll container.
-      if (
-        ["fixed", "absolute", "sticky"].includes(style.position) ||
-        style.transform !== "none"
-      )
-        return false;
+      if (["fixed", "absolute", "sticky"].includes(style.position))
+        return "positioned";
+      if (style.transform !== "none") return "transformed";
     }
-    return false;
+    return "no-scroller";
   };
   const all = [root, ...root.querySelectorAll("*")];
   for (const el of all) {
@@ -142,11 +152,10 @@ export function inspect(input: Element | string) {
       ["hidden", "clip"].includes(style.overflowY)
     )
       add("vertical-clip", el);
-    if (
-      (box.right > innerWidth + 1 || box.left < -1) &&
-      !reachableByScrolling(el, box)
-    )
-      add("outside-viewport", el);
+    if (box.right > innerWidth + 1 || box.left < -1) {
+      const reason = viewportReason(el, box);
+      if (reason) add("outside-viewport", el, { viewportReason: reason });
+    }
     const controls = [...el.children]
       .filter((c) => c.matches("button,input,a[href],select,textarea"))
       .slice(0, 60);
@@ -228,5 +237,24 @@ export function summarize(issues: Issue[]) {
     };
   });
   const errors = issues.filter((i) => i.severity === "error").length;
-  return { errors, warnings: issues.length - errors, groups };
+  const viewport = issues.filter((i) => i.kind === "outside-viewport");
+  const reasons: Partial<Record<ViewportReason | "unknown", number>> = {};
+  for (const item of viewport) {
+    const key = item.viewportReason ?? "unknown";
+    reasons[key] = (reasons[key] ?? 0) + 1;
+  }
+  return {
+    errors,
+    warnings: issues.length - errors,
+    groups,
+    ...(viewport.length
+      ? {
+          viewport: {
+            count: viewport.length,
+            groups: new Set(viewport.map((i) => i.group)).size,
+            reasons,
+          },
+        }
+      : {}),
+  };
 }

@@ -64,6 +64,42 @@ export function inspect(input: Element | string) {
       kind === "outside-viewport" || kind === "overlap" ? "warning" : "error";
     issues.push({ kind, target: label(el), severity, group: "", ...more });
   };
+  // A wide table can extend beyond the viewport inside a visible scroll
+  // container. Only exclude the part the user can actually scroll to.
+  const reachableByScrolling = (el: Element, box: DOMRect) => {
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (node !== el) {
+        if (node === document.body || node === document.documentElement)
+          return false;
+        if (style.overflowX === "hidden" || style.overflowX === "clip")
+          return false;
+        if (
+          (style.overflowX === "auto" || style.overflowX === "scroll") &&
+          node.clientWidth &&
+          node.scrollWidth > node.clientWidth + 1
+        ) {
+          const bounds = node.getBoundingClientRect();
+          if (bounds.left < -1 || bounds.right > innerWidth + 1) return false;
+          const start = bounds.left + node.clientLeft;
+          const range = node.scrollWidth - node.clientWidth;
+          const min = style.direction === "rtl" ? -range : 0;
+          const max = min + range;
+          return (
+            box.left + node.scrollLeft >= start + min - 1 &&
+            box.right + node.scrollLeft <= start + node.clientWidth + max + 1
+          );
+        }
+      }
+      // Positioned descendants can escape the scroll container.
+      if (
+        ["fixed", "absolute", "sticky"].includes(style.position) ||
+        style.transform !== "none"
+      )
+        return false;
+    }
+    return false;
+  };
   const all = [root, ...root.querySelectorAll("*")];
   for (const el of all) {
     const style = getComputedStyle(el),
@@ -72,6 +108,9 @@ export function inspect(input: Element | string) {
       add("broken-image", el);
     if (
       el.matches("a[href],button,input,select,textarea") &&
+      // display:none (including a hidden parent) has no layout rectangles.
+      // A rendered zero-size control still has a rectangle and must be reported.
+      el.getClientRects().length > 0 &&
       (style.visibility === "hidden" ||
         style.opacity === "0" ||
         !box.width ||
@@ -103,7 +142,10 @@ export function inspect(input: Element | string) {
       ["hidden", "clip"].includes(style.overflowY)
     )
       add("vertical-clip", el);
-    if (box.right > innerWidth + 1 || box.left < -1)
+    if (
+      (box.right > innerWidth + 1 || box.left < -1) &&
+      !reachableByScrolling(el, box)
+    )
       add("outside-viewport", el);
     const controls = [...el.children]
       .filter((c) => c.matches("button,input,a[href],select,textarea"))

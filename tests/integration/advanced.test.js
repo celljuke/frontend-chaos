@@ -112,6 +112,66 @@ describe("resilience controls", () => {
       await page.close();
     }
   });
+  test("distinguishes responsive alternatives from rendered invisible controls", async () => {
+    const page = await pageFor(browser, server.origin);
+    try {
+      await page.setContent(`<style>@media(max-width:500px){.desktop{display:none}}</style>
+        <input type="hidden"><div hidden><button>Hidden</button></div>
+        <div class="desktop"><a href="/">Desktop</a></div>
+        <button id="zero" style="width:0;height:0;padding:0;border:0"></button>
+        <button id="transparent" style="opacity:0">Save</button>
+        <button id="invisible" style="visibility:hidden">Cancel</button>`);
+      await page.setViewportSize({ width: 375, height: 800 });
+      const issues = await page.locator("body").evaluate(inspect);
+      assert.deepEqual(
+        issues
+          .filter((i) => i.kind === "invisible-control")
+          .map((i) => i.target),
+        ["#zero", "#transparent", "#invisible"],
+      );
+    } finally {
+      await page.close();
+    }
+  });
+  test("only exempts reachable overflow inside a visible horizontal scroller", async () => {
+    const page = await pageFor(browser, server.origin);
+    try {
+      await page.setViewportSize({ width: 375, height: 800 });
+      await page.setContent(`<style>section{width:250px;overflow-x:auto}article{width:900px;height:20px}</style>
+       <section><article id="wide"></article><button id="fixed" style="position:fixed;left:600px">Fixed</button></section>
+       <section dir="rtl"><article id="rtl"></article></section>
+       <section style="overflow:hidden" id="clip"><article id="lost"></article></section>
+       <section style="width:500px" id="oversize"><article id="child"></article></section>
+       <section><article id="shifted" style="margin-left:-500px"></article></section>
+       <article id="page-wide"></article>`);
+      for (const scroll of [0, 400]) {
+        await page.evaluate((x) => {
+          for (const el of document.querySelectorAll("section"))
+            el.scrollLeft = el.dir === "rtl" ? -x : x;
+        }, scroll);
+        const issues = await page.locator("body").evaluate(inspect);
+        const outside = issues
+          .filter((i) => i.kind === "outside-viewport")
+          .map((i) => i.target);
+        for (const id of ["#wide", "#rtl"])
+          assert.ok(!outside.includes(id), id);
+        for (const id of [
+          "#fixed",
+          "#lost",
+          "#oversize",
+          "#child",
+          "#shifted",
+          "#page-wide",
+        ])
+          assert.ok(outside.includes(id), id);
+        assert.ok(
+          issues.some((i) => i.kind === "clipped" && i.target === "#clip"),
+        );
+      }
+    } finally {
+      await page.close();
+    }
+  });
   test("warning threshold is opt-in and leaves evidence intact", async () => {
     const scenario = {
       name: "warning",

@@ -418,6 +418,8 @@ The scanner records each observation in `issues`. The `groups` section combines 
 
 By default `maxIssues` counts both levels. To count only errors, use `{ "selector": "body", "maxIssues": 0, "minSeverity": "error" }`. The raw issues, warning count and suggestions remain visible. Choose the threshold before testing a repair.
 
+The scanner skips invisible-control findings for controls without a layout rectangle, such as a responsive menu under `display: none`. It still flags rendered controls with zero dimensions, zero opacity or hidden visibility. Check separately that required controls exist at each viewport. A wide child reachable inside an on-screen horizontal scroller is allowed. Off-screen containers, clipped content and positioned elements that may escape the scroller still need review. A group combines related measurements and can contain several findings.
+
 Long values scroll within native single-line text fields. The scanner ignores this internal horizontal overflow while still checking the control's outer bounds. Preserve native roles, keyboard behavior and form submission. Check text wrapping, grid or flex minimum widths and parent constraints first. Keep the original assertions.
 
 ### Compare a repair visually

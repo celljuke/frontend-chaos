@@ -58,6 +58,45 @@ Run setup from the app directory. For Yarn, Bun or a workspace with custom hoist
 
 Some workspaces expose the Zod 3 API at the package root while retaining Zod 4 under `zod/v4`. Frontend Chaos 0.5.1 uses the explicit v4 entry point. Upgrade the dependency directly if the old CLI cannot start. Use `pnpm add -Dw frontend-chaos@0.5.1` at a pnpm workspace root, or `npm install -D frontend-chaos@0.5.1` in an npm project. Keep the app’s existing Zod settings. Verify with `npx frontend-chaos init --agent=cursor --dry-run`.
 
+## Local projects and HTTPS
+
+Run setup at the repository root. It looks for a frontend in `apps/web`, the root package, then other `apps/*` or `packages/*` directories. Use `--app=apps/site` to choose explicitly. The dev script can supply a port and HTTPS flag. The wizard never runs that script.
+
+For a development hostname already mapped to loopback, preview the setup below. Substitute your actual origin, public CA file and a route that loads directly. Remove `--dry-run` to apply.
+
+```sh
+npx frontend-chaos init --agent=cursor --app=apps/web --dry-run \
+  --origin=https://app.example.test:3000 --ca=certs/dev-ca.crt --start-path=/sign-in
+```
+
+Nested apps, custom hostnames, a CA, a saved session or a start path trigger config creation. Use `--write-config` for a simple localhost app. You can also create `frontend-chaos.config.ts` manually alongside the root package.json.
+
+```ts
+export default {
+  app: "apps/web",
+  origin: "https://app.example.test:3000",
+  caFile: "certs/dev-ca.crt",
+  startPath: "/sign-in",
+  // storageState: ".frontend-chaos/auth.json",
+};
+```
+
+Use one static object literal. Comments and trailing commas work. Imports, expressions and environment lookups are unsupported. Edit an existing file directly. The wizard preserves existing scenarios. Change their `path` separately because `startPath` only affects newly generated starters.
+
+```sh
+npx frontend-chaos doctor --offline
+npx frontend-chaos suite chaos
+npx frontend-chaos run chaos/mobile-layout.json
+```
+
+Launch CLI and MCP from this directory. Restart the editor after config changes and check `chaos_catalog`. The project origin takes precedence over MCP's `CHAOS_ORIGIN`. An explicit CLI origin must match. Doctor checks configuration and name resolution. Run a scenario to check the live app and TLS handshake.
+
+- Every resolved address must be loopback. Project requests use a verified address and preserve the hostname for TLS. Supply a public PEM CA certificate for a private issuer. Certificate verification stays enabled. Files must be inside the project.
+- Use a disposable test account. Save Playwright state locally with `await context.storageState({ path: ".frontend-chaos/auth.json" })` after signing in. Keep this directory ignored in Git. Enable the commented setting above or pass `--storage-state=.frontend-chaos/auth.json` on first setup. Review the config before starting MCP. Never share the state file with an agent.
+- Only active cookies for the matching hostname and storage for the exact origin are loaded. Cookies are host scoped across ports. Start each run at a direct route with synthetic data. Traces are disabled with saved state. Screenshots and assertion text may still reveal page data.
+- Project forwarding buffers same-origin GET and HEAD responses. Redirects, live sockets and writes to the server are blocked. Use mocks for writes and synthetic streams for streaming tests. For a login redirect, choose the sign-in page or provide a valid test session.
+- For SDK use, import `readProject` and `createLocalPage` from `frontend-chaos/project`, pass the config to `await createLocalPage(browser, config)`, then use `runScenario(page, config.origin, plan)` and close the page. Exported tests do not embed credentials or certificate settings. Ordinary SDK pages, standalone exports and the extension retain their existing localhost restrictions.
+
 ## Check and update an existing setup
 
 From the directory containing your app's package.json, run

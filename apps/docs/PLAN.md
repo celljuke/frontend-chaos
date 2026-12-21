@@ -32,3 +32,10 @@ Before editing a bundled resource, run `node scripts/skill-history.mjs <previous
 - Add more real-world examples for Next.js and Vue, focus traversal, optimistic rollbacks and interrupted uploads. Expand beyond Chromium only with equivalent controls.
 - Evaluate richer privacy controls for traces, comparison across runs and CI artifact links. Keep uploads opt-in.
 - Evaluate hosted execution and shared history only after team interviews. Keep the local runner, skills, MCP, Chrome panel, replay and self-hosted CI free.
+
+## Release priorities
+
+- 0.6.0 keeps workspace discovery, static project configuration, verified local domains, development CAs and Playwright test sessions free.
+- 0.7.0 targets local tRPC and GraphQL adapters. Validate exact request matching, batching, error responses and replay with disposable fixtures.
+- 1.0 depends on successful real-project trials, stable scenario and report formats, and repeatable installation across the supported editors.
+- Explore a paid hosted GitHub app, managed runs and shared team history after interviews establish demand. Keep local testing, export, replay and self-hosted CI available without a subscription.

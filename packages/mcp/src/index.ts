@@ -21,6 +21,8 @@ import {
 } from "@frontend-chaos/core";
 import {
   description,
+  readProject,
+  verifyProject,
   compare,
   digest,
   execute,
@@ -35,15 +37,16 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "0.5.1" },
+    { name: "frontend-chaos", version: "0.6.0" },
     {
       instructions:
         "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
     },
   );
-  const origin = localOrigin(
-    process.env.CHAOS_ORIGIN ?? "http://127.0.0.1:4173",
-  );
+  const project = readProject();
+  const origin = project
+    ? (await verifyProject(project)).origin
+    : localOrigin(process.env.CHAOS_ORIGIN ?? "http://127.0.0.1:4173");
   const examples = catalog(
     fileURLToPath(
       new URL("../../../../skills/frontend-chaos/scenarios", import.meta.url),
@@ -82,7 +85,10 @@ export async function start() {
   }
   async function run(input: unknown, screenshot = false) {
     const plan = parseScenario(input);
-    const report = await execute(await ensure(), origin, plan, { screenshot });
+    const report = await execute(await ensure(), origin, plan, {
+      screenshot,
+      project,
+    });
     remember(report.dir, plan);
     return report;
   }
@@ -190,7 +196,7 @@ export async function start() {
     { plan: object },
     async ({ plan }) => {
       if (live) throw Error("Close the current session first");
-      const page = await pageFor(await ensure(), origin);
+      const page = await pageFor(await ensure(), origin, project);
       try {
         const { expect: _expect, ...rest } = plan;
         const input = sessionSchema.parse({ ...rest, steps: [] });

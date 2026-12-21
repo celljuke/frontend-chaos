@@ -48,3 +48,6 @@ export function installStreams(feeds: Feed[]) {
     });
   };
 }
+
+// Only pages created with the pinned project transport can use a custom host.
+export const managedOrigins = new WeakMap<import("playwright").Page, string>();

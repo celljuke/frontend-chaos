@@ -10,7 +10,13 @@ import { homedir } from "node:os";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
-import { localOrigin } from "@frontend-chaos/network";
+import {
+  readProject,
+  verifyProject,
+  configFile,
+  type ProjectConfig,
+} from "@frontend-chaos/reporter";
+import { discover } from "./workspace.js";
 import { parseScenario } from "@frontend-chaos/core";
 import {
   all,
@@ -23,6 +29,7 @@ import {
 } from "./setup-files.js";
 
 const help = `frontend-chaos init [--yes] [--dry-run] [--agent=claude,cursor,codex|all]
+  [--app=apps/web] [--write-config] [--ca=local.crt] [--storage-state=auth.json]
   [--origin=http://localhost:3000] [--skip-browser] [--no-mcp]
 Run in an app with package.json. Review changes before confirming.
 For skills only use frontend-chaos init claude | cursor | codex | agents | all`;
@@ -57,29 +64,6 @@ export function project() {
       "Run init in your frontend app. Run pnpm demo in the library checkout.",
     );
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  const framework = deps.next
-    ? "Next.js"
-    : deps.nuxt
-      ? "Nuxt"
-      : deps["@sveltejs/kit"]
-        ? "SvelteKit"
-        : deps["@angular/core"]
-          ? "Angular"
-          : deps.vue
-            ? "Vue"
-            : deps.react
-              ? "React"
-              : deps.svelte
-                ? "Svelte"
-                : "Web app";
-  const port =
-    framework === "Angular"
-      ? 4200
-      : deps.next || deps.nuxt
-        ? 3000
-        : deps.vite || framework === "SvelteKit"
-          ? 5173
-          : 3000;
   const manager =
     String(pkg.packageManager ?? "").split("@")[0] ||
     (existsSync("pnpm-lock.yaml")
@@ -89,14 +73,21 @@ export function project() {
         : existsSync("bun.lock") || existsSync("bun.lockb")
           ? "bun"
           : "npm");
-  return { framework, port, manager, declared: !!deps["frontend-chaos"] };
+  return { manager, declared: !!deps["frontend-chaos"] };
 }
 export function addDependency(manager: string, version: string) {
   const pkg = "frontend-chaos@" + version;
   const args =
     manager === "npm"
       ? ["install", "--save-dev", "--save-exact", "--ignore-scripts", pkg]
-      : ["add", "-D", "-E", "--ignore-scripts", pkg];
+      : [
+          "add",
+          ...(existsSync("pnpm-workspace.yaml") ? ["-w"] : []),
+          "-D",
+          "-E",
+          "--ignore-scripts",
+          pkg,
+        ];
   if (!/^\d+\.\d+\.\d+$/.test(version) || !["npm", "pnpm"].includes(manager))
     throw Error(
       "Install " + pkg + " using your package manager, then rerun init.",
@@ -106,10 +97,10 @@ export function addDependency(manager: string, version: string) {
     shell: process.platform === "win32",
   });
 }
-function starter(name: string, width: number, stress: boolean) {
+function starter(name: string, width: number, stress: boolean, path = "/") {
   const input = {
     name,
-    path: "/",
+    path,
     steps: [
       { op: "viewport", width, height: 800 },
       ...(stress
@@ -134,16 +125,47 @@ export async function initialize(root: string, args: string[]) {
   }
   for (const a of args)
     if (
-      !["--yes", "-y", "--dry-run", "--no-mcp", "--skip-browser"].includes(a) &&
-      !/^--(agent|origin)=.+$/.test(a)
+      ![
+        "--yes",
+        "-y",
+        "--dry-run",
+        "--no-mcp",
+        "--skip-browser",
+        "--write-config",
+      ].includes(a) &&
+      !/^--(agent|origin|app|ca|storage-state|start-path)=.+$/.test(a)
     )
       throw Error(help);
   const option = (key: string) =>
     args.find((a) => a.startsWith("--" + key + "="))?.slice(key.length + 3);
-  const app = project();
-  const origin = localOrigin(
-    option("origin") ?? "http://localhost:" + app.port,
-  );
+  const current = readProject();
+  if (
+    current &&
+    ["app", "origin", "ca", "storage-state", "start-path"].some(
+      (k) => option(k) !== undefined,
+    )
+  )
+    throw Error(
+      "Edit " + configFile + " directly. Existing settings are preserved.",
+    );
+  const app = { ...project(), ...discover(current?.app ?? option("app")) };
+  const config: ProjectConfig = current ?? {
+    origin: option("origin") ?? app.scheme + "://localhost:" + app.port,
+    app: app.dir === "." ? undefined : app.dir,
+    caFile: option("ca"),
+    storageState: option("storage-state"),
+    startPath: option("start-path"),
+  };
+  const { origin } = await verifyProject(config);
+  const writeConfig =
+    !current &&
+    (args.includes("--write-config") ||
+      app.dir !== "." ||
+      !!config.caFile ||
+      !!config.storageState ||
+      !!config.startPath ||
+      !["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname));
+  if (writeConfig) checkPath(configFile);
   const requested = option("agent");
   const selected = requested ? select(requested) : detect();
   const version: string = JSON.parse(
@@ -163,8 +185,8 @@ export async function initialize(root: string, args: string[]) {
     throw Error("Restore the app dependencies first, then rerun init.");
   const paths = selected.flatMap(skillTargets);
   const plans = [
-    starter("mobile-layout", 375, false),
-    starter("long-labels", 1280, true),
+    starter("mobile-layout", 375, false, config.startPath),
+    starter("long-labels", 1280, true, config.startPath),
   ];
   for (const f of [...paths, ...plans.map((p) => p.file), ".gitignore"])
     checkPath(f);
@@ -187,8 +209,26 @@ export async function initialize(root: string, args: string[]) {
   const browser = !args.includes("--skip-browser");
   console.log(
     [
-      "Frontend Chaos " + version + " · " + app.framework + " · " + app.manager,
-      "Target " + origin + " (override with --origin=URL)",
+      "Frontend Chaos " +
+        version +
+        " · " +
+        app.framework +
+        " · " +
+        app.manager +
+        " · " +
+        app.dir,
+      "Target " +
+        origin +
+        (current ? " (project config)" : " (override with --origin=URL)"),
+      ...(writeConfig ? ["Create " + configFile] : []),
+      ...(config.caFile ? ["Use project CA " + config.caFile] : []),
+      ...(config.storageState
+        ? [
+            "Use saved browser state from " +
+              config.storageState +
+              " for this project origin",
+          ]
+        : []),
       installed
         ? "Use local package"
         : "Add frontend-chaos@" + version + " as a dev dependency",
@@ -229,6 +269,12 @@ export async function initialize(root: string, args: string[]) {
       { stdio: "inherit" },
     );
   }
+  if (writeConfig)
+    writeFileSync(
+      configFile,
+      "export default " + JSON.stringify(config, null, 2) + ";\n",
+      { flag: "wx", mode: 0o600 },
+    );
   for (const path of paths) installSkill(root, path, false);
   for (const edit of configs) {
     if (!edit) continue;

@@ -1,3 +1,10 @@
+import { createLocalPage, type ProjectConfig } from "./project.js";
+export {
+  readProject,
+  verifyProject,
+  configFile,
+  type ProjectConfig,
+} from "./project.js";
 import { readable } from "./readable.js";
 import { comparison, findings } from "./visual.js";
 import { suggest } from "@frontend-chaos/core";
@@ -32,7 +39,16 @@ export function newDir(name: string) {
   mkdirSync(".frontend-chaos", { recursive: true, mode: 0o700 });
   return mkdtempSync(join(".frontend-chaos", name + "-"));
 }
-export async function pageFor(browser: Browser, origin: string) {
+export async function pageFor(
+  browser: Browser,
+  origin: string,
+  project?: ProjectConfig,
+) {
+  if (project) {
+    if (project.origin.replace(/\/$/, "") !== origin.replace(/\/$/, ""))
+      throw Error("Project origin mismatch");
+    return createLocalPage(browser, project);
+  }
   const base = localOrigin(origin);
   const page = await browser.newPage({ serviceWorkers: "block" });
   const ctx = page.context();
@@ -90,10 +106,16 @@ export async function execute(
   browser: Browser,
   origin: string,
   input: unknown,
-  { trace = false, screenshot = false } = {},
+  {
+    trace = false,
+    screenshot = false,
+    project,
+  }: { trace?: boolean; screenshot?: boolean; project?: ProjectConfig } = {},
 ) {
   const plan = parseScenario(input);
-  const page = await pageFor(browser, origin);
+  if (project?.storageState && trace)
+    throw Error("Tracing is disabled with storageState");
+  const page = await pageFor(browser, origin, project);
   try {
     if (trace && plan.mask.length)
       throw Error("Tracing is incompatible with screenshot masking");

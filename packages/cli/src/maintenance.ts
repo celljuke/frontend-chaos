@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { Client as MCPClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { readProject, verifyProject } from "@frontend-chaos/reporter";
 import { localOrigin } from "@frontend-chaos/network";
 import {
   all,
@@ -77,9 +78,10 @@ async function probe(entry: unknown, installed: string) {
     );
   if (entry.env !== undefined && !record(entry.env))
     throw Error("Invalid MCP environment");
-  const origin = localOrigin(
-    String(entry.env?.CHAOS_ORIGIN ?? "http://127.0.0.1:4173"),
-  );
+  const project = readProject();
+  const origin = project
+    ? (await verifyProject(project)).origin
+    : localOrigin(String(entry.env?.CHAOS_ORIGIN ?? "http://127.0.0.1:4173"));
   const client = new MCPClient({
     name: "frontend-chaos-doctor",
     version: installed,
@@ -233,6 +235,28 @@ export async function maintain(
       } catch {
         add("warn", "npm latest", "Unavailable. Local checks continue.");
       }
+    }
+    try {
+      const project = readProject();
+      if (project) {
+        const { origin, address } = await verifyProject(project);
+        add(
+          "ok",
+          "Project",
+          origin +
+            " → " +
+            address +
+            (project.caFile ? " · local CA" : "") +
+            (project.storageState ? " · scoped storage state" : ""),
+        );
+      }
+    } catch (err) {
+      add(
+        "error",
+        "Project",
+        err instanceof Error ? err.message : "Invalid project configuration",
+      );
+      return finish();
     }
     const browser = chromium.executablePath();
     if (existsSync(browser)) add("ok", "Chromium", "Browser executable found");

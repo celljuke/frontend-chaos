@@ -9,6 +9,7 @@ import type {
 import { stress, inspect, summarize, type Issue } from "@frontend-chaos/ui";
 import {
   localOrigin,
+  managedOrigins,
   decisions,
   installStreams,
 } from "@frontend-chaos/network";
@@ -45,7 +46,10 @@ function signal() {
   return { promise, resolve };
 }
 export async function openSession(page: Page, origin: string, plan: Plan) {
-  const base = localOrigin(origin),
+  const managed = managedOrigins.get(page);
+  if (managed && managed !== origin.replace(/\/$/, ""))
+    throw Error("Project origin mismatch");
+  const base = managed ?? localOrigin(origin),
     timeout = plan.timeoutMs,
     started = Date.now();
   const events: string[] = [],
@@ -227,10 +231,13 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
         else if (reply.kind === "abort") await r.route.abort(reply.error);
         else if (reply.kind === "pass") {
           if (r.method !== "GET") throw Error("Only GET can pass through");
-          const response = await r.route.fetch({ maxRedirects: 0, timeout });
-          if (response.status() >= 300 && response.status() < 400)
-            throw Error("Redirect refused");
-          await r.route.fulfill({ response });
+          if (managed) await r.route.fallback();
+          else {
+            const response = await r.route.fetch({ maxRedirects: 0, timeout });
+            if (response.status() >= 300 && response.status() < 400)
+              throw Error("Redirect refused");
+            await r.route.fulfill({ response });
+          }
         } else if ([204, 205, 304].includes(reply.status))
           await r.route.fulfill({ status: reply.status });
         else await r.route.fulfill({ status: reply.status, json: reply.body });

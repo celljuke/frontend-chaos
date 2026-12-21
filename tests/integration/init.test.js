@@ -120,3 +120,33 @@ test("supports a custom port and explicit MCP opt-out", (t) => {
   expect(run("--agent=cursor", "--no-mcp", "--yes").status).toBe(0);
   expect(existsSync(at(".cursor/mcp.json"))).toBe(false);
 });
+test("detects the web workspace and writes a reusable config", (t) => {
+  const { run, put, read, at } = fixture(t, { private: true });
+  put(
+    "apps/web/package.json",
+    JSON.stringify({
+      dependencies: { next: "16" },
+      scripts: { dev: "next dev --experimental-https -p 4321" },
+    }),
+  );
+  const flags = ["--agent=cursor", "--start-path=/sign-in"];
+  const preview = run(...flags, "--dry-run");
+  expect(preview.stdout).toContain("https://localhost:4321");
+  expect(existsSync(at("frontend-chaos.config.ts"))).toBe(false);
+  const applied = run(...flags, "--yes");
+  expect(applied.status, applied.stderr).toBe(0);
+  const file = read("frontend-chaos.config.ts");
+  expect(file).toContain("apps/web");
+  expect(JSON.parse(read("chaos/mobile-layout.json")).path).toBe("/sign-in");
+  expect(run("--origin=http://localhost:8000", "--yes").status).toBe(2);
+  expect(read("frontend-chaos.config.ts")).toBe(file);
+});
+test("requires a choice between apps and rejects dynamic config", (t) => {
+  const { run, put } = fixture(t, { private: true });
+  for (const app of ["site", "docs"])
+    put("apps/" + app + "/package.json", '{"dependencies":{"vite":"6"}}');
+  expect(run("--dry-run").stderr).toContain("--app=");
+  expect(run("--app=apps/site", "--dry-run").stdout).toContain("5173");
+  put("frontend-chaos.config.ts", "export default process.exit(0)");
+  expect(run("--dry-run").stderr).toContain("static object");
+});

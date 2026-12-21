@@ -6,6 +6,8 @@ import { chromium } from "playwright";
 import { serve } from "@frontend-chaos/playground";
 import {
   execute,
+  readProject,
+  verifyProject,
   compare,
   json,
   description,
@@ -19,12 +21,12 @@ import {
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const args = process.argv.slice(2);
 const [command, arg, extra] = args.filter((a) => !a.startsWith("--"));
-const usage = `frontend-chaos demo | serve | init [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
+const usage = `frontend-chaos demo | serve | init [--app=apps/web] [--write-config] [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
 frontend-chaos doctor [--agent=CLIENT] [--offline] [--json]
 frontend-chaos update [--agent=CLIENT] [--dry-run] [--latest]
 frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]
-frontend-chaos run FILE ORIGIN [--trace] [--screenshot] | replay RUN_DIR [ORIGIN] [--screenshot]
-frontend-chaos suite DIR ORIGIN [--diff=HEAD] [--trace] [--summary]
+frontend-chaos run FILE [ORIGIN] [--trace] [--screenshot] | replay RUN_DIR [ORIGIN] [--screenshot]
+frontend-chaos suite DIR [ORIGIN] [--diff=HEAD] [--trace] [--summary]
 frontend-chaos compare BEFORE_DIR AFTER_DIR | report RUN_DIR | export FILE OUT.spec.mjs [--standalone]`;
 async function main() {
   if (!command || ["help", "--help", "-h"].includes(command))
@@ -68,13 +70,21 @@ async function main() {
     return console.log("Created " + extra);
   }
   if (!["demo", "run", "replay", "suite"].includes(command)) throw Error(usage);
+  const project = command === "demo" ? undefined : readProject();
+  const configured = project
+    ? (await verifyProject(project)).origin
+    : undefined;
+  if (configured && extra && extra.replace(/\/$/, "") !== configured)
+    throw Error("Origin differs from frontend-chaos.config.ts");
+  if (!project && !extra && command !== "demo" && command !== "replay")
+    throw Error("Supply an origin or create frontend-chaos.config.ts");
   const browser = await chromium.launch();
   let server;
   try {
     const demo = command === "demo";
     const replay = command === "replay" ? replayData(arg) : null;
     if (demo) server = await serve();
-    const origin = server?.origin ?? extra ?? replay?.origin;
+    const origin = server?.origin ?? configured ?? extra ?? replay?.origin;
     let entries = demo
       ? catalog(join(root, "skills/frontend-chaos/scenarios"))
       : command === "suite"
@@ -90,6 +100,7 @@ async function main() {
     const reports = [];
     for (const { plan } of entries) {
       const result = await execute(browser, origin, plan, {
+        project,
         trace: args.includes("--trace"),
         screenshot: args.includes("--screenshot"),
       });

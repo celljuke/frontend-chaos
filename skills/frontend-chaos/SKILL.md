@@ -117,3 +117,7 @@ Use [the scenario guide](references/authoring.md) to select a control. The scena
 ## Check the setup
 
 For an outdated or missing tool, run `npx frontend-chaos doctor` from the project root. It probes a fresh MCP server, so also confirm the editor loaded the expected tools. Preview skill updates with `npx frontend-chaos update --dry-run`. Keep local customizations and ask before changing project dependencies.
+
+## Local project settings
+
+Run from the directory containing frontend-chaos.config.ts. Check the configured origin with doctor and chaos_catalog. Use the project origin for run, suite and replay. For a new scenario choose a direct path that will not redirect. Use only a trusted development app and synthetic accounts. Never read or print session files or private keys. Ask the user to prepare a disposable Playwright storageState locally if a sign-in is needed. Avoid traces with saved state and review masks before capturing screenshots.

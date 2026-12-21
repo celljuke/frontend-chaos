@@ -111,3 +111,22 @@ test("symlink conflicts stop sync before any file changes", (t) => {
   expect(existsSync(at(alias))).toBe(false);
   expect(read("package.json")).toContain("demo");
 });
+test("project settings take precedence on fresh MCP connections", (t) => {
+  const { run, write } = fixture(t);
+  write(
+    "frontend-chaos.config.ts",
+    "export default {origin:'http://127.0.0.1:4098',};",
+  );
+  const r = run("doctor", "--offline", "--json");
+  expect(r.status, r.stdout + r.stderr).toBe(0);
+  expect(
+    JSON.parse(r.stdout).checks.filter(
+      (c) =>
+        c.detail.includes("fresh stdio connection") &&
+        c.detail.includes(":4098"),
+    ),
+  ).toHaveLength(3);
+  expect(run("suite", "chaos", "http://localhost:3000").stderr).toContain(
+    "Origin differs",
+  );
+});

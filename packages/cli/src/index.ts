@@ -20,6 +20,8 @@ const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const args = process.argv.slice(2);
 const [command, arg, extra] = args.filter((a) => !a.startsWith("--"));
 const usage = `frontend-chaos demo | serve | init [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
+frontend-chaos doctor [--agent=CLIENT] [--offline] [--json]
+frontend-chaos update [--agent=CLIENT] [--dry-run] [--latest]
 frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]
 frontend-chaos run FILE ORIGIN [--trace] [--screenshot] | replay RUN_DIR [ORIGIN] [--screenshot]
 frontend-chaos suite DIR ORIGIN [--diff=HEAD] [--trace] [--summary]
@@ -31,6 +33,10 @@ async function main() {
   if (command === "serve") {
     console.log("Playground: " + (await serve(4173)).origin);
     return;
+  }
+  if (command === "doctor" || command === "update") {
+    const { maintain } = await import("./maintenance.js");
+    return maintain(root, command, args.slice(1));
   }
   if (command === "init") {
     const { initialize } = await import("./init.js");

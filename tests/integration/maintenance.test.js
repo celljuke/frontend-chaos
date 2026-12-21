@@ -1,0 +1,113 @@
+import { expect, test } from "vitest";
+import { spawnSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  mkdirSync,
+  symlinkSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+const cursor = ".cursor/skills/frontend-chaos/";
+const alias = ".claude/skills/chaos/SKILL.md";
+const skill = cursor + "SKILL.md";
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "chaos doctor "));
+  t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const at = (p) => join(dir, p);
+  const write = (p, s) => writeFileSync(at(p), s);
+  const read = (p) => readFileSync(at(p), "utf8");
+  write("package.json", '{"name":"demo","private":true}');
+  mkdirSync(at("node_modules"));
+  symlinkSync(resolve("."), at("node_modules/frontend-chaos"), "junction");
+  const run = (...args) =>
+    spawnSync(process.execPath, [resolve("src/cli.js"), ...args], {
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 20000,
+    });
+  const setup = run("init", "--agent=all", "--yes", "--skip-browser");
+  expect(setup.status, setup.stderr).toBe(0);
+  return { run, write, read, at };
+}
+test("doctor checks all project transports without starting the app", (t) => {
+  const { run, read, write } = fixture(t);
+  write(".cursor/mcp.json", "// editor config\n" + read(".cursor/mcp.json"));
+  const r = run("doctor", "--offline", "--json");
+  expect(r.status, r.stdout + r.stderr).toBe(0);
+  const { checks } = JSON.parse(r.stdout);
+  expect(
+    checks.filter(
+      (c) => c.status === "ok" && c.detail.includes("fresh stdio connection"),
+    ),
+  ).toHaveLength(3);
+  expect(r.stdout).toContain("http://localhost:3000");
+});
+test("doctor detects old copies, preview preserves them and update is idempotent", (t) => {
+  const { run, write, read, at } = fixture(t);
+  const current = read(skill),
+    shortcut = read(alias);
+  const legacy = current.split("\n## Repair without")[0];
+  write(skill, legacy);
+  write(alias, shortcut.split("\n## Check the setup")[0]);
+  rmSync(at(cursor + "examples/save-retry.json"));
+  write(cursor + "scenarios/pending.json", "my local fixture");
+  const before = run("doctor", "--offline", "--agent=cursor");
+  expect(before.status, before.stdout).toBe(1);
+  expect(before.stdout).toMatch(/Outdated/);
+  expect(run("update", "--dry-run").stdout).toContain("Would sync");
+  expect(read(skill)).toBe(legacy);
+  expect(existsSync(at(cursor + "examples/save-retry.json"))).toBe(false);
+  const r = run("update");
+  expect(r.status, r.stderr).toBe(0);
+  expect(read(skill)).toBe(current);
+  expect(read(alias)).toBe(shortcut);
+  expect(read(cursor + "scenarios/pending.json")).toBe("my local fixture");
+  expect(existsSync(at(cursor + "examples/save-retry.json"))).toBe(true);
+  expect(run("update").stdout).not.toContain("[change]");
+});
+test("update leaves customized instructions, app scenarios and configs intact", (t) => {
+  const { run, read, write } = fixture(t);
+  write(skill, "custom skill");
+  write("chaos/long-labels.json", "custom plan");
+  write(".cursor/mcp.json", "custom config");
+  const r = run("update", "--agent=cursor");
+  expect(r.status).toBe(0);
+  expect(r.stdout).toContain("Customized");
+  expect(read(skill)).toBe("custom skill");
+  expect(read("chaos/long-labels.json")).toBe("custom plan");
+  expect(read(".cursor/mcp.json")).toBe("custom config");
+});
+test("doctor refuses custom launch commands and invalid config", (t) => {
+  const { run, at, write } = fixture(t);
+  write(
+    ".cursor/mcp.json",
+    JSON.stringify({
+      mcpServers: {
+        "frontend-chaos": {
+          command: "node",
+          args: ["-e", "require('fs').writeFileSync('ran','')"],
+        },
+      },
+    }),
+  );
+  const r = run("doctor", "--offline", "--agent=cursor");
+  expect(r.status).toBe(1);
+  expect(existsSync(at("ran"))).toBe(false);
+  write(".cursor/mcp.json", "invalid");
+  expect(run("doctor", "--offline", "--agent=cursor").status).toBe(1);
+});
+test("symlink conflicts stop sync before any file changes", (t) => {
+  const { run, at, read } = fixture(t);
+  rmSync(at(alias));
+  rmSync(at(skill));
+  symlinkSync(at("package.json"), at(skill));
+  const r = run("update");
+  expect(r.status).toBe(1);
+  expect(r.stdout).toContain("symlink");
+  expect(existsSync(at(alias))).toBe(false);
+  expect(read("package.json")).toContain("demo");
+});

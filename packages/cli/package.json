@@ -1,10 +1,11 @@
 {
   "name": "@frontend-chaos/cli",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.5.0",
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@frontend-chaos/reporter": "workspace:*",
     "@frontend-chaos/playground": "workspace:*",
     "@frontend-chaos/mcp": "workspace:*",

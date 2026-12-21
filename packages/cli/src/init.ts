@@ -27,7 +27,7 @@ const help = `frontend-chaos init [--yes] [--dry-run] [--agent=claude,cursor,cod
 Run in an app with package.json. Review changes before confirming.
 For skills only use frontend-chaos init claude | cursor | codex | agents | all`;
 
-function select(value: string): Client[] {
+export function select(value: string): Client[] {
   if (value === "all") return all;
   const selected = value.split(",").map((x) => (x === "agents" ? "codex" : x));
   if (!selected.every((x) => all.includes(x as Client))) throw Error(help);
@@ -46,7 +46,7 @@ function detect() {
   );
   return found.length ? found : ["codex" as const];
 }
-function project() {
+export function project() {
   if (!existsSync("package.json"))
     throw Error(
       "Run init in the app directory containing package.json. For skills only use init all.",
@@ -91,7 +91,7 @@ function project() {
           : "npm");
   return { framework, port, manager, declared: !!deps["frontend-chaos"] };
 }
-function addDependency(manager: string, version: string) {
+export function addDependency(manager: string, version: string) {
   const pkg = "frontend-chaos@" + version;
   const args =
     manager === "npm"

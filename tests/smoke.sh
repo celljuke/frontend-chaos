@@ -37,6 +37,10 @@ npm pack --ignore-scripts --silent --pack-destination "$work"
  echo '{"name":"smoke-consumer","private":true}' > package.json
  npm install --ignore-scripts --no-fund --no-audit ./frontend-chaos-*.tgz
  npx --no-install frontend-chaos init --yes --agent=all --origin="$origin"
+ npx --no-install frontend-chaos doctor --offline --json > doctor.json
+ node -e 'const r=require("./doctor.json"); if(r.checks.filter(c=>c.status==="ok" && c.label.endsWith(" MCP")).length!==3)process.exit(1)'
+ npx --no-install frontend-chaos update --dry-run
+ npx --no-install frontend-chaos update
  test -s .mcp.json && test -s .cursor/mcp.json && test -s .codex/config.toml
  npx --no-install frontend-chaos check chaos/mobile-layout.json
  npx --no-install frontend-chaos check chaos/long-labels.json

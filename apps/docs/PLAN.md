@@ -1,6 +1,6 @@
 # Frontend Chaos · Open-source development plan
 
-## Release 0.4.1
+## Release 0.5.0
 
 A user should be able to trigger a timing failure, inspect evidence, keep a regression test and rerun it after a fix. A coding agent can plan the interaction. A browser must supply the observation. All capabilities below run locally or in a user's CI.
 
@@ -14,6 +14,10 @@ A user should be able to trigger a timing failure, inspect evidence, keep a regr
 | Browser panel   | Local unpacked Chrome extension, fetch queue and DOM checks                                                                    | Page-side functions tested in Chromium. Manual popup and permission UX still need cross-version review |
 | Evidence        | Side-by-side HTML, severity groups, fixture fingerprints, masks and traces                                                    | [Repeat benchmark](../../tests/benchmarks/repeat.js) and CI                                                           |
 | Compatibility   | Local Chromium, vanilla playground and a React debounce fixture                                                                | No claim of certification for every editor, app framework or browser                                   |
+
+### Maintaining skill upgrades
+
+Before editing a bundled resource, run `node scripts/skill-history.mjs <previous-release-tag>` and commit the recorded fingerprints alongside the new resource. Only record files from published versions. Run the maintenance tests against a previous install and a customized copy.
 
 ## Acceptance and next checks
 

@@ -89,6 +89,9 @@ importers:
       '@frontend-chaos/reporter':
         specifier: workspace:*
         version: link:../reporter
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.3
+        version: 1.32.3(zod@4.6.7)
       jsonc-parser:
         specifier: ^3.3.1
         version: 3.3.1

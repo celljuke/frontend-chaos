@@ -13,10 +13,6 @@ When someone searches for Paris, then London, what happens if Paris returns last
 
 Use a trusted, local development app with synthetic data. The CLI and MCP create fresh Chromium pages. They block off-origin HTTP requests, redirects, unmatched writes, unmocked WebSockets and service workers. Local GET requests still run. This can affect authentication, external resources, live reload and streaming. These checks are not a security sandbox. Do not point them at production or a local proxy to real customer systems.
 
-## Upgrading to 0.4.1
-
-Update the project dependency with `npm install -D frontend-chaos@0.4.1` or `pnpm add -D frontend-chaos@0.4.1`. Restart your MCP client. Existing skill copies are preserved by init. For each installed client, merge the new repair guidance from [SKILL.md](skills/frontend-chaos/SKILL.md) or back up the prior skill directories outside the discovery path and rerun the skill-only installer. Include the `.claude/skills/chaos` shortcut for Claude Code. Reload the unpacked extension after updating it.
-
 ## Quick start
 
 In a trusted frontend project with a package.json and Node 22.13 or newer, run
@@ -57,6 +53,42 @@ The wizard uses project markers and home-directory folder names. If none match, 
 Restart the editor, trust the project if appropriate and approve the server when prompted. Launch from the project root so the relative CLI path resolves. Setup preserves existing skills, starter files and named MCP entries. To change an existing origin, edit the server's `CHAOS_ORIGIN` in the file above. Review the changes before committing. Keep private configuration out of Git.
 
 Run setup from the app directory. For Yarn, Bun or a workspace with custom hoisting, first add frontend-chaos as a dev dependency with your package manager and ensure `node_modules/frontend-chaos` exists locally. If Chromium installation fails, retry with `npx playwright@1.58.2 install chromium` and rerun init. Linux may also need Playwright system dependencies.
+
+## Check and update an existing setup
+
+From the directory containing your app's package.json, run
+
+```sh
+npx frontend-chaos doctor
+npx frontend-chaos update --dry-run
+npx frontend-chaos update
+npx frontend-chaos doctor
+```
+
+**Upgrading from 0.4.1 or earlier?** Those versions predate both commands. For npm or pnpm projects with a local dev dependency, run `npx frontend-chaos@latest update --latest` once. Alternatively, upgrade with your own package manager, then run `npx frontend-chaos update`. Restart the editor after changes.
+
+### What doctor checks
+
+- Compares the running CLI and local package versions. Checks npm for a newer release and looks for the Playwright Chromium executable. Browser presence alone does not verify launch or system dependencies.
+- Compares installed instructions, references, examples and scenarios with the bundled files. Checks Claude Code's separate `/chaos` shortcut too.
+- Reads project MCP configurations for Claude Code, Cursor and Codex. For the standard local Node command, starts a temporary stdio server and verifies its identity, version, tools and catalog origin. Custom launch commands are never run. The probe uses the configured loopback origin and does not forward arbitrary configuration environment variables.
+- A successful probe describes a new server process. Check your editor's active tool list after restarting. Doctor does not connect to the editor or your app, or run scenarios.
+
+### Command options
+
+| Command | Behavior |
+| --- | --- |
+| `npx frontend-chaos doctor --agent=cursor` | Check only the Cursor setup, including missing files |
+| `npx frontend-chaos doctor --offline --json` | Skip npm lookup and emit structured results for CI |
+| `npx frontend-chaos update --dry-run` | Preview skill changes without writing files |
+| `npx frontend-chaos update --agent=claude,codex` | Sync selected clients, creating missing skill directories |
+| `npx frontend-chaos update --latest` | Upgrade the local npm or pnpm dev dependency and lockfile if a newer public version is available, then sync skills |
+
+Plain `update` works offline with the installed version. It refreshes known unmodified copies, restores missing bundled files and leaves customized files alone. A customized SKILL.md protects the whole skill directory. Review warnings manually. No files are deleted. MCP configurations, app scenarios under `chaos/`, saved runs and standalone exports stay untouched. To update an exported test, regenerate it under a new filename and verify the assertion. Reload unpacked extensions separately.
+
+Use `--latest --dry-run` to preview a dependency upgrade. If the new package is not installed yet, the preview describes the upgrade only. For Yarn, Bun or custom workspace layouts, update the package separately first. Use these commands in trusted projects.
+
+Doctor exits 1 on setup failures, including missing or outdated files, invalid configuration or a failed handshake. Warnings such as manual customizations, optional MCP setup and unavailable version information do not fail the check. Invalid arguments and command execution failures exit 2.
 
 ## Claude Code in five minutes
 

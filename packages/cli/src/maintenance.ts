@@ -1,0 +1,322 @@
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { chromium } from "playwright";
+import { Client as MCPClient } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { localOrigin } from "@frontend-chaos/network";
+import {
+  all,
+  clients,
+  readConfig,
+  record,
+  skillTargets,
+} from "./setup-files.js";
+import { project, select, addDependency } from "./init.js";
+import { inspectSkill, apply, type Edit } from "./sync.js";
+
+const help = `frontend-chaos doctor [--agent=cursor,claude,codex|all] [--offline] [--json]
+frontend-chaos update [--agent=cursor,claude,codex|all] [--dry-run] [--latest]
+Update synchronizes installed skill resources. Use --latest to also upgrade the npm or pnpm development dependency.`;
+const local = "node_modules/frontend-chaos";
+const cli = join(local, "src/cli.js");
+type Check = {
+  status: "ok" | "warn" | "error" | "change";
+  label: string;
+  detail: string;
+};
+function version(root: string): string {
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  if (pkg.name !== "frontend-chaos" || typeof pkg.version !== "string")
+    throw Error("Invalid Frontend Chaos package");
+  return pkg.version;
+}
+function latest() {
+  const found = execFileSync(
+    "npm",
+    [
+      "view",
+      "frontend-chaos@latest",
+      "version",
+      "--prefer-online",
+      "--fetch-retries=0",
+      "--registry=https://registry.npmjs.org",
+    ],
+    {
+      timeout: 12000,
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      shell: process.platform === "win32",
+    },
+  ).trim();
+  if (!/^\d+\.\d+\.\d+$/.test(found)) throw Error("Unexpected npm version");
+  return found;
+}
+function newer(candidate: string, current: string) {
+  const a = candidate.split(".").map(Number),
+    b = current.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return false;
+}
+async function probe(entry: unknown, installed: string) {
+  if (!record(entry) || entry.disabled === true || entry.enabled === false)
+    throw Error("Invalid or disabled MCP server");
+  const args = entry.args;
+  if (
+    entry.command !== "node" ||
+    !Array.isArray(args) ||
+    args.length !== 2 ||
+    args[1] !== "mcp" ||
+    typeof args[0] !== "string" ||
+    (entry.cwd !== undefined && entry.cwd !== ".") ||
+    !existsSync(args[0]) ||
+    realpathSync(args[0]) !== realpathSync(cli)
+  )
+    throw Error(
+      "Expected node ./node_modules/frontend-chaos/src/cli.js mcp. Custom commands are never executed.",
+    );
+  if (entry.env !== undefined && !record(entry.env))
+    throw Error("Invalid MCP environment");
+  const origin = localOrigin(
+    String(entry.env?.CHAOS_ORIGIN ?? "http://127.0.0.1:4173"),
+  );
+  const client = new MCPClient({
+    name: "frontend-chaos-doctor",
+    version: installed,
+  });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [resolve(cli), "mcp"],
+    env: { CHAOS_ORIGIN: origin },
+    stderr: "ignore",
+  });
+  const timeout = { timeout: 5000 };
+  try {
+    await client.connect(transport, timeout);
+    const server = client.getServerVersion();
+    if (server?.name !== "frontend-chaos" || server.version !== installed)
+      throw Error("MCP version mismatch. Reinstall the package.");
+    const { tools } = await client.listTools({}, timeout);
+    const required = [
+      "chaos_catalog",
+      "chaos_run",
+      "chaos_replay",
+      "chaos_compare",
+      "chaos_export_test",
+    ];
+    const missing = required.filter(
+      (name) => !tools.some((t) => t.name === name),
+    );
+    if (missing.length) throw Error("Missing tools: " + missing.join(", "));
+    const result = await client.callTool(
+      { name: "chaos_catalog", arguments: {} },
+      undefined,
+      timeout,
+    );
+    const first = Array.isArray(result.content) ? result.content[0] : undefined;
+    if (
+      result.isError ||
+      first?.type !== "text" ||
+      JSON.parse(first.text).origin !== origin
+    )
+      throw Error("Catalog origin mismatch");
+    return (
+      installed +
+      " · " +
+      tools.length +
+      " tools · " +
+      origin +
+      " · fresh stdio connection"
+    );
+  } finally {
+    await client.close();
+  }
+}
+function upgrade(installed: string, args: string[]) {
+  const app = project();
+  const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+  if (
+    !pkg.devDependencies?.["frontend-chaos"] ||
+    pkg.dependencies?.["frontend-chaos"] ||
+    !["npm", "pnpm"].includes(app.manager)
+  )
+    throw Error(
+      "Upgrade frontend-chaos with your package manager, then run update without --latest.",
+    );
+  let target: string;
+  try {
+    target = latest();
+  } catch {
+    throw Error(
+      "Cannot reach npm. Run update without --latest for local skills.",
+    );
+  }
+  if (!newer(target, installed)) return false;
+  console.log(
+    "Upgrade " + installed + " to " + target + " with " + app.manager,
+  );
+  if (args.includes("--dry-run")) {
+    console.log(
+      "After install, sync recognized skill files from the new package.",
+    );
+    return true;
+  }
+  addDependency(app.manager, target);
+  if (version(local) !== target)
+    throw Error("Check your workspace dependency installation.");
+  execFileSync(
+    process.execPath,
+    [resolve(cli), "update", ...args.filter((a) => a !== "--latest")],
+    { stdio: "inherit" },
+  );
+  return true;
+}
+export async function maintain(
+  root: string,
+  command: "doctor" | "update",
+  args: string[],
+) {
+  const doctor = command === "doctor";
+  if (args.includes("--help") || args.includes("-h")) return console.log(help);
+  const options = doctor ? ["--json", "--offline"] : ["--dry-run", "--latest"];
+  if (args.some((a) => !options.includes(a) && !a.startsWith("--agent=")))
+    throw Error(help);
+  const agent = args.find((a) => a.startsWith("--agent="))?.slice(8);
+  const selected = agent === undefined ? all : select(agent);
+  const checks: Check[] = [];
+  const add = (status: Check["status"], label: string, detail: string) =>
+    checks.push({ status, label, detail });
+  const edits: Edit[] = [];
+  const installed = existsSync(cli) ? version(local) : undefined;
+  const running = version(root);
+  const dry = args.includes("--dry-run");
+  const finish = () => {
+    const failures = checks.some((c) => c.status === "error");
+    if (args.includes("--json"))
+      console.log(JSON.stringify({ installed, running, checks }, null, 2));
+    else
+      for (const c of checks)
+        console.log("[" + c.status + "] " + c.label + " · " + c.detail);
+    if (failures) process.exitCode = 1;
+  };
+  if (!installed) {
+    add(
+      "error",
+      "Package",
+      "No project-local frontend-chaos. Run init in the app directory.",
+    );
+    return finish();
+  }
+  if (args.includes("--latest") && upgrade(installed, args)) return;
+  const matched = installed === running;
+  add(
+    matched ? "ok" : "error",
+    "Package",
+    matched
+      ? installed
+      : "Installed " +
+          installed +
+          ", running " +
+          running +
+          ". Run npx frontend-chaos@latest update --latest",
+  );
+  if (!matched && !doctor) return finish();
+  if (doctor) {
+    if (!args.includes("--offline")) {
+      try {
+        const v = latest();
+        add(
+          newer(v, installed) ? "warn" : "ok",
+          "npm latest",
+          v + (newer(v, installed) ? " · run update --latest" : ""),
+        );
+      } catch {
+        add("warn", "npm latest", "Unavailable. Local checks continue.");
+      }
+    }
+    const browser = chromium.executablePath();
+    if (existsSync(browser)) add("ok", "Chromium", "Browser executable found");
+    else
+      add(
+        "warn",
+        "Chromium",
+        "Executable missing. Run npx playwright install chromium",
+      );
+  }
+  let targets = 0;
+  for (const client of selected) {
+    const name = clients[client].name;
+    try {
+      const paths = skillTargets(client);
+      const detected = paths.some((p) => existsSync(p));
+      let entry: unknown;
+      if (doctor) {
+        try {
+          entry = readConfig(client).servers?.["frontend-chaos"];
+        } catch {
+          add(
+            "error",
+            name + " MCP",
+            "Invalid or unsafe configuration at " + clients[client].config,
+          );
+          if (agent === undefined && !detected) continue;
+        }
+      }
+      if (agent === undefined && !detected && entry === undefined) continue;
+      targets++;
+      for (const path of paths) {
+        const scan = inspectSkill(root, path);
+        if (!scan.installed && !detected && agent === undefined) {
+          add(
+            "warn",
+            name,
+            "No skill directory. Use init " + client + " if desired.",
+          );
+          continue;
+        }
+        for (const file of scan.custom)
+          add("warn", file, "Customized. Preserved for manual review.");
+        if (scan.edits.length) {
+          edits.push(...scan.edits);
+          if (doctor)
+            add(
+              "error",
+              path,
+              (scan.installed ? "Outdated or incomplete" : "Missing") +
+                " · run npx frontend-chaos update --agent=" +
+                client,
+            );
+        } else if (!scan.custom.length) add("ok", path, "Current");
+      }
+      if (doctor) {
+        if (entry === undefined)
+          add(
+            "warn",
+            name + " MCP",
+            "No project configuration. Skill-only use is supported.",
+          );
+        else add("ok", name + " MCP", await probe(entry, installed));
+      }
+    } catch (e) {
+      add("error", name, e instanceof Error ? e.message : "Check setup");
+    }
+  }
+  if (!targets && !checks.some((c) => c.status === "error"))
+    add(
+      "warn",
+      "Skills",
+      "No installed skills. Use init or specify --agent=cursor,claude,codex.",
+    );
+  if (!doctor && !checks.some((c) => c.status === "error")) {
+    if (!dry) apply(edits);
+    for (const e of edits)
+      add("change", e.file, dry ? "Would sync" : "Updated");
+    if (edits.length && !dry)
+      add(
+        "ok",
+        "Next step",
+        "Restart your editor to reload the updated skills.",
+      );
+  }
+  finish();
+}

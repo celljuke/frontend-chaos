@@ -58,29 +58,19 @@ export function installSkill(root: string, target: string, strict: boolean) {
   }
   console.log("Installed " + target);
 }
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
-export function configuration(client: Client, origin: string) {
+export function readConfig(client: Client) {
   const file = clients[client].config;
   checkPath(file);
   const before = existsSync(file) ? readFileSync(file, "utf8") : undefined;
-  const key = "frontend-chaos";
-  const args = ["./node_modules/frontend-chaos/src/cli.js", "mcp"];
+
   if (client === "codex") {
     const current = toml(before ?? "").mcp_servers;
     if (current !== undefined && !record(current))
       throw Error("Invalid mcp_servers in " + file);
-    if (current && Object.hasOwn(current, key)) return;
-    const after =
-      (before ? before.trimEnd() + "\n\n" : "") +
-      '[mcp_servers.frontend-chaos]\ncommand = "node"\nargs = ' +
-      JSON.stringify(args) +
-      "\nenv = { CHAOS_ORIGIN = " +
-      JSON.stringify(origin) +
-      " }\n";
-    toml(after);
-    return { file, before, after };
+    return { file, before, servers: current };
   }
   const errors: ParseError[] = [];
   const source = before ?? "{}";
@@ -93,6 +83,26 @@ export function configuration(client: Client, origin: string) {
   const servers = config.mcpServers;
   if (servers !== undefined && !record(servers))
     throw Error("Invalid mcpServers in " + file);
+  return { file, before, servers };
+}
+export function configuration(client: Client, origin: string) {
+  const { file, before, servers } = readConfig(client);
+  const source = before ?? "{}";
+  const key = "frontend-chaos";
+  const args = ["./node_modules/frontend-chaos/src/cli.js", "mcp"];
+  if (client === "codex") {
+    const current = servers;
+    if (current && Object.hasOwn(current, key)) return;
+    const after =
+      (before ? before.trimEnd() + "\n\n" : "") +
+      '[mcp_servers.frontend-chaos]\ncommand = "node"\nargs = ' +
+      JSON.stringify(args) +
+      "\nenv = { CHAOS_ORIGIN = " +
+      JSON.stringify(origin) +
+      " }\n";
+    toml(after);
+    return { file, before, after };
+  }
   if (servers && Object.hasOwn(servers, key)) return;
   const entry = { command: "node", args, env: { CHAOS_ORIGIN: origin } };
   const edits = modify(source, ["mcpServers", key], entry, {

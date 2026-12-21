@@ -113,3 +113,7 @@ Use [the scenario guide](references/authoring.md) to select a control. The scena
 - Preserve native roles, keyboard behavior, focus, accessible names and form submission. Keep single-line search fields single-line. Internal scrolling of a long input value is expected. Verify that the control itself fits the viewport.
 - Never swap input for textarea, hide overflow, weaken maxIssues, change the severity threshold or remove content just to pass. If the only remaining finding is intentional behavior, report the scanner limitation and stop.
 - Capture both runs with screenshot enabled and identical masks. Use chaos_compare in one MCP session or frontend-chaos compare BEFORE_DIR AFTER_DIR. Verify the original assertion and controls before reporting a fix. Keep screenshots and comparison files private.
+
+## Check the setup
+
+For an outdated or missing tool, run `npx frontend-chaos doctor` from the project root. It probes a fresh MCP server, so also confirm the editor loaded the expected tools. Preview skill updates with `npx frontend-chaos update --dry-run`. Keep local customizations and ask before changing project dependencies.

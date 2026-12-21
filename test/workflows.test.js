@@ -57,14 +57,21 @@ test("extension queue and UI profiles execute in Chromium", async (t) => {
   await p.addScriptTag({ content: "window.testPanel = " + panel.toString() });
   await queue("arm");
   await p.click("#run");
+  const { expect } = await import("@playwright/test");
+  await expect
+    .poll(async () => (await queue("list")).ids.sort())
+    .toEqual([1, 2]);
+  assert.deepEqual((await queue("one", 2)).ids, [1]);
   await p.waitForFunction(
-    async () => (await window.testPanel("list")).ids.length === 2,
+    () => document.querySelector("#log").children.length === 1,
+    null,
+    { timeout: 4000 },
   );
-  assert.deepEqual((await queue("one",2)).ids,[1]);
-  await p.waitForFunction(
-    () => document.querySelector("#log").children.length===1,null,{timeout:4000},
+  assert.equal(
+    await p.textContent("#fixed"),
+    "London",
+    await p.innerText("main"),
   );
-  assert.equal(await p.textContent("#fixed"),"London",await p.innerText("main"));
   await queue("reverse");
   await p.waitForFunction(
     () => document.querySelector("#status").innerText === "Settled",

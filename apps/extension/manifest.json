@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Frontend Chaos",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Hold local fetch responses and check layout stress in a development tab.",
   "permissions": [
     "activeTab",

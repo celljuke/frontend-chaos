@@ -1,4 +1,5 @@
 import { test, expect } from "vitest";
+import { WebSocketServer } from "ws";
 import { chromium } from "playwright";
 import { verifyProject, verifyAddresses } from "frontend-chaos/project";
 import { execute } from "../../dist/packages/reporter/src/index.js";
@@ -85,6 +86,24 @@ test("local HTTPS uses the configured CA and scoped browser session", async (t) 
         return;
       }
       res.setHeader("content-type", "text/html");
+      if (req.url === "/debug") {
+        res.end(`<main>pending</main><script>
+        window.__next_r = "current";
+        const base = "wss://"+location.host;
+        const ws = new WebSocket(base+"/_next/hmr?id=current&extra=ignored");
+        new WebSocket(base+"/_next/hmr?id=other");
+        new WebSocket(base+"/application");
+        ws.binaryType="arraybuffer";
+        ws.onopen=()=>ws.send("client message");
+        let bytes=[];
+        ws.onmessage=e=>{
+          const b=new Uint8Array(e.data);
+          if(b.length===9)document.querySelector('main').textContent=bytes.join(",");
+          else bytes.push(b[9]??0);
+        };
+        </script>`);
+        return;
+      }
       res.end(
         req.headers.cookie === "session=synthetic"
           ? '<main></main><script>document.querySelector("main").textContent=localStorage.theme</script>'
@@ -92,6 +111,24 @@ test("local HTTPS uses the configured CA and scoped browser session", async (t) 
       );
     },
   );
+  const connections = [],
+    messages = [];
+  const sockets = new WebSocketServer({ server });
+  t.onTestFinished(() => sockets.close());
+  sockets.on("connection", (ws, req) => {
+    connections.push([req.url, !!req.headers.cookie]);
+    ws.on("message", (m) => messages.push(m.toString()));
+    const frame = (id, value = []) =>
+      Buffer.concat([
+        Buffer.from([0, id.length]),
+        Buffer.from(id),
+        Buffer.from(value),
+      ]);
+    ws.send("irrelevant");
+    ws.send(frame("another", [77]));
+    ws.send(frame("current", [42]));
+    ws.send(frame("current"));
+  });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.onTestFinished(() => server.close());
   const origin = "https://" + host + ":" + server.address().port;
@@ -121,6 +158,25 @@ test("local HTTPS uses the configured CA and scoped browser session", async (t) 
     path: "/",
     expect: { selector: "main", text: "blue" },
   };
+  const debug = {
+    ...plan,
+    path: "/debug",
+    steps: [{ op: "wait", selector: "main", text: "42" }],
+    expect: { selector: "main", text: "42" },
+  };
+  const enabled = await execute(browser, origin, debug, {
+    project: { ...project, nextDebug: true },
+  });
+  expect(enabled.status, JSON.stringify(enabled)).toBe("pass");
+  const disabled = await execute(
+    browser,
+    origin,
+    { ...debug, steps: [], expect: { selector: "main", text: "pending" } },
+    { project },
+  );
+  expect(disabled.status).toBe("pass");
+  expect(connections).toEqual([["/_next/hmr?id=current", false]]);
+  expect(messages).toEqual([]);
   const result = await execute(browser, origin, plan, { project });
   expect(result.status, JSON.stringify(result)).toBe("pass");
   expect(readFileSync(join(result.dir, "report.json"), "utf8")).not.toContain(

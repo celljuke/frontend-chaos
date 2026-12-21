@@ -77,6 +77,7 @@ export default {
   origin: "https://app.example.test:3000",
   caFile: "certs/dev-ca.crt",
   startPath: "/sign-in",
+  // nextDebug: true,
   // storageState: ".frontend-chaos/auth.json",
 };
 ```
@@ -88,6 +89,8 @@ npx frontend-chaos doctor --offline
 npx frontend-chaos suite chaos
 npx frontend-chaos run chaos/mobile-layout.json
 ```
+
+**Next.js development builds.** If the server returns HTML but React leaves placeholders on screen, Next.js 16.4 may be waiting for its React debug stream. Set `nextDebug: true` in the project config, or add `--next-debug` on first setup. Restart MCP and verify a control that appears only after hydration. This option defaults to off. It receives matching React debug frames from the local `/_next/hmr` endpoint using the same loopback and certificate checks. Browser cookies and client messages are omitted. Application sockets and live reload stay blocked. Use it only with trusted development servers.
 
 Launch CLI and MCP from this directory. Restart the editor after config changes and check `chaos_catalog`. The project origin takes precedence over MCP's `CHAOS_ORIGIN`. An explicit CLI origin must match. Doctor checks configuration and name resolution. Run a scenario to check the live app and TLS handshake.
 

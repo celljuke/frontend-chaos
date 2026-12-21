@@ -150,3 +150,9 @@ test("requires a choice between apps and rejects dynamic config", (t) => {
   put("frontend-chaos.config.ts", "export default process.exit(0)");
   expect(run("--dry-run").stderr).toContain("static object");
 });
+test("opt-in Next debug mode creates project settings", (t) => {
+  const { run, read } = fixture(t);
+  const r = run("--agent=cursor", "--next-debug", "--yes");
+  expect(r.status, r.stderr).toBe(0);
+  expect(read("frontend-chaos.config.ts")).toContain('"nextDebug": true');
+});

@@ -29,7 +29,7 @@ import {
 } from "./setup-files.js";
 
 const help = `frontend-chaos init [--yes] [--dry-run] [--agent=claude,cursor,codex|all]
-  [--app=apps/web] [--write-config] [--ca=local.crt] [--storage-state=auth.json]
+  [--app=apps/web] [--write-config] [--next-debug] [--ca=local.crt] [--storage-state=auth.json]
   [--origin=http://localhost:3000] [--skip-browser] [--no-mcp]
 Run in an app with package.json. Review changes before confirming.
 For skills only use frontend-chaos init claude | cursor | codex | agents | all`;
@@ -132,6 +132,7 @@ export async function initialize(root: string, args: string[]) {
         "--no-mcp",
         "--skip-browser",
         "--write-config",
+        "--next-debug",
       ].includes(a) &&
       !/^--(agent|origin|app|ca|storage-state|start-path)=.+$/.test(a)
     )
@@ -141,9 +142,10 @@ export async function initialize(root: string, args: string[]) {
   const current = readProject();
   if (
     current &&
-    ["app", "origin", "ca", "storage-state", "start-path"].some(
-      (k) => option(k) !== undefined,
-    )
+    (args.includes("--next-debug") ||
+      ["app", "origin", "ca", "storage-state", "start-path"].some(
+        (k) => option(k) !== undefined,
+      ))
   )
     throw Error(
       "Edit " + configFile + " directly. Existing settings are preserved.",
@@ -154,6 +156,7 @@ export async function initialize(root: string, args: string[]) {
     app: app.dir === "." ? undefined : app.dir,
     caFile: option("ca"),
     storageState: option("storage-state"),
+    nextDebug: args.includes("--next-debug") || undefined,
     startPath: option("start-path"),
   };
   const { origin } = await verifyProject(config);
@@ -162,6 +165,7 @@ export async function initialize(root: string, args: string[]) {
     (args.includes("--write-config") ||
       app.dir !== "." ||
       !!config.caFile ||
+      !!config.nextDebug ||
       !!config.storageState ||
       !!config.startPath ||
       !["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname));
@@ -221,6 +225,7 @@ export async function initialize(root: string, args: string[]) {
         origin +
         (current ? " (project config)" : " (override with --origin=URL)"),
       ...(writeConfig ? ["Create " + configFile] : []),
+      ...(config.nextDebug ? ["Receive local Next.js React debug frames"] : []),
       ...(config.caFile ? ["Use project CA " + config.caFile] : []),
       ...(config.storageState
         ? [

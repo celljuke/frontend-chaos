@@ -1,3 +1,4 @@
+import { allowNextDebug } from "./next-debug.js";
 import { lookup } from "node:dns/promises";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -19,6 +20,7 @@ const schema = z.strictObject({
   caFile: file.optional(),
   storageState: file.optional(),
   startPath: path.optional(),
+  nextDebug: z.boolean().optional(),
 });
 export type ProjectConfig = z.infer<typeof schema>;
 
@@ -41,7 +43,7 @@ export function readProject(): ProjectConfig | undefined {
     throw Error(
       "Invalid " +
         configFile +
-        " (expected origin, optional app, startPath, caFile and storageState)",
+        " (expected origin, optional app, startPath, caFile, storageState and nextDebug)",
     );
   return result.data;
 }
@@ -225,6 +227,7 @@ export async function createLocalPage(browser: Browser, config: ProjectConfig) {
         forward(route, target).catch(() => route.abort().catch(() => {})),
       );
     await page.context().routeWebSocket("**/*", (ws) => ws.close());
+    if (config.nextDebug) await allowNextDebug(page, target);
     managedOrigins.set(page, target.origin);
     return page;
   } catch (error) {

@@ -1,0 +1,19 @@
+<!doctype html><title>Retry and cancellation</title>
+<button id="retry">Save</button><button id="start">Start</button
+><button id="stop">Cancel</button><output id="out">Idle</output>
+<script>
+  const out = document.querySelector("#out");
+  document.querySelector("#retry").onclick = async () => {
+    const save = () => fetch("/save", { method: "POST" });
+    let r = await save();
+    if (r.status === 503) r = await save();
+    out.textContent = r.ok ? "saved" : "error";
+  };
+  const controller = new AbortController();
+  document.querySelector("#start").onclick = () =>
+    fetch("/old", { signal: controller.signal }).catch(
+      (e) =>
+        (out.textContent = e.name === "AbortError" ? "cancelled" : "error"),
+    );
+  document.querySelector("#stop").onclick = () => controller.abort();
+</script>

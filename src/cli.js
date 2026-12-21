@@ -1,131 +1,131 @@
 #!/usr/bin/env node
-import {
-  readFileSync,
-  writeFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  cpSync,
-  existsSync,
-} from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readFileSync, existsSync, cpSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { parseScenario, localOrigin, runScenario } from "./index.js";
 import { serve } from "../demo/server.js";
-
-const [command, arg, extra] = process.argv.slice(2);
-const load = (file) => parseScenario(JSON.parse(readFileSync(file, "utf8")));
-const json = (data) => JSON.stringify(data, null, 2) + "\n";
-const save = (file, data) =>
-  writeFileSync(file, data, { flag: "wx", mode: 0o600 });
+import {
+  execute,
+  json,
+  description,
+  catalog,
+  affected,
+  replayData,
+  load,
+  save,
+  spec,
+} from "./tools.js";
 const root = fileURLToPath(new URL("../", import.meta.url));
-const usage = `frontend-chaos demo | serve | init [agents|claude|cursor]
-frontend-chaos check scenario.json
-frontend-chaos run scenario.json http://localhost:3000
-frontend-chaos replay .frontend-chaos/<run> [origin]
-frontend-chaos export scenario.json output.spec.mjs`;
-async function execute(browser, origin, scenario) {
-  const page = await browser.newPage({ serviceWorkers: "block" });
-  try {
-    mkdirSync(".frontend-chaos", { recursive: true, mode: 0o700 });
-    const dir = mkdtempSync(join(".frontend-chaos", scenario.name + "-"));
-    save(join(dir, "scenario.json"), json(scenario));
-    const result = await runScenario(page, origin, scenario);
-    const report = { ...result, origin, dir, browser: browser.version() };
-    if (result.status !== "pass")
-      await page
-        .screenshot({ path: join(dir, "screen.png"), timeout: 3000 })
-        .catch(() => {
-          report.screenshotUnavailable = true;
-        });
-    save(join(dir, "report.json"), json(report));
-    console.log(json(report));
-    return report;
-  } finally {
-    await page.close();
-  }
-}
+const args = process.argv.slice(2);
+const [command, arg, extra] = args.filter((a) => !a.startsWith("--"));
+const usage = `frontend-chaos demo | serve | init [agents|claude|cursor|codex|all] | mcp
+frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]
+frontend-chaos run FILE ORIGIN [--trace] | replay RUN_DIR [ORIGIN]
+frontend-chaos suite DIR ORIGIN [--diff=HEAD] [--trace] [--summary]
+frontend-chaos report RUN_DIR | export FILE OUT.spec.mjs [--standalone]`;
 async function main() {
   if (!command || ["help", "--help", "-h"].includes(command))
     return console.log(usage);
+  if (command === "mcp") return (await import("./mcp.js")).start();
   if (command === "serve") {
-    const server = await serve(4173);
-    console.log("Playground: " + server.origin);
+    console.log("Playground: " + (await serve(4173)).origin);
     return;
   }
   if (command === "init") {
-    const agent = arg ?? "agents";
-    if (!["agents", "claude", "cursor"].includes(agent)) throw Error(usage);
-    const target = join("." + agent, "skills", "frontend-chaos");
-    if (existsSync(target)) throw Error("Already exists: " + target);
-    cpSync(join(root, "skills/frontend-chaos"), target, {
-      recursive: true,
-      force: false,
-      errorOnExist: true,
-    });
-    return console.log("Installed " + target);
+    const agents =
+      arg === "all"
+        ? ["agents", "claude", "cursor"]
+        : [arg === "codex" ? "agents" : (arg ?? "agents")];
+    for (const agent of agents) {
+      if (!["agents", "claude", "cursor"].includes(agent)) throw Error(usage);
+      const target = join("." + agent, "skills", "frontend-chaos");
+      if (existsSync(target)) {
+        if (arg === "all") {
+          console.log("Skipped " + target);
+          continue;
+        }
+        throw Error("Already exists: " + target);
+      }
+      cpSync(join(root, "skills/frontend-chaos"), target, {
+        recursive: true,
+        force: false,
+        errorOnExist: true,
+      });
+      console.log("Installed " + target);
+    }
+    return;
   }
   if (command === "check") return console.log("Valid: " + load(arg).name);
-  if (command === "export") {
-    const scenario = load(arg);
-    if (!extra?.endsWith(".spec.mjs")) throw Error(usage);
-    save(
-      extra,
-      `import {test,expect} from '@playwright/test'
-import {runScenario} from 'frontend-chaos'
-test.use({serviceWorkers:'block'})
-const scenario = ${json(scenario)}
-test(scenario.name,async ({page})=>{
- const report=await runScenario(page,process.env.CHAOS_ORIGIN || 'http://127.0.0.1:4173',scenario)
- expect(report.status,JSON.stringify(report)).toBe('pass')
-})
-`,
+  if (command === "schema") return console.log(json(description()));
+  if (command === "list")
+    return console.log(
+      json(
+        catalog(arg).map(({ file, plan }) => ({
+          file,
+          name: plan.name,
+          files: plan.files,
+        })),
+      ),
     );
+  if (command === "diff")
+    return console.log(json(affected(catalog(arg), extra)));
+  if (command === "report")
+    return console.log(readFileSync(join(arg, "report.json"), "utf8"));
+  if (command === "export") {
+    if (!extra?.endsWith(".spec.mjs")) throw Error(usage);
+    save(extra, spec(load(arg), args.includes("--standalone")));
     return console.log("Created " + extra);
   }
-  if (!["demo", "run", "replay"].includes(command)) throw Error(usage);
+  if (!["demo", "run", "replay", "suite"].includes(command)) throw Error(usage);
   const browser = await chromium.launch();
+  let server;
   try {
-    if (command === "demo") {
-      const server = await serve();
-      try {
-        const dir = join(root, "scenarios");
-        for (const file of readdirSync(dir).filter((f) =>
-          f.endsWith(".json"),
-        )) {
-          const result = await execute(
-            browser,
-            server.origin,
-            load(join(dir, file)),
-          );
-          if (
-            result.name === "race-broken"
-              ? result.status !== "fail" || result.actual !== "Paris"
-              : result.status !== "pass"
-          )
-            process.exitCode = 1;
-        }
-        if (!process.exitCode)
-          console.log(
-            "Demo verified: race-broken reproduced the expected stale Paris result. All controls passed.",
-          );
-      } finally {
-        server.close();
-      }
-    } else {
-      const replay = command === "replay";
-      const scenario = load(replay ? join(arg, "scenario.json") : arg);
-      const origin = localOrigin(
-        extra ??
-          (replay
-            ? JSON.parse(readFileSync(join(arg, "report.json"), "utf8")).origin
-            : ""),
-      );
-      const result = await execute(browser, origin, scenario);
-      process.exitCode = { pass: 0, fail: 1, error: 2 }[result.status];
+    const demo = command === "demo";
+    const replay = command === "replay" ? replayData(arg) : null;
+    if (demo) server = await serve();
+    const origin = server?.origin ?? extra ?? replay?.origin;
+    let entries = demo
+      ? catalog(join(root, "scenarios"))
+      : command === "suite"
+        ? catalog(arg)
+        : [{ plan: replay?.scenario ?? load(arg) }];
+    const diff = args.find((a) => a.startsWith("--diff="));
+    let selection;
+    if (diff) {
+      if (command !== "suite") throw Error(usage);
+      selection = affected(entries, diff.slice(7));
+      entries = entries.filter((e) => selection.selected.includes(e.file));
     }
+    const reports = [];
+    for (const { plan } of entries) {
+      const result = await execute(browser, origin, plan, {
+        trace: args.includes("--trace"),
+      });
+      reports.push(result);
+      if (demo && plan.name === "race-broken") {
+        if (result.status !== "fail" || result.actual !== "Paris")
+          process.exitCode = 2;
+      } else
+        process.exitCode = Math.max(
+          process.exitCode || 0,
+          { pass: 0, fail: 1, error: 2 }[result.status],
+        );
+    }
+    if (!reports.length) process.exitCode = 2;
+    console.log(
+      json(command === "suite" || demo ? { selection, reports } : reports[0]),
+    );
+    if (args.includes("--summary") && process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        "## Frontend Chaos\n" +
+          reports.map((r) => "- " + r.name + " — " + r.status).join("\n") +
+          "\nUnmapped files: " +
+          (selection?.unmapped.length ?? 0) +
+          "\n",
+      );
   } finally {
+    server?.close();
     await browser.close();
   }
 }

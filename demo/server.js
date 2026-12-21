@@ -13,7 +13,11 @@ export async function serve(port = 0) {
       );
     }
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(html);
+    res.end(
+      u.pathname === "/fixture"
+        ? readFileSync(new URL("./fixture.html", import.meta.url))
+        : html,
+    );
   });
   await new Promise((resolve, reject) =>
     server.once("error", reject).listen(port, "127.0.0.1", resolve),

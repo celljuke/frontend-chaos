@@ -18,3 +18,5 @@ test -s "$dir/screen.png"
 assert_failure cli replay "$dir"
 cli export scenarios/race-fixed.json "$work/fixed.spec.mjs"
 npx playwright test "$work/fixed.spec.mjs" --reporter=list
+cli export scenarios/race-fixed.json "$work/standalone.spec.mjs" --standalone
+npx playwright test "$work/standalone.spec.mjs" --reporter=list

@@ -60,10 +60,11 @@ test("extension queue and UI profiles execute in Chromium", async (t) => {
   await p.waitForFunction(
     async () => (await window.testPanel("list")).ids.length === 2,
   );
-  await queue("one", 2);
+  assert.deepEqual((await queue("one",2)).ids,[1]);
   await p.waitForFunction(
-    () => document.querySelector("#fixed").innerText === "London",
+    () => document.querySelector("#log").children.length===1,null,{timeout:4000},
   );
+  assert.equal(await p.textContent("#fixed"),"London",await p.innerText("main"));
   await queue("reverse");
   await p.waitForFunction(
     () => document.querySelector("#status").innerText === "Settled",

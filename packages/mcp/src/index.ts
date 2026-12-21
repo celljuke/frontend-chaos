@@ -34,7 +34,13 @@ import {
 } from "@frontend-chaos/reporter";
 
 export async function start() {
-  const server = new McpServer({ name: "frontend-chaos", version: "0.4.1" });
+  const server = new McpServer(
+    { name: "frontend-chaos", version: "0.4.1" },
+    {
+      instructions:
+        "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
+    },
+  );
   const origin = localOrigin(
     process.env.CHAOS_ORIGIN ?? "http://127.0.0.1:4173",
   );

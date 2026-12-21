@@ -141,7 +141,12 @@ export function inspect(input: Element | string) {
   for (const [n, i] of issues.entries()) {
     const el = nodes[n];
     const parent = el.parentElement;
-    if (i.kind === "outside-viewport" && parent && groups.has(parent))
+    if (
+      i.kind === "outside-viewport" &&
+      horizontal.get(el) === n &&
+      parent &&
+      groups.has(parent)
+    )
       groups.set(el, groups.get(parent)!);
     i.group = overflow(i) ? groups.get(el)! : "issue" + n;
   }

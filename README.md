@@ -13,6 +13,10 @@ When someone searches for Paris, then London, what happens if Paris returns last
 
 Use a trusted, local development app with synthetic data. The CLI and MCP create fresh Chromium pages. They block off-origin HTTP requests, redirects, unmatched writes, unmocked WebSockets and service workers. Local GET requests still run. This can affect authentication, external resources, live reload and streaming. These checks are not a security sandbox. Do not point them at production or a local proxy to real customer systems.
 
+## Upgrading to 0.4.1
+
+Update the project dependency with `npm install -D frontend-chaos@0.4.1` or `pnpm add -D frontend-chaos@0.4.1`. Restart your MCP client. Existing skill copies are preserved by init. For each installed client, merge the new repair guidance from [SKILL.md](skills/frontend-chaos/SKILL.md) or back up the prior skill directories outside the discovery path and rerun the skill-only installer. Include the `.claude/skills/chaos` shortcut for Claude Code. Reload the unpacked extension after updating it.
+
 ## Quick start
 
 In a trusted frontend project with a package.json and Node 22.13 or newer, run
@@ -160,8 +164,9 @@ codex mcp list
 | chaos_suggest          | source, a sanitized code excerpt. Returns risk hints without reading files                             |
 | chaos_catalog          | No arguments. Origin, example names and input JSON Schema                                              |
 | chaos_example          | name, such as race-broken or pending. Returns the scenario                                             |
-| chaos_run              | scenario object. Runs in a new page and returns status, timeline and dir                               |
-| chaos_replay           | dir from the last 100 runs in this process. Use CLI replay after restart                               |
+| chaos_run              | scenario and optional screenshot boolean. Returns status, timeline and dir                               |
+| chaos_replay           | dir from this process and optional screenshot boolean. Use CLI replay after restart                               |
+| chaos_compare | before and after run directories from this session. Returns a local comparison file |
 | chaos_export_test      | scenario and optional standalone boolean. Returns source text                                          |
 | chaos_start_session    | plan containing name, path and request definitions. Ignores steps and expect                           |
 | chaos_step             | step object, such as a fill, click, wait, press, viewport or stress action                             |
@@ -324,6 +329,34 @@ This example checks delivery of the fixture. In a product test, wait for an inde
 
 Profiles include expand (roughly 60% more text), names (80 characters), numbers, rtl, zoom (double font sizes), images, empty and chaos (combined). Apply names to a specific label. These are DOM mutations, so a framework rerender can replace them. The scanner flags overflow, clipping, off-screen elements, broken images, hidden controls and overlapping sibling controls. Review warnings visually. Intentional clipping, hidden controls and carousels can produce false positives. This is not an accessibility certification.
 
+### Interpret a layout report
+
+The scanner records each observation in `issues`. The `groups` section combines related horizontal overflow along a DOM branch and suggests a CSS check. These are likely causes. Inspect the actual element before editing. Counts use individual measurements, so a single CSS fix can clear several findings.
+
+| Severity | Findings |
+| --- | --- |
+| Error | Horizontal overflow, clipping, invisible controls and broken images |
+| Warning | Off-screen placement and overlapping sibling controls |
+
+By default `maxIssues` counts both levels. To count only errors, use `{ "selector": "body", "maxIssues": 0, "minSeverity": "error" }`. The raw issues, warning count and suggestions remain visible. Choose the threshold before testing a repair.
+
+Long values scroll within native single-line text fields. The scanner ignores this internal horizontal overflow while still checking the control's outer bounds. Preserve native roles, keyboard behavior and form submission. Check text wrapping, grid or flex minimum widths and parent constraints first. Keep the original assertions.
+
+### Compare a repair visually
+
+Use synthetic data. Capture a screenshot on each run to include passing states. Failed checks already request screenshots. Copy the `dir` values printed by the commands below in place of BEFORE and AFTER.
+
+```sh
+npx frontend-chaos run chaos/mobile-layout.json http://localhost:3000 --screenshot
+# Apply the repair, then rerun the saved scenario.
+npx frontend-chaos replay .frontend-chaos/BEFORE http://localhost:3000 --screenshot
+npx frontend-chaos compare .frontend-chaos/BEFORE .frontend-chaos/AFTER
+```
+
+Open the returned `comparison.html` locally. It displays outcomes, expected and actual values, findings, and available screenshots side by side. Missing images are labeled. The report checks that both saved plans match, including masks, seed and assertion. Origins may differ so you can compare two local builds. Compare the same browser and runner versions for consistent measurements. The report provides a visual review, without pixel matching.
+
+With MCP, request `screenshot: true` on `chaos_run` and `chaos_replay`, then call `chaos_compare` with both directories from the same server session. Use the CLI across sessions. Screenshot masks apply to the images only. Comparison files embed images and can include sensitive text, so keep them private.
+
 ## Chrome extension
 
 Open chrome://extensions, enable Developer mode and choose **Load unpacked**. Select the built directory `dist/apps/extension` in a checkout or `node_modules/frontend-chaos/dist/apps/extension` in your app. The [TypeScript source](apps/extension) needs a build first. No store install or persistent host permissions are needed.
@@ -353,7 +386,7 @@ test("search keeps latest results", async ({ page }) => {
 
 For manual control call startSession(page, origin, plan), await session.step(action), inspect session.summary(), then await session.check(assertion). Always await session.close() in finally. The caller owns its page and context. SDK and exported tests use page-level routing. Unlike CLI isolation, the caller must handle redirects, WebSockets and other pages. See [types](packages/playwright/src/index.ts) and [React example](examples/react/search.jsx).
 
-Default export imports frontend-chaos. Standalone export inlines the scheduler and UI checks. Both require @playwright/test, default to http://127.0.0.1:4173 and accept CHAOS_ORIGIN. A real repair should change the implementation, leaving the original test intact.
+Default export imports frontend-chaos. With `--standalone`, common text assertions with mocked responses produce a short native Playwright test. Layout, stream, cancellation, timing and other advanced cases embed the runtime to preserve their behavior. Existing standalone files retain the old scanner. Regenerate them under a new filename after upgrading and compare the assertions before replacing them. Both require @playwright/test, default to http://127.0.0.1:4173 and accept CHAOS_ORIGIN. A real repair should change the implementation, leaving the original test intact.
 
 ## CI and diff selection
 

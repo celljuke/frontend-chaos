@@ -96,9 +96,10 @@ describe("resilience controls", () => {
         ["#label"],
       );
       assert.equal(issues[0].severity, "error");
-      await page.addStyleTag({
-        content: "input {width:2000px} #label {overflow:visible}",
+      await page.locator("input").evaluate((el) => {
+        el.style.width = "2000px";
       });
+      assert.ok((await page.locator("input").boundingBox()).width >= 2000);
       const wide = await page.locator("body").evaluate(inspect);
       const result = summarize(wide);
       assert.ok(

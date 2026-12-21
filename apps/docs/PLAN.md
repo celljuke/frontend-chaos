@@ -1,6 +1,6 @@
 # Frontend Chaos · Open-source development plan
 
-## Release 0.4
+## Release 0.4.1
 
 A user should be able to trigger a timing failure, inspect evidence, keep a regression test and rerun it after a fix. A coding agent can plan the interaction. A browser must supply the observation. All capabilities below run locally or in a user's CI.
 
@@ -12,7 +12,7 @@ A user should be able to trigger a timing failure, inspect evidence, keep a regr
 | SDK and CLI     | Type declarations, JSON Schema, run, suite, Git diff, pattern suggestions, summaries, replay and two export modes              | [Smoke checks](../../tests/smoke.sh)                                                                       |
 | Agents          | Claude Code shortcut, shared skill, MCP over stdio, interactive evidence collection                                            | [MCP client test](../../tests/integration/mcp.test.js)                                                                 |
 | Browser panel   | Local unpacked Chrome extension, fetch queue and DOM checks                                                                    | Page-side functions tested in Chromium. Manual popup and permission UX still need cross-version review |
-| Evidence        | Local HTML and JSON, fixture fingerprints, masks, optional Playwright trace                                                    | [Repeat benchmark](../../tests/benchmarks/repeat.js) and CI                                                           |
+| Evidence        | Side-by-side HTML, severity groups, fixture fingerprints, masks and traces                                                    | [Repeat benchmark](../../tests/benchmarks/repeat.js) and CI                                                           |
 | Compatibility   | Local Chromium, vanilla playground and a React debounce fixture                                                                | No claim of certification for every editor, app framework or browser                                   |
 
 ## Acceptance and next checks

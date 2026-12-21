@@ -66,7 +66,10 @@ export function readable(plan: Scenario) {
         else if (reply.kind === "json") {
           const body = [204, 205, 304].includes(reply.status)
             ? ""
-            : ", json: JSON.parse(" + literal(literal(reply.body)) + ")";
+            : ", json: " +
+              (literal(reply.body).includes('"__proto__":')
+                ? "JSON.parse(" + literal(literal(reply.body)) + ")"
+                : literal(reply.body));
           steps.push(
             route + ".fulfill({ status: " + reply.status + body + " });",
           );

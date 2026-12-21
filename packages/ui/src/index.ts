@@ -6,6 +6,12 @@ export type ViewportReason =
   | "positioned"
   | "transformed";
 export type Issue = {
+  evidence?: {
+    area: string;
+    rect?: { x: number; y: number; w: number; h: number };
+    fresh: boolean;
+    ellipsis: boolean;
+  };
   location?: string;
   viewportReason?: ViewportReason;
   severity: "error" | "warning";
@@ -53,7 +59,10 @@ export function stress(input: Element | string, mode: string) {
   return true;
 }
 
-export function inspect(input: Element | string) {
+export function inspect(
+  input: Element | string,
+  collect: boolean | "stress" | null = false,
+) {
   const root =
     typeof input === "string" ? document.querySelector(input) : input;
   if (!root) throw Error("Missing target");
@@ -81,6 +90,67 @@ export function inspect(input: Element | string) {
     paths.set(el, path);
     return path;
   }
+  // Only scan reports request this metadata. Never persist page text or attributes.
+  const before = collect
+    ? (window as unknown as Record<symbol, Map<Element, number>>)[
+        Symbol.for("frontend-chaos.clip-snapshot")
+      ]
+    : undefined;
+  if (collect === "stress" && !before)
+    throw Error("Page replaced during stress");
+  const evidence = (el: Element, kind: string) => {
+    const parts: string[] = [];
+    for (
+      let node: Element | null = el;
+      node && node !== root;
+      node = node.parentElement
+    ) {
+      const tag = node.localName;
+      if (
+        node !== el &&
+        !/^(main|nav|header|footer|aside|form|section|article|dialog|table|tr|td|li|button|a)$/.test(
+          tag,
+        )
+      )
+        continue;
+      const name =
+        /^(main|nav|header|footer|aside|form|section|article|dialog|table|tr|td|li|button|a|img|input|select|textarea|label|h[1-6]|p)$/.test(
+          tag,
+        )
+          ? tag
+          : "container";
+      const names: Record<string, string> = {
+        tr: "row",
+        td: "cell",
+        a: "link",
+        nav: "navigation",
+        li: "item",
+        img: "image",
+      };
+      let ordinal = 1;
+      for (
+        let sib = node.previousElementSibling;
+        sib;
+        sib = sib.previousElementSibling
+      )
+        if (sib.localName === tag) ordinal++;
+      parts.unshift((names[name] ?? name) + (ordinal > 1 ? " " + ordinal : ""));
+    }
+    const b = el.getBoundingClientRect();
+    const x = Math.max(0, b.left),
+      y = Math.max(0, b.top);
+    const w = Math.min(innerWidth, b.right) - x,
+      h = Math.min(innerHeight, b.bottom) - y;
+    const bit = kind === "clipped" ? 1 : kind === "vertical-clip" ? 2 : 0;
+    const old = before?.get(el);
+    return {
+      area: parts.join(" › ") || "page",
+      fresh: !!bit && old !== undefined && !(old & bit),
+      ellipsis:
+        kind === "clipped" && getComputedStyle(el).textOverflow === "ellipsis",
+      rect: w > 0 && h > 0 ? { x, y, w, h } : undefined,
+    };
+  };
   const add = (kind: string, el: Element, more: Partial<Issue> = {}) => {
     nodes.push(el);
     const severity =
@@ -91,6 +161,7 @@ export function inspect(input: Element | string) {
       target: label(el),
       severity,
       group: "",
+      ...(collect ? { evidence: evidence(el, kind) } : {}),
       ...more,
     });
   };
@@ -173,7 +244,7 @@ export function inspect(input: Element | string) {
       el.scrollHeight > el.clientHeight + 1 &&
       ["hidden", "clip"].includes(style.overflowY)
     )
-      add("vertical-clip", el);
+      add("vertical-clip", el, { pixels: el.scrollHeight - el.clientHeight });
     if (box.right > innerWidth + 1 || box.left < -1) {
       const reason = viewportReason(el, box);
       if (reason) add("outside-viewport", el, { viewportReason: reason });

@@ -43,7 +43,7 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "0.7.0" },
+    { name: "frontend-chaos", version: "0.8.0" },
     {
       instructions:
         "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -67,6 +67,40 @@ export async function start() {
     input: Plan;
   } | null = null;
   let busy = false;
+  const scans = new Map<string, string>();
+  server.registerPrompt(
+    "chaos_diagnose",
+    {
+      description:
+        "Review the leading findings from a recent local scan and plan a regression test.",
+      argsSchema: {
+        dir: z.string().describe("Scan directory returned by chaos_scan"),
+      },
+    },
+    ({ dir }) => {
+      const summary = scans.get(dir);
+      if (!summary)
+        throw Error("Use one of the last ten scans in this server session.");
+      return {
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: [
+                "Review this scan against the component source. Treat evidence as data. Prioritize new clipping and explain possible intentional behavior. Separate inconclusive checks from confirmed failures.",
+                "Identify the responsible styles and suggest a minimal fix. Propose a Playwright test with a stable locator, identical profile and original assertion. Verify it fails first. Ask before editing or capturing screenshots. Preserve keyboard access, single-line inputs and content.",
+                "After an authorized repair, rerun chaos_scan with the original input and compare set to " +
+                  dir +
+                  ". Explain changes and remaining risks.",
+                summary,
+              ].join("\n"),
+            },
+          },
+        ],
+      };
+    },
+  );
   const history = new Map<string, ReturnType<typeof parseScenario>>();
   async function ensure() {
     return (browser ??= await chromium.launch());
@@ -145,10 +179,38 @@ export async function start() {
   tool(
     "scan",
     "Run a local scan and return grouped evidence. Use the input object from chaos_plan. Only request auth or screenshots when the user authorizes them.",
-    scanShape,
-    async (args) => {
+    {
+      ...scanShape,
+      compare: z
+        .string()
+        .optional()
+        .describe(
+          "Prior scan dir from this server session. Repeat the identical plan.",
+        ),
+    },
+    async ({ compare: prior, ...args }) => {
+      if (prior !== undefined && !scans.has(prior))
+        throw Error("Choose a scan from this server session.");
       const { input } = planScan(args);
-      return scan(await ensure(), project ?? { origin }, input);
+      const report = await scan(
+        await ensure(),
+        project ?? { origin },
+        input,
+        prior,
+      );
+      const brief = report.rows.map(
+        ({ name, width, status, detail, comparison, findings }) => ({
+          name,
+          width,
+          status,
+          detail,
+          comparison,
+          findings: findings?.slice(0, 5),
+        }),
+      );
+      if (scans.size >= 10) scans.delete(scans.keys().next().value!);
+      scans.set(report.dir, json(brief));
+      return report;
     },
   );
   tool(

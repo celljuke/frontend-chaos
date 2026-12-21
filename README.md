@@ -67,6 +67,30 @@ npx frontend-chaos scan /products --ready='[data-testid="products-loaded"]'
 ```
 
 A scan opens a fresh Chromium context for each check. Default checks cover desktop at 1280px, mobile at 375px and longer desktop labels. For text expansion the report counts newly clipped elements by comparing the same nodes before and after stress. There is no hosted service or model key to configure.
+### Find and verify a layout repair (0.8)
+
+The terminal highlights one location per affected profile. Open the local HTML report for every group, including the structural location (for example, **main › header › button**), measured pixels where available, likely cause, repair advice and a suggested regression check. Expand **Agent prompt and selector** to take a finding into your editor. The generated selector is a temporary locator. Prefer a role or test ID for a permanent test.
+
+- **High** means clipping began on the same element under stress. Check the affected label first.
+- **Medium** indicates a measurement that needs visual review.
+- **Low** marks possible intentional behavior such as CSS ellipsis or a positioned or transformed off-screen panel. Check that controls remain reachable.
+
+These are review priorities. They never confirm a defect or change an assertion. With screenshots enabled, numbered outlines map visible representatives of the first five groups to the report. Open the PNG for the original masked capture. Off-screen elements have no visible box. Keep screenshots and sessions private.
+
+```sh
+npx frontend-chaos scan /orders --ready=main --plan > orders.json
+npx frontend-chaos scan --from=orders.json
+# After the change, replace scan-ID with the first run's directory name.
+npx frontend-chaos scan --from=orders.json --compare=.frontend-chaos/scan-ID
+```
+
+To compare images, add `--screenshot` and any required `--mask=SELECTOR` options when **creating** the plan. Keep both local directories. The report links to the previous screenshot. A baseline requires a 0.8 report with the same origin, session path and parsed input. Use the same test data. Matching uses profile, issue kind and structural selector. Inspect new and missing groups after DOM changes or list reordering. Confirm repairs with the original regression test. An incomplete run cannot establish a fix.
+
+**Cursor, Claude Code and Codex.** Run `chaos_scan`, then request the MCP prompt `chaos_diagnose` with the returned `dir` in a client that supports prompts. It provides up to five groups per profile from one of the ten most recent scans in that server session. The coding agent reviews source and proposes a test. The CLI provides local rules and does not call an AI service. In clients without prompts, ask the agent directly:
+
+> Review the new clipping in the last chaos_scan. Find the responsible component and check whether truncation is intentional. Propose a failing Playwright test and a minimal fix. Wait for approval before edits. After the repair repeat chaos_scan with the same input and compare set to the original dir. Explain any new findings.
+
+
 
 ### Test a signed-in page
 

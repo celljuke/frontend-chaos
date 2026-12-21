@@ -11,6 +11,20 @@ function notes(row: Row) {
         row.viewport.groups +
         " groups",
     );
+  if (row.comparison) list.push(row.comparison);
+  const first = row.findings?.[0];
+  if (first)
+    list.push(
+      "\n  Inspect " +
+        first.area +
+        " · " +
+        first.kind +
+        (first.pixels ? " " + first.pixels + "px" : "") +
+        " · " +
+        first.confidence +
+        " confidence. " +
+        first.fix,
+    );
   return list;
 }
 export function readableScan(report: ScanReport) {
@@ -38,17 +52,59 @@ const hints: Record<string, string> = {
   "broken-image": "Check the local asset response.",
   overlap: "Check adjacent control bounds.",
 };
+function highlights(row: Row) {
+  return (
+    row.findings
+      ?.slice(0, 5)
+      .map(({ rect }, i) => {
+        if (!rect) return "";
+        const { x, y, w, h } = rect;
+        return `<span class="box" style="left:${(100 * x) / row.width}%;top:${y / 8}%;width:${(100 * w) / row.width}%;height:${h / 8}%"><b>${i + 1}</b></span>`;
+      })
+      .join("") ?? ""
+  );
+}
+function diagnoses(row: Row) {
+  if (!row.findings?.length) return "";
+  return (
+    "<h3>Inspect first</h3>" +
+    row.findings
+      .map((f, i) => {
+        const size = f.pixels === undefined ? "" : " · " + f.pixels + "px";
+        const prompt =
+          "Investigate " +
+          f.kind +
+          " in " +
+          f.area +
+          " under " +
+          row.name +
+          " at " +
+          row.width +
+          "px. Locate the component using the structural selector below. Check intentional behavior, reproduce with the same plan and propose a failing Playwright test before editing. " +
+          f.test +
+          " Preserve keyboard behavior and existing assertions. Compare both runs. Ask before editing or sharing evidence.";
+        return `<details class="finding" ${i === 0 ? "open" : ""}><summary><strong>${i + 1}. ${escape(f.area)}</strong> · ${escape(f.kind + size)} · ${escape(f.confidence)} confidence · ${f.count} measured</summary>
+ ${f.change ? "<b>" + escape(f.change) + "</b>" : ""}
+ <p>${escape(f.reason)} ${!f.rect ? "No visible rectangle in this viewport." : ""}</p>
+ <p>${escape(f.fix)}</p><p><strong>Regression check</strong> · ${escape(f.test)}</p>
+ <details><summary>Agent prompt and selector</summary><p>${escape(prompt)}</p><code>${escape(f.selector)}</code></details></details>`;
+      })
+      .join("")
+  );
+}
 export function renderScan(report: ScanReport) {
   const statuses = ["confirmed", "incomplete", "review", "pass"];
-  const image = (file: string | undefined, label: string) =>
+  const image = (file: string | undefined, label: string, row?: Row) =>
     file
-      ? '<figure><a href="' +
+      ? '<figure><a class="frame" href="' +
         escape(file) +
         '"><img src="' +
         escape(file) +
         '" alt="' +
         label +
-        '"></a><figcaption>' +
+        '">' +
+        (row ? highlights(row) : "") +
+        "</a><figcaption>" +
         label +
         "</figcaption></figure>"
       : "";
@@ -57,11 +113,12 @@ export function renderScan(report: ScanReport) {
  header{border-top:5px solid #146855;padding-top:18px}h1,h2,p{margin:6px 0 12px}small{letter-spacing:.14em;font-weight:750}
  article{border-radius:12px;padding:20px;background:white;margin:14px 0;border-left:5px solid #23755d}
  .confirmed{border-color:#ae2740}.incomplete{border-color:#516281}.review{border-color:#cf8000}
- .images{display:flex;gap:12px;flex-wrap:wrap}figure{margin:0;flex:1;min-width:min(100%,280px)}img{width:100%;max-height:440px;object-fit:contain;object-position:left top}
+ .images{display:flex;gap:12px;flex-wrap:wrap}figure{margin:0;flex:1;min-width:min(100%,280px)}img{width:100%;display:block}.frame{position:relative;display:block;overflow:hidden}.box{position:absolute;outline:2px solid #bd1547;outline-offset:-2px;background:#fc23521c;pointer-events:none}.box b{position:absolute;top:0;left:0;background:#a10936;color:white;padding:0 5px;font-size:12px}.finding{padding:10px;border-top:1px solid #dae1e6}.finding[open]{background:#f4f8fb}.images{align-items:start}
  li{margin:5px 0}figcaption{font-size:14px}code{overflow-wrap:anywhere}summary{cursor:pointer}
  </style><header><small>FRONTEND CHAOS / LOCAL REPORT</small><h1>${report.rows.length} checks</h1>
  <p>${statuses.map((s) => report.rows.filter((r) => r.status === s).length + " " + s).join(" · ")}</p>
- <p>Confirmed means the same declared text mismatch happened twice. Review layout measurements visually. Incomplete checks could not establish the outcome.</p></header>
+ <p>Confirmed means the same declared text mismatch happened twice. Review layout measurements visually. Incomplete checks could not establish the outcome.</p><p>Confidence ranks review priority. New clipping ranks high unless ellipsis suggests intentional truncation. Positioned and transformed off-screen elements rank low. Numbers mark visible representatives of the first five groups.</p>
+ ${report.baseline ? "<p>Compared with " + escape(report.baseline) + ". Matches use structural paths and issue kinds. Verify moved elements manually.</p>" : ""}</header>
  ${statuses
    .map((status) =>
      report.rows
@@ -97,8 +154,8 @@ export function renderScan(report: ScanReport) {
        "</details>"
      : ""
  }
- ${r.examples?.length ? "<details><summary>Locate up to five groups</summary><p>Copy a selector into browser developer tools on the same page state.</p>" + r.examples.map((e) => "<p>" + escape(e.kind) + " · " + e.count + " measurements<br><code>" + escape(e.selector) + "</code></p>").join("") + "</details>" : ""}
- <div class="images">${image(r.before, "Before stress")}${image(r.image, r.before ? "After stress" : "Browser evidence")}${image(r.repeatImage, "Reproduction")}</div></article>`,
+ <div class="images">${image(r.priorImage, "Previous run")}${image(r.before, "Before stress")}${image(r.image, r.before ? "After stress" : "Browser evidence", r)}${image(r.repeatImage, "Reproduction")}</div>
+ ${diagnoses(r)}</article>`,
        )
        .join(""),
    )

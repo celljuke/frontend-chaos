@@ -27,6 +27,16 @@ describe("MCP stdio", () => {
   test("discovery, validation and export", async () => {
     assert.ok((await client.listTools()).tools.length >= 12);
     assert.equal((await call("catalog")).origin, server.origin);
+    assert.ok(
+      (await client.listPrompts()).prompts.some(
+        (p) => p.name === "chaos_diagnose",
+      ),
+    );
+    const unknown = await client.callTool({
+      name: "chaos_scan",
+      arguments: { path: "/", compare: "../invalid" },
+    });
+    assert.ok(unknown.isError);
     const plan = await call("plan", {
       path: "/",
       ready: "#query",
@@ -44,6 +54,13 @@ describe("MCP stdio", () => {
     if (process.env.FC_PROTOCOL_ONLY !== "1") {
       const scan = await call("scan", plan.input);
       assert.ok(["pass", "review"].includes(scan.status), JSON.stringify(scan));
+      const prompt = await client.getPrompt({
+        name: "chaos_diagnose",
+        arguments: { dir: scan.dir },
+      });
+      assert.match(prompt.messages[0].content.text, /Playwright/);
+      const again = await call("scan", { ...plan.input, compare: scan.dir });
+      assert.match(again.rows[0].comparison, /retained/);
     }
     assert.ok(
       (await call("suggest", { source: "useQuery()" })).checks.includes("race"),

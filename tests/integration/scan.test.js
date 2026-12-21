@@ -257,3 +257,59 @@ test("login permits POST only during sign-in, scopes and removes session", async
     process.chdir(old);
   }
 });
+
+test("highlights new clipping, masks private text and compares a repaired page", async (t) => {
+  let repaired = false;
+  const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(
+      `<main><header><button id="private-id" style="font:16px monospace;white-space:nowrap;overflow:hidden;width:${repaired ? 30 : 13}ch;padding:0;border:0">abcdefghij</button></header><div style="position:fixed;left:-200px;width:50px;">private-text</div></main>`,
+    );
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.onTestFinished(() => server.close());
+  const browser = await chromium.launch();
+  t.onTestFinished(() => browser.close());
+  const project = { origin: "http://127.0.0.1:" + server.address().port };
+  const input = {
+    path: "/",
+    ready: "main",
+    profiles: ["desktop", "expand"],
+    screenshot: true,
+    mask: ["button"],
+  };
+  const before = await scan(browser, project, input);
+  const row = before.rows[1];
+  expect(row.newClips).toBe(1);
+  expect(row.findings[0]).toMatchObject({
+    confidence: "high",
+    kind: "clipped",
+    area: "main › header › button",
+    fresh: true,
+  });
+  expect(row.findings.some((f) => f.confidence === "low")).toBe(true);
+  expect(readableScan(before)).toContain("main › header › button");
+  const html = readFileSync(join(before.dir, "report.html"), "utf8");
+  expect(html).toContain('class="box"');
+  expect(html + JSON.stringify(before)).not.toMatch(
+    /private-text|private-id|abcdefghij/,
+  );
+  const page = await browser.newPage();
+  await page.goto(new URL("file://" + resolve(before.dir, "report.html")).href);
+  const mark = page.locator(".box").first();
+  expect(await mark.isVisible()).toBe(true);
+  expect(
+    await page
+      .locator("img")
+      .first()
+      .evaluate((i) => i.naturalWidth),
+  ).toBe(1280);
+  repaired = true;
+  const after = await scan(browser, project, input, before.dir);
+  expect(after.rows[1].newClips).toBe(0);
+  expect(after.rows[1].comparison).toContain("1 no longer measured");
+  expect(after.rows[1].priorImage).toContain("/expand.png");
+  await expect(
+    scan(browser, project, { ...input, path: "/other" }, before.dir),
+  ).rejects.toThrow(/same origin/);
+});

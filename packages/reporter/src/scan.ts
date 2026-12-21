@@ -9,7 +9,8 @@ import {
   type ProjectConfig,
 } from "./project.js";
 import { watchRead } from "./recovery.js";
-import { newDir, save, json } from "./index.js";
+import { diagnose, readBaseline, compareRow } from "./diagnosis.js";
+import { newDir, save, json, digest } from "./index.js";
 import { renderScan } from "./scan-report.js";
 
 type Check = ReturnType<typeof planScan>["checks"][number];
@@ -20,16 +21,25 @@ export type Row = {
   status: Status;
   detail: string;
   image?: string;
+  priorImage?: string;
   before?: string;
   injected?: boolean;
   counts?: Record<string, number>;
   groups?: number;
   viewport?: ReturnType<typeof summarize>["viewport"];
   newClips?: number;
+  findings?: (ReturnType<typeof diagnose>[number] & { change?: string })[];
+  comparison?: string;
   examples?: { kind: string; selector: string; count: number }[];
   repeatImage?: string;
 };
-export type ScanReport = { dir: string; rows: Row[]; status: Status };
+export type ScanReport = {
+  fingerprint?: string;
+  baseline?: string;
+  dir: string;
+  rows: Row[];
+  status: Status;
+};
 const settle = async (page: Page) =>
   page.evaluate(async () => {
     await Promise.race([
@@ -159,34 +169,24 @@ async function attempt(
       "Could not inspect the page or capture evidence. Check screenshot masks.";
     if (check.stress) {
       row.before = await picture(page, dir, check.name + "-before", input);
-      await page.evaluate(markClips, "before");
+      await page.evaluate(markClips);
       await root.evaluate(stress, check.stress);
       await settle(page);
-      row.newClips = await page.evaluate(markClips, "after");
     }
-    const issues = await root.evaluate(inspect);
+    const issues = await root.evaluate(
+      inspect,
+      check.stress ? ("stress" as const) : true,
+    );
+    row.findings = diagnose(issues);
+    if (check.stress)
+      row.newClips = new Set(
+        issues.filter((i) => i.evidence?.fresh).map((i) => i.location),
+      ).size;
     const summary = summarize(issues);
     row.groups = summary.groups.length;
-    const byGroup = new Map(issues.map((i) => [i.group, i]));
-    row.examples = [...summary.groups]
-      .sort(
-        (a, b) =>
-          Number(b.severity === "error") - Number(a.severity === "error") ||
-          b.count - a.count,
-      )
+    row.examples = row.findings
       .slice(0, 5)
-      .map((g) => {
-        const issue =
-          issues.find(
-            (i) =>
-              i.group === g.id && i.target === g.target && i.kind === g.kind,
-          ) ?? byGroup.get(g.id)!;
-        return {
-          kind: g.kind,
-          selector: (issue.location ?? ":scope").replace(":scope", "body"),
-          count: g.count,
-        };
-      });
+      .map(({ kind, selector, count }) => ({ kind, selector, count }));
     row.viewport = summary.viewport;
     row.counts = {};
     for (const issue of issues)
@@ -211,13 +211,12 @@ async function attempt(
 }
 
 // Compare the same DOM nodes instead of unrelated runs or CSS label strings.
-function markClips(phase: string) {
+function markClips() {
   const key = Symbol.for("frontend-chaos.clip-snapshot");
   const state = window as unknown as Record<symbol, Map<Element, number>>;
-  if (phase === "before") state[key] = new Map();
+  state[key] = new Map();
   const previous = state[key];
-  if (!previous) throw Error("Page replaced during layout check");
-  let added = 0;
+
   for (const el of [document.body, ...document.body.querySelectorAll("*")]) {
     const b = el.getBoundingClientRect();
     if (!b.width || !b.height) continue;
@@ -237,11 +236,8 @@ function markClips(phase: string) {
       ["clip", "hidden"].includes(css.overflowY) &&
       el.scrollHeight > el.clientHeight + 1;
     const bits = (x ? 1 : 0) | (y ? 2 : 0);
-    if (phase === "before") previous.set(el, bits);
-    else if (previous.has(el) && bits & ~previous.get(el)!) added++;
+    previous.set(el, bits);
   }
-  if (phase === "after") delete state[key];
-  return added;
 }
 export async function scanProject(config: ProjectConfig, input: ScanInput) {
   const project = input.auth
@@ -268,9 +264,16 @@ export async function scan(
   browser: Browser,
   config: ProjectConfig,
   raw: unknown,
+  baseline?: string,
 ) {
   const { input, checks } = planScan(raw);
   const project = await scanProject(config, input);
+  const fingerprint = digest({
+    origin: project.origin,
+    session: project.storageState,
+    input,
+  });
+  const prior = baseline ? readBaseline(baseline, fingerprint) : undefined;
   const dir = newDir("scan");
   const rows: Row[] = [];
   for (const check of checks) {
@@ -287,6 +290,12 @@ export async function scan(
         row.detail =
           "The text mismatch did not repeat identically. Investigate timing.";
     }
+    if (prior && baseline) {
+      const old = prior.find((r) => r.name === row.name);
+      row.comparison = compareRow(row, old);
+      if (old?.image === check.name + ".png" && row.image)
+        row.priorImage = "../" + baseline.split("/")[1] + "/" + old.image;
+    }
     rows.push(row);
   }
   const status = rows.some((r) => r.status === "incomplete")
@@ -296,7 +305,7 @@ export async function scan(
       : rows.some((r) => r.status === "review")
         ? "review"
         : "pass";
-  const report: ScanReport = { dir, rows, status };
+  const report: ScanReport = { dir, rows, status, fingerprint, baseline };
   save(join(dir, "report.json"), json(report));
   save(join(dir, "report.html"), renderScan(report));
   return report;

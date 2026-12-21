@@ -50,6 +50,7 @@ export async function workflow(command: string, args: string[]) {
             "timeout",
             "slow",
             "from",
+            "compare",
             "storage-state",
           ];
     if (
@@ -92,7 +93,15 @@ export async function workflow(command: string, args: string[]) {
     (route ||
       masks.length ||
       [...flags.keys()].some(
-        (k) => !["from", "origin", "json", "plan", "storage-state"].includes(k),
+        (k) =>
+          ![
+            "from",
+            "origin",
+            "json",
+            "plan",
+            "storage-state",
+            "compare",
+          ].includes(k),
       ))
   )
     throw Error("Use scan --from=plan.json without scenario overrides.");
@@ -116,6 +125,7 @@ export async function workflow(command: string, args: string[]) {
       };
   const { input } = planScan(raw);
   if (flags.has("plan")) {
+    if (opt("compare")) throw Error("Use --compare when executing a scan.");
     if (opt("storage-state"))
       throw Error(
         "Keep session paths out of plans. Pass --storage-state only at execution.",
@@ -125,7 +135,7 @@ export async function workflow(command: string, args: string[]) {
   await scanProject(config, input);
   const browser = await chromium.launch();
   try {
-    const report = await scan(browser, config, input);
+    const report = await scan(browser, config, input, opt("compare"));
     console.log(flags.has("json") ? json(report) : readableScan(report));
     process.exitCode =
       report.status === "incomplete"

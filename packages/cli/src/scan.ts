@@ -6,7 +6,7 @@ import {
   readableScan,
   json,
   readProject,
-  verifyProject,
+  scanProject,
 } from "@frontend-chaos/reporter";
 import { discover } from "./workspace.js";
 import { login, logout } from "./login.js";
@@ -48,7 +48,9 @@ export async function workflow(command: string, args: string[]) {
             "expect",
             "text",
             "timeout",
+            "slow",
             "from",
+            "storage-state",
           ];
     if (
       flags.has(key) ||
@@ -75,6 +77,11 @@ export async function workflow(command: string, args: string[]) {
       (app ? app.scheme + "://localhost:" + app.port : "http://localhost:3000"),
     nextDebug: app?.framework === "Next.js",
   };
+  if (opt("storage-state")) {
+    if (flags.has("auth") || config.storageState)
+      throw Error("Choose only one session source.");
+    config.storageState = opt("storage-state");
+  }
   const path = route ?? current?.startPath ?? "/";
   if (command === "login") {
     if (masks.length) throw Error("login does not accept masks");
@@ -85,7 +92,7 @@ export async function workflow(command: string, args: string[]) {
     (route ||
       masks.length ||
       [...flags.keys()].some(
-        (k) => !["from", "origin", "json", "plan"].includes(k),
+        (k) => !["from", "origin", "json", "plan", "storage-state"].includes(k),
       ))
   )
     throw Error("Use scan --from=plan.json without scenario overrides.");
@@ -98,6 +105,7 @@ export async function workflow(command: string, args: string[]) {
         screenshot: flags.has("screenshot"),
         mask: masks,
         profiles: opt("profiles")?.split(","),
+        slowMs: opt("slow") ? Number(opt("slow")) : undefined,
         timeoutMs: opt("timeout") ? Number(opt("timeout")) : undefined,
         trpc: opt("trpc"),
         graphql: opt("graphql"),
@@ -107,8 +115,14 @@ export async function workflow(command: string, args: string[]) {
         text: opt("text"),
       };
   const { input } = planScan(raw);
-  if (flags.has("plan")) return console.log(json(input));
-  await verifyProject(config);
+  if (flags.has("plan")) {
+    if (opt("storage-state"))
+      throw Error(
+        "Keep session paths out of plans. Pass --storage-state only at execution.",
+      );
+    return console.log(json(input));
+  }
+  await scanProject(config, input);
   const browser = await chromium.launch();
   try {
     const report = await scan(browser, config, input);

@@ -1,5 +1,16 @@
 # Frontend Chaos · Open-source development plan
 
+## Release 0.7.0
+
+The first run should produce an understandable local report without requiring a project-specific script. The CLI and agent share the same plan validation and evidence rules.
+
+- Run login interactively, keep test state bound to one origin, and allow anonymous checks in the same workspace.
+- Detect Next.js hydration support from the selected package. Preserve explicit opt-outs.
+- Group measurements by layout branch, count new clips on matching elements, and keep screenshots opt-in for scans.
+- Separate repeated assertion mismatches, review items and incomplete checks. Keep strict existing scenarios intact.
+- Let a coding agent propose, inspect, save and execute a scan without writing Playwright glue.
+- Validate exact GET matching with disposable fixtures. Include one delayed response and one 503 recovery test. Support batched tRPC queries and named GraphQL GETs. Defer GraphQL POST support and general request recording.
+
 ## Release 0.5.0
 
 A user should be able to trigger a timing failure, inspect evidence, keep a regression test and rerun it after a fix. A coding agent can plan the interaction. A browser must supply the observation. All capabilities below run locally or in a user's CI.
@@ -36,6 +47,6 @@ Before editing a bundled resource, run `node scripts/skill-history.mjs <previous
 ## Release priorities
 
 - 0.6.0 keeps workspace discovery, static project configuration, verified local domains, development CAs and Playwright test sessions free.
-- 0.7.0 targets local tRPC and GraphQL adapters. Validate exact request matching, batching, error responses and replay with disposable fixtures.
+- 0.7.0 adds the page scan workflow above. Measure first-run success in independent editor trials before claiming a time-to-first-finding target.
 - 1.0 depends on successful real-project trials, stable scenario and report formats, and repeatable installation across the supported editors.
 - Explore a paid hosted GitHub app, managed runs and shared team history after interviews establish demand. Keep local testing, export, replay and self-hosted CI available without a subscription.

@@ -121,3 +121,11 @@ For an outdated or missing tool, run `npx frontend-chaos doctor` from the projec
 ## Local project settings
 
 Run from the directory containing frontend-chaos.config.ts. Check the configured origin with doctor and chaos_catalog. Use the project origin for run, suite and replay. For a new scenario choose a direct path that will not redirect. Use only a trusted development app and synthetic accounts. Never read or print session files or private keys. Ask the user to prepare a disposable Playwright storageState locally if a sign-in is needed. Avoid traces with saved state and review masks before capturing screenshots.
+
+## Page scans with 0.7.0 and newer
+
+For page-level testing, prefer chaos_plan and chaos_scan when available. Inspect the relevant UI and query code. Select a direct local route and a visible ready marker that only exists after the data renders. Use an independent expected-text selector for explicit assertions. Never invent expected product behavior. Keep source excerpts short and sanitized.
+
+Call chaos_plan with path, ready, profiles and optional source. Review inferred markers and operations. Supply one of api (exact GET path), trpc (procedure) or graphql (named GET operation) for an automatic 503 recovery check. Use slowMs for a separate delay. A tRPC fault affects the entire HTTP batch. Choose only operations safe to read. Pass the returned input to chaos_scan. The CLI equivalent is frontend-chaos scan /path --ready=SELECTOR. Use scan --plan to preview a reusable scan input.
+
+Only use auth with an authorized disposable login. Let the user run frontend-chaos login in their terminal. Never inspect state files or ask for credentials. Screenshots require permission and suitable masks. Report confirmed text mismatches, review findings, incomplete checks and untested risks separately. Group repeated layout measurements and prioritize newly clipped elements. A review finding or a missing retry alone is insufficient to claim a confirmed bug. Preserve original strict scenario assertions.

@@ -33,6 +33,14 @@ describe("MCP stdio", () => {
       profiles: ["mobile"],
     });
     assert.equal(plan.checks[0].width, 375);
+    const proposed = await call("plan", {
+      path: "/inbox",
+      source:
+        'trpc.messages.list.useInfiniteQuery({}); <main data-testid="loaded" />',
+    });
+    assert.equal(proposed.input.trpc, "messages.list");
+    assert.equal(proposed.input.ready, '[data-testid="loaded"]');
+    assert.ok(!JSON.stringify(proposed).includes("useInfiniteQuery"));
     if (process.env.FC_PROTOCOL_ONLY !== "1") {
       const scan = await call("scan", plan.input);
       assert.ok(["pass", "review"].includes(scan.status), JSON.stringify(scan));

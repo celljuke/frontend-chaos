@@ -17,6 +17,7 @@ export const scanShape = {
   graphql: operation.optional(),
   api: path.optional(),
   endpoint: path.optional(),
+  slowMs: z.number().int().min(1).max(10000).optional(),
   timeoutMs: z.number().int().min(250).max(30000).optional(),
   expect: selector.optional(),
   text: z.string().max(2048).optional(),
@@ -33,6 +34,16 @@ export const scanSchema = z.strictObject(scanShape).superRefine((v, ctx) => {
     error("Provide both expect and text.");
   if (v.expect && (!v.ready || v.ready === v.expect))
     error("An assertion needs a separate ready selector.");
+  if (
+    v.expect &&
+    v.profiles &&
+    !v.profiles.some((p) => p === "desktop" || p === "mobile")
+  )
+    error("Include desktop or mobile to check declared text before stress.");
+  if (v.slowMs && !(v.trpc || v.api || v.graphql))
+    error("A slow check requires a network operation.");
+  if (v.slowMs && v.slowMs >= (v.timeoutMs ?? 15000))
+    error("Delay must be shorter than the timeout.");
   if (v.auth && !v.ready)
     error("Use a ready selector visible only after sign-in.");
   if (v.profiles && new Set(v.profiles).size !== v.profiles.length)
@@ -51,9 +62,41 @@ export function planScan(raw: unknown) {
     input,
     checks: [
       ...checks,
+      ...(input.slowMs
+        ? [{ name: "slow" as const, width: 1280, stress: undefined }]
+        : []),
       ...(input.api || input.trpc || input.graphql
         ? [{ name: "retry-503" as const, width: 1280, stress: undefined }]
         : []),
     ],
   };
+}
+
+// The agent supplies a short sanitized excerpt. Only infer unambiguous read
+// operations. Never execute source, write a plan, or return the excerpt.
+export function proposeScan({
+  source = "",
+  ...requested
+}: ScanInput & { source?: string }) {
+  const unique = (expression: RegExp) => [
+    ...new Set(Array.from(source.matchAll(expression), (m) => m[1])),
+  ];
+  const procedures = unique(
+    /\btrpc\.([a-zA-Z_]\w*(?:\.\w+)*)\.(?:useQuery|useInfiniteQuery)\s*\(/g,
+  );
+  const queries = unique(/\bquery\s+([a-zA-Z_]\w*)\s*[(\{]/g);
+  const markers = unique(/\bdata-testid\s*=\s*["']([a-zA-Z0-9_-]{1,80})["']/g);
+  const input = { ...requested };
+  if (
+    !input.trpc &&
+    !input.graphql &&
+    !input.api &&
+    procedures.length + queries.length === 1
+  ) {
+    if (procedures.length) input.trpc = procedures[0];
+    else input.graphql = queries[0];
+  }
+  if (!input.ready && markers.length === 1)
+    input.ready = '[data-testid="' + markers[0] + '"]';
+  return { ...planScan(input), candidates: { procedures, queries, markers } };
 }

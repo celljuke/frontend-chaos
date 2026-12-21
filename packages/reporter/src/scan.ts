@@ -26,6 +26,8 @@ export type Row = {
   groups?: number;
   viewport?: ReturnType<typeof summarize>["viewport"];
   newClips?: number;
+  examples?: { kind: string; selector: string; count: number }[];
+  repeatImage?: string;
 };
 export type ScanReport = { dir: string; rows: Row[]; status: Status };
 const settle = async (page: Page) =>
@@ -60,6 +62,7 @@ async function attempt(
   repeat = false,
 ) {
   const fault = check.name === "retry-503";
+  const slow = check.name === "slow" ? input.slowMs : undefined;
   const row: Row = {
     name: check.name,
     width: check.width,
@@ -74,7 +77,7 @@ async function attempt(
     await page.setViewportSize({ width: check.width, height: 800 });
     const read =
       input.trpc || input.graphql || input.api
-        ? await watchRead(page, url.origin, input, fault)
+        ? await watchRead(page, url.origin, input, fault, slow)
         : undefined;
     row.detail =
       "Navigation failed. Start the local app and use a direct path.";
@@ -89,6 +92,17 @@ async function attempt(
     }
     row.detail =
       "Ready marker missing. Check hydration, the selector and the session.";
+    if (read) {
+      const ok = await read.success;
+      if (fault) row.injected = read.injected();
+      if (!ok) {
+        row.detail =
+          fault && row.injected
+            ? "503 sent. No matching successful retry observed within the time limit."
+            : "No matching successful GET observed. Check the operation, endpoint and request method.";
+        return { row };
+      }
+    }
     await page
       .locator(input.ready ?? "body")
       .first()
@@ -103,17 +117,6 @@ async function attempt(
     ) {
       row.detail = "Empty page. Supply a ready selector after hydration.";
       return { row };
-    }
-    if (read) {
-      const ok = await read.success;
-      if (fault) row.injected = read.injected();
-      if (!ok) {
-        row.detail =
-          fault && row.injected
-            ? "503 sent. No matching successful retry observed within the time limit."
-            : "No matching successful GET observed. Check the operation, endpoint and request method.";
-        return { row };
-      }
     }
     await settle(page);
     const current = new URL(page.url());
@@ -140,12 +143,15 @@ async function attempt(
         return { row, mismatch: actual };
       }
     }
-    if (fault) {
+    if (fault || slow) {
       row.detail = "Could not capture recovery evidence.";
       row.image = await picture(page, dir, check.name, input);
       row.status = "pass";
-      row.detail =
-        "Injected one HTTP 503. A matching GET succeeded and the ready marker was visible.";
+      row.detail = slow
+        ? "The matched GET succeeded after a " +
+          slow +
+          " ms delay and the ready marker was visible."
+        : "Injected one HTTP 503. A matching GET succeeded and the ready marker was visible.";
       return { row };
     }
     const root = page.locator("body");
@@ -161,6 +167,26 @@ async function attempt(
     const issues = await root.evaluate(inspect);
     const summary = summarize(issues);
     row.groups = summary.groups.length;
+    const byGroup = new Map(issues.map((i) => [i.group, i]));
+    row.examples = [...summary.groups]
+      .sort(
+        (a, b) =>
+          Number(b.severity === "error") - Number(a.severity === "error") ||
+          b.count - a.count,
+      )
+      .slice(0, 5)
+      .map((g) => {
+        const issue =
+          issues.find(
+            (i) =>
+              i.group === g.id && i.target === g.target && i.kind === g.kind,
+          ) ?? byGroup.get(g.id)!;
+        return {
+          kind: g.kind,
+          selector: (issue.location ?? ":scope").replace(":scope", "body"),
+          count: g.count,
+        };
+      });
     row.viewport = summary.viewport;
     row.counts = {};
     for (const issue of issues)
@@ -176,6 +202,8 @@ async function attempt(
     return { row };
   } catch {
     if (navigationHint(page)) row.detail = navigationHint(page)!;
+    if (row.injected)
+      row.detail = "503 sent and matching GET succeeded. " + row.detail;
     return { row };
   } finally {
     await page.close().catch(() => {});
@@ -215,22 +243,34 @@ function markClips(phase: string) {
   if (phase === "after") delete state[key];
   return added;
 }
+export async function scanProject(config: ProjectConfig, input: ScanInput) {
+  const project = input.auth
+    ? { ...config, storageState: ".frontend-chaos/session/state.json" }
+    : config;
+  if (project.storageState && !input.ready)
+    throw Error("Use a visible signed-in ready selector with saved state.");
+  try {
+    await verifyProject(project);
+  } catch (error) {
+    if (
+      input.auth &&
+      error instanceof Error &&
+      /storageState|session/.test(error.message)
+    )
+      throw Error(
+        "No usable session for this origin. Run frontend-chaos login with a disposable account. Use --replace to refresh an existing session.",
+      );
+    throw error;
+  }
+  return project;
+}
 export async function scan(
   browser: Browser,
   config: ProjectConfig,
   raw: unknown,
 ) {
   const { input, checks } = planScan(raw);
-  const project = input.auth
-    ? {
-        ...config,
-        storageState:
-          config.storageState ?? ".frontend-chaos/session/state.json",
-      }
-    : config;
-  if (project.storageState && !input.ready)
-    throw Error("Use a visible signed-in ready selector with saved state.");
-  await verifyProject(project);
+  const project = await scanProject(config, input);
   const dir = newDir("scan");
   const rows: Row[] = [];
   for (const check of checks) {
@@ -238,6 +278,7 @@ export async function scan(
     const row = result.row;
     if (result.mismatch !== undefined) {
       const again = await attempt(browser, project, dir, input, check, true);
+      row.repeatImage = again.row.image;
       if (again.mismatch === result.mismatch) {
         row.status = "confirmed";
         row.detail =

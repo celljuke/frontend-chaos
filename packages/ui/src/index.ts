@@ -6,6 +6,7 @@ export type ViewportReason =
   | "positioned"
   | "transformed";
 export type Issue = {
+  location?: string;
   viewportReason?: ViewportReason;
   severity: "error" | "warning";
   group: string;
@@ -66,11 +67,32 @@ export function inspect(input: Element | string) {
           .slice(0, 2)
           .map((c) => "." + c)
           .join("");
+  // Structural paths help locate a group without printing text, class names or IDs.
+  const paths = new WeakMap<Element, string>();
+  function location(el: Element): string {
+    if (el === root || !el.parentElement) return ":scope";
+    const known = paths.get(el);
+    if (known) return known;
+    const path =
+      location(el.parentElement) +
+      " > :nth-child(" +
+      (Array.prototype.indexOf.call(el.parentElement.children, el) + 1) +
+      ")";
+    paths.set(el, path);
+    return path;
+  }
   const add = (kind: string, el: Element, more: Partial<Issue> = {}) => {
     nodes.push(el);
     const severity =
       kind === "outside-viewport" || kind === "overlap" ? "warning" : "error";
-    issues.push({ kind, target: label(el), severity, group: "", ...more });
+    issues.push({
+      kind,
+      location: location(el),
+      target: label(el),
+      severity,
+      group: "",
+      ...more,
+    });
   };
   // A wide table can extend beyond the viewport inside a visible scroll
   // container. Only exclude the part the user can actually scroll to.

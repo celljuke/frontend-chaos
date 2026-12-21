@@ -26,12 +26,12 @@ Review the proposed changes and type **y**. The wizard detects your framework an
 Start your development server, then run the command printed by the wizard. For a typical Next.js app this is
 
 ```sh
-npx frontend-chaos suite chaos http://localhost:3000
+npx frontend-chaos scan /
 ```
 
-The two starter checks open `/` at 375px and expand text at desktop width. Review reported overflow or clipping before treating it as a bug. Adapt the path and selectors once your app is ready. To see a repeatable network race without starting your own server, run `npx frontend-chaos demo`.
+For an editable suite, run `npx frontend-chaos suite chaos http://localhost:3000`. The two starter checks open `/` at 375px and expand text at desktop width. Review reported overflow or clipping before treating it as a bug. Adapt the path and selectors once your app is ready. To see a repeatable network race without starting your own server, run `npx frontend-chaos demo`.
 
-### Setup options
+## Setup options
 
 | Command | Purpose |
 | --- | --- |
@@ -50,13 +50,87 @@ The wizard uses project markers and home-directory folder names. If none match, 
 | Cursor | `.cursor/skills/frontend-chaos` | `.cursor/mcp.json` |
 | Codex | `.agents/skills/frontend-chaos` | `.codex/config.toml` |
 
-Restart the editor, trust the project if appropriate and approve the server when prompted. Launch from the project root so the relative CLI path resolves. Setup preserves existing skills, starter files and named MCP entries. To change an existing origin, edit the server's `CHAOS_ORIGIN` in the file above. Review the changes before committing. Keep private configuration out of Git.
+Restart the editor, trust the project if appropriate and approve the server when prompted. Launch from the project root so the relative CLI path resolves. Setup preserves existing skills, starter files and named MCP entries. When there is no project config, edit the server's `CHAOS_ORIGIN` in the file above. Review the changes before committing. Keep private configuration out of Git.
 
-Run setup from the app directory. For Yarn, Bun or a workspace with custom hoisting, first add frontend-chaos as a dev dependency with your package manager and ensure `node_modules/frontend-chaos` exists locally. If Chromium installation fails, retry with `npx playwright@1.58.2 install chromium` and rerun init. Linux may also need Playwright system dependencies.
+Run setup at the workspace root when using --app. For Yarn, Bun or a workspace with custom hoisting, first add frontend-chaos as a dev dependency with your package manager and ensure `node_modules/frontend-chaos` exists locally. If Chromium installation fails, retry with `npx playwright@1.58.2 install chromium` and rerun init. Linux may also need Playwright system dependencies.
 
 ### If the CLI exits with `z.json is not a function`
 
-Some workspaces expose the Zod 3 API at the package root while retaining Zod 4 under `zod/v4`. Frontend Chaos 0.5.1 uses the explicit v4 entry point. Upgrade the dependency directly if the old CLI cannot start. Use `pnpm add -Dw frontend-chaos@0.5.1` at a pnpm workspace root, or `npm install -D frontend-chaos@0.5.1` in an npm project. Keep the app’s existing Zod settings. Verify with `npx frontend-chaos init --agent=cursor --dry-run`.
+Some workspaces expose the Zod 3 API at the package root while retaining Zod 4 under `zod/v4`. Frontend Chaos 0.5.1 uses the explicit v4 entry point. Upgrade the dependency directly if the old CLI cannot start. Use `pnpm add -Dw frontend-chaos@latest` at a pnpm workspace root, or `npm install -D frontend-chaos@latest` in an npm project. Keep the app’s existing Zod settings. Verify with `npx frontend-chaos init --agent=cursor --dry-run`.
+
+## Scan a page without writing a test
+
+Start the app and use a direct path. For a page that loads asynchronously, choose a visible marker that only appears once the relevant content has rendered. A loading shell or a permanently visible navigation bar is a weak marker.
+
+```sh
+npx frontend-chaos scan /products --ready='[data-testid="products-loaded"]'
+```
+
+A scan opens a fresh Chromium context for each check. Default checks cover desktop at 1280px, mobile at 375px and longer desktop labels. For text expansion the report counts newly clipped elements by comparing the same nodes before and after stress. There is no hosted service or model key to configure.
+
+### Test a signed-in page
+
+Use a disposable account on a trusted local app. Keep the dev server running. The examples use a sign-in route and an inbox that renders a specific marker after loading. Substitute your own paths and selectors.
+
+```sh
+npx frontend-chaos login /sign-in
+npx frontend-chaos scan /inbox --auth --ready='[data-testid="inbox-loaded"]'
+```
+
+1. Sign in manually in the temporary Chromium window and open the protected page. Keep that window open. Type `save` in your terminal. Never paste a password, cookie or state file into chat.
+2. Add `--auth` only to scans that should use this session. The dedicated login file is bound to the configured origin, including its port. It lives in `.frontend-chaos/session/state.json`, with a local Git ignore rule and owner-only permissions on POSIX. Treat it as a credential. A saved cookie alone cannot prove a successful login.
+3. Run `npx frontend-chaos login /sign-in --replace` to refresh. Run `npx frontend-chaos logout` to remove the local login file. This leaves server sessions and separately supplied Playwright files unchanged.
+
+Login permits same-origin POST form submissions in addition to GET and HEAD. Redirects, third-party sign-in and other origins are blocked. If your flow requires them, use a test state prepared separately in Playwright and pass `--storage-state=.frontend-chaos/auth.json` with a ready marker. The scan itself never forwards POST. A project `storageState` setting applies to ordinary scans. Explicit `--auth` selects the login file instead. Interactive login has no MCP tool.
+
+### Test slow responses and retries
+
+```sh
+npx frontend-chaos scan /inbox --auth --ready='.inbox-loaded' --trpc=messages.list --slow=1200
+npx frontend-chaos scan /products --ready='#products-loaded' --api=/api/products
+npx frontend-chaos scan /catalog --ready='#catalog-loaded' --graphql=ListProducts
+```
+
+Choose one matching GET request triggered during page load. The scanner waits for the matching response during each layout check. A separate run returns one synthetic HTTP 503 and watches for a matching successful request from the app. `--slow=1200` adds a separate check delaying the first matching request by 1200 ms. The scanner does not issue the retry itself.
+
+| Option | Match |
+| --- | --- |
+| `--api=/api/products` | Exact GET path including query string, successful HTTP status |
+| `--trpc=messages.list` | Procedure under `/api/trpc`, including batched GETs. The retry must have the same serialized procedure input and a result with data. |
+| `--graphql=ListProducts` | GET to `/graphql` with matching `operationName` and query parameters, non-null data and no GraphQL errors |
+| `--endpoint=/custom` | Override the tRPC prefix or GraphQL path |
+
+A fault affects the whole HTTP batch. A repeated procedure name in one tRPC batch is ambiguous and skipped. GraphQL POST, server-side fetching, mutations, and click-triggered requests are outside this scan. Use an explicit scenario for mocked writes and interactive flows. A successful GET and a visible marker verify those observations only. Choose a data-specific marker or assert the final text to check the result users see.
+
+### Read the result
+
+The terminal prints one line per check and the local HTML report path. Each report includes JSON and a breakdown of related measurements. Inspect up to five groups using structural selectors in the matching page state. Dynamic markup can change those selectors across loads.
+
+| Outcome | Meaning | Scan exit |
+| --- | --- | --- |
+| Pass | Checks completed with no detected mismatch | 0 |
+| Review | Layout findings or a text mismatch that did not repeat identically | 0 |
+| Confirmed | An explicit expected-text assertion failed with the same actual text in two fresh contexts | 1 |
+| Incomplete | Missing readiness, navigation, retry evidence or another execution failure | 2 |
+
+Incomplete takes precedence in the exit code. A layout count is evidence for review. Existing `run` and `suite` commands still enforce their original `maxIssues` and severity thresholds.
+
+```sh
+npx frontend-chaos scan /orders --ready='#loaded' --expect='#status' --text='Complete'
+npx frontend-chaos scan /orders --profiles=desktop,mobile,expand,rtl,zoom --screenshot --mask='.customer'
+npx frontend-chaos scan /orders --ready='#loaded' --plan > orders-plan.json
+npx frontend-chaos scan --from=orders-plan.json --json
+```
+
+Use an independent readiness marker. Text is checked on ordinary and network runs before any artificial text expansion. Screenshots are opt-in for scans. Use repeatable `--mask` selectors on every capture. A missing mask makes that check incomplete. Screenshots may contain private page data. Inspect them locally. Plans can include selectors, URLs and expected text, so use synthetic inputs. `--timeout=15000` controls individual waits in milliseconds, up to 30000. A scan plan is separate from the lower-level scenario format used by `run` and `replay`.
+
+### Ask Cursor, Claude Code or Codex
+
+After setup and an editor restart, use the following prompt. For Claude Code you can prefix it with `/chaos`.
+
+> Use Frontend Chaos to test my inbox. Inspect the changed UI and identify a marker that only appears after inbox data renders. Call chaos_plan with the route, marker and GET operation. Show me the planned checks. Use chaos_scan to test the saved disposable session, mobile layout, long labels, a slow response and retry after one 503. Keep screenshots off. Separate confirmed mismatches from potential issues. Leave my application code unchanged.
+
+Your coding agent supplies the reasoning and the local tools validate and execute its plan. `chaos_plan` can infer a single unambiguous data-testid, tRPC read or named GraphQL query from an optional sanitized excerpt. Verify each inference. Pass only the returned `input` object to `chaos_scan`. For a CLI-only agent, use `scan --plan` and `scan --from`. No script is needed.
 
 ## Local projects and HTTPS
 
@@ -69,7 +143,7 @@ npx frontend-chaos init --agent=cursor --app=apps/web --dry-run \
   --origin=https://app.example.test:3000 --ca=certs/dev-ca.crt --start-path=/sign-in
 ```
 
-Nested apps, custom hostnames, a CA, a saved session or a start path trigger config creation. Use `--write-config` for a simple localhost app. You can also create `frontend-chaos.config.ts` manually alongside the root package.json.
+Next.js apps, nested apps, explicit origins, a CA, a saved session or a start path trigger config creation. Use `--write-config` for a simple localhost app. You can also create `frontend-chaos.config.ts` manually alongside the root package.json.
 
 ```ts
 export default {
@@ -90,7 +164,7 @@ npx frontend-chaos suite chaos
 npx frontend-chaos run chaos/mobile-layout.json
 ```
 
-**Next.js development builds.** If the server returns HTML but React leaves placeholders on screen, Next.js 16.4 may be waiting for its React debug stream. Set `nextDebug: true` in the project config, or add `--next-debug` on first setup. Restart MCP and verify a control that appears only after hydration. This option defaults to off. It receives matching React debug frames from the local `/_next/hmr` endpoint using the same loopback and certificate checks. Browser cookies and client messages are omitted. Application sockets and live reload stay blocked. Use it only with trusted development servers.
+**Next.js development builds.** If the server returns HTML but React leaves placeholders on screen, Next.js 16.4 may be waiting for its React debug stream. Set `nextDebug: true` in the project config, or add `--next-debug` on first setup. Restart MCP and verify a control that appears only after hydration. Setup and project loading detect a Next.js dependency and enable it automatically. Use `--no-next-debug` on first setup or `nextDebug: false` in config to opt out. It receives matching React debug frames from the local `/_next/hmr` endpoint using the same loopback and certificate checks. Browser cookies and client messages are omitted. Application sockets and live reload stay blocked. Use it only with trusted development servers.
 
 Launch CLI and MCP from this directory. Restart the editor after config changes and check `chaos_catalog`. The project origin takes precedence over MCP's `CHAOS_ORIGIN`. An explicit CLI origin must match. Doctor checks configuration and name resolution. Run a scenario to check the live app and TLS handshake.
 
@@ -239,6 +313,8 @@ codex mcp list
 
 | Tool                   | Arguments and behavior                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| chaos_plan | Path, optional sanitized source, ready selector, profiles, checks and network options. Generates scan input without execution |
+| chaos_scan | Validated scan input. Runs checks and returns local evidence paths and grouped results |
 | chaos_suggest          | source, a sanitized code excerpt. Returns risk hints without reading files                             |
 | chaos_catalog          | No arguments. Origin, example names and input JSON Schema                                              |
 | chaos_example          | name, such as race-broken or pending. Returns the scenario                                             |

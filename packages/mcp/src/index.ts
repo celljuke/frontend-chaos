@@ -1,4 +1,9 @@
-import { suggest, scanShape, planScan } from "@frontend-chaos/core";
+import {
+  suggest,
+  scanShape,
+  planScan,
+  proposeScan,
+} from "@frontend-chaos/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { type Browser, type Page, chromium } from "playwright";
@@ -134,8 +139,8 @@ export async function start() {
   tool(
     "plan",
     "Build a validated scan plan from the route, visible ready marker and optional operation chosen by the coding agent. No browser or file access.",
-    scanShape,
-    (args) => planScan(args),
+    { ...scanShape, source: z.string().max(50000).optional() },
+    (args) => proposeScan(args),
   );
   tool(
     "scan",

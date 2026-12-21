@@ -58,7 +58,7 @@ export function renderScan(report: ScanReport) {
  article{border-radius:12px;padding:20px;background:white;margin:14px 0;border-left:5px solid #23755d}
  .confirmed{border-color:#ae2740}.incomplete{border-color:#516281}.review{border-color:#cf8000}
  .images{display:flex;gap:12px;flex-wrap:wrap}figure{margin:0;flex:1;min-width:min(100%,280px)}img{width:100%;max-height:440px;object-fit:contain;object-position:left top}
- li{margin:5px 0}figcaption{font-size:14px}summary{cursor:pointer}
+ li{margin:5px 0}figcaption{font-size:14px}code{overflow-wrap:anywhere}summary{cursor:pointer}
  </style><header><small>FRONTEND CHAOS / LOCAL REPORT</small><h1>${report.rows.length} checks</h1>
  <p>${statuses.map((s) => report.rows.filter((r) => r.status === s).length + " " + s).join(" · ")}</p>
  <p>Confirmed means the same declared text mismatch happened twice. Review layout measurements visually. Incomplete checks could not establish the outcome.</p></header>
@@ -97,7 +97,8 @@ export function renderScan(report: ScanReport) {
        "</details>"
      : ""
  }
- <div class="images">${image(r.before, "Before stress")}${image(r.image, r.before ? "After stress" : "Browser evidence")}</div></article>`,
+ ${r.examples?.length ? "<details><summary>Locate up to five groups</summary><p>Copy a selector into browser developer tools on the same page state.</p>" + r.examples.map((e) => "<p>" + escape(e.kind) + " · " + e.count + " measurements<br><code>" + escape(e.selector) + "</code></p>").join("") + "</details>" : ""}
+ <div class="images">${image(r.before, "Before stress")}${image(r.image, r.before ? "After stress" : "Browser evidence")}${image(r.repeatImage, "Reproduction")}</div></article>`,
        )
        .join(""),
    )

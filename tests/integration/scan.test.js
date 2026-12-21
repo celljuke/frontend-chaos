@@ -49,6 +49,18 @@ test("plans are strict, CLI can replay an agent plan without a browser", (t) => 
   expect(run("scan", "/inbox", "--auth", "--plan").status).toBe(2);
   expect(run("scan", "//example.org", "--plan").status).toBe(2);
   expect(run("scan", "/", "--unknown").status).toBe(2);
+  expect(run("scan", "/cases", "--auth", "--ready=main").stderr).toContain(
+    "frontend-chaos login",
+  );
+  expect(() =>
+    planScan({
+      path: "/",
+      profiles: ["rtl"],
+      ready: "main",
+      expect: "#indicator",
+      text: "x",
+    }),
+  ).toThrow(/desktop/);
   expect(run("login").stderr).toContain("interactive terminal");
   expect(() =>
     planScan({ path: "/", api: "/todos", graphql: "Todos" }),
@@ -150,6 +162,8 @@ test("separates visual review, confirmed mismatches and incomplete navigation", 
     mask: ["#value"],
   });
   expect(review.status).toBe("review");
+  expect(review.rows[0].examples[0].selector).toContain("body >");
+  expect(JSON.stringify(review)).not.toContain("private-text");
   expect(review.rows[0].counts.clipped).toBeGreaterThan(0);
   expect(readableScan(review)).toContain("Local report");
   for (const file of [
@@ -174,6 +188,24 @@ test("separates visual review, confirmed mismatches and incomplete navigation", 
 });
 test("REST, tRPC and GraphQL inject and observe real GET retries", async (t) => {
   const { browser, origin } = await app(t);
+  const delayed = await scan(
+    browser,
+    { origin },
+    {
+      path: "/",
+      api: "/data",
+      slowMs: 100,
+      profiles: ["desktop"],
+      ready: ".loaded",
+      timeoutMs: 5000,
+    },
+  );
+  expect(delayed.rows.map((r) => r.name)).toEqual([
+    "desktop",
+    "slow",
+    "retry-503",
+  ]);
+  expect(delayed.rows[1].status).toBe("pass");
   for (const options of [
     { path: "/", api: "/data" },
     { path: "/trpc", trpc: "case.list" },

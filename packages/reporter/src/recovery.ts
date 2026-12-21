@@ -33,13 +33,14 @@ export async function watchRead(
   origin: string,
   input: ScanInput,
   fault: boolean,
+  slowMs?: number,
 ) {
   let failed: Request | undefined, key: string | undefined;
   const match = (req: Request) =>
     req.method() === "GET"
       ? matchRead(new URL(req.url()), origin, input)
       : undefined;
-  if (fault)
+  if (fault || slowMs)
     await page.route("**/*", async (route) => {
       const req = route.request();
       const item = match(req);
@@ -47,6 +48,11 @@ export async function watchRead(
         return route.fallback();
       failed = req;
       key = item.key;
+      if (slowMs) {
+        await new Promise((resolve) => setTimeout(resolve, slowMs));
+        if (!page.isClosed()) await route.fallback();
+        return;
+      }
       await route.fulfill({
         status: 503,
         json: { error: "Temporary test outage" },
@@ -61,6 +67,7 @@ export async function watchRead(
           !item ||
           !res.ok() ||
           !["xhr", "fetch"].includes(req.resourceType()) ||
+          (slowMs && req !== failed) ||
           (fault && (!failed || req === failed || key !== item.key))
         )
           return false;

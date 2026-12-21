@@ -4,7 +4,13 @@ const id = str.regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const selector = { selector: str };
 import { path } from "./path.js";
 export { path };
-export { planScan, scanShape, scanSchema, type ScanInput } from "./scan.js";
+export {
+  planScan,
+  proposeScan,
+  scanShape,
+  scanSchema,
+  type ScanInput,
+} from "./scan.js";
 const ms = z.number().int().min(0).max(30000);
 const count = z.number().int().min(0).max(10000);
 export const response = z.discriminatedUnion("kind", [

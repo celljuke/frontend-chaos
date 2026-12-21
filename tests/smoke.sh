@@ -48,3 +48,11 @@ npm pack --ignore-scripts --silent --pack-destination "$work"
  test -s .claude/skills/chaos/SKILL.md
  ./node_modules/.bin/frontend-chaos run suite/race-fixed.json "$origin"
 )
+
+# Exercise the packed CLI and reusable scan plan against the running playground.
+(
+ cd "$work"
+ ./node_modules/.bin/frontend-chaos scan / --ready='#query' --profiles=mobile --plan > scan-plan.json
+ ./node_modules/.bin/frontend-chaos scan --from=scan-plan.json --json > scan-report.json
+ node -e 'const r=require("./scan-report.json"); if(r.rows[0].name!=="mobile"||!require("node:fs").existsSync(r.dir+"/report.html"))process.exit(1)'
+)

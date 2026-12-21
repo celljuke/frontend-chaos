@@ -23,8 +23,8 @@ const args = process.argv.slice(2);
 const [command, arg, extra] = args.filter((a) => !a.startsWith("--"));
 const usage = `frontend-chaos demo | serve | init [--app=apps/web] [--write-config] [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
 frontend-chaos login [PATH] [--replace] [--ready=SELECTOR] | logout
-frontend-chaos scan [PATH] [--auth] [--ready=SELECTOR] [--profiles=desktop,mobile,expand,rtl,zoom]
-  [--trpc=PROCEDURE|--graphql=OPERATION|--api=PATH] [--endpoint=PATH] [--expect=SELECTOR --text=VALUE]
+frontend-chaos scan [PATH] [--auth|--storage-state=FILE] [--ready=SELECTOR] [--profiles=desktop,mobile,expand,rtl,zoom]
+  [--trpc=PROCEDURE|--graphql=OPERATION|--api=PATH] [--endpoint=PATH] [--slow=MS] [--expect=SELECTOR --text=VALUE]
   [--screenshot] [--mask=SELECTOR] [--timeout=MS] [--json] [--plan] [--from=FILE] [--origin=URL]
 frontend-chaos doctor [--agent=CLIENT] [--offline] [--json]
 frontend-chaos update [--agent=CLIENT] [--dry-run] [--latest]

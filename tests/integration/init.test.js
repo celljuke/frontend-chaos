@@ -1,0 +1,122 @@
+import { test, expect } from "vitest";
+import { spawnSync } from "node:child_process";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  symlinkSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { parse as toml } from "smol-toml";
+import { parse as jsonc } from "jsonc-parser";
+import { parseScenario } from "frontend-chaos";
+
+function fixture(t, pkg = { dependencies: { next: "15" } }) {
+  const cwd = mkdtempSync(join(tmpdir(), "fc setup "));
+  t.onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  const at = (p) => join(cwd, p);
+  const put = (p, value) => {
+    mkdirSync(dirname(at(p)), { recursive: true });
+    writeFileSync(at(p), value);
+  };
+  const read = (p) => readFileSync(at(p), "utf8");
+  put("package.json", JSON.stringify(pkg));
+  mkdirSync(at("node_modules"));
+  symlinkSync(resolve("."), at("node_modules/frontend-chaos"), "junction");
+  const run = (...flags) =>
+    spawnSync(
+      process.execPath,
+      [resolve("src/cli.js"), "init", "--skip-browser", ...flags],
+      {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, HOME: cwd, USERPROFILE: cwd },
+      },
+    );
+  return { run, put, read, at };
+}
+test("previews detected clients and framework without writing", (t) => {
+  const { run, put, at } = fixture(t);
+  put("CLAUDE.md", "");
+  put(".cursor/rules/a", "");
+  put("AGENTS.md", "");
+  const preview = run("--dry-run");
+  expect(preview.status, preview.stderr).toBe(0);
+  for (const part of [
+    "Next.js",
+    "localhost:3000",
+    "Claude Code",
+    "Cursor",
+    "Codex",
+  ])
+    expect(preview.stdout).toContain(part);
+  for (const f of [
+    ".gitignore",
+    "chaos",
+    ".mcp.json",
+    ".agents",
+    ".cursor/mcp.json",
+    ".codex",
+  ])
+    expect(existsSync(at(f))).toBe(false);
+});
+test("merges config, preserves user edits and creates valid starter plans", (t) => {
+  const { run, put, read } = fixture(t, {
+    devDependencies: { vite: "6", vue: "3" },
+  });
+  put(
+    ".cursor/mcp.json",
+    '{\n// keep this\n"mcpServers":{"other":{"command":"example"},},\n}',
+  );
+  put(".codex/config.toml", '# keep\n[mcp_servers.other]\ncommand="example"');
+  put(".mcp.json", '{"mcpServers":{"other":{"command":"example"}}}');
+  put(".gitignore", "build");
+  const result = run("--agent=all", "--yes");
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("Vue");
+  expect(read(".cursor/mcp.json")).toContain("// keep this");
+  for (const servers of [
+    jsonc(read(".cursor/mcp.json")).mcpServers,
+    JSON.parse(read(".mcp.json")).mcpServers,
+    toml(read(".codex/config.toml")).mcp_servers,
+  ]) {
+    expect(servers.other.command).toBe("example");
+    expect(servers["frontend-chaos"].env.CHAOS_ORIGIN).toBe(
+      "http://localhost:5173",
+    );
+  }
+  for (const name of ["mobile-layout", "long-labels"])
+    expect(
+      parseScenario(JSON.parse(read("chaos/" + name + ".json"))).name,
+    ).toBe(name);
+  put("chaos/mobile-layout.json", "custom");
+  put(".claude/skills/chaos/SKILL.md", "custom");
+  const again = run("--agent=all", "--yes", "--origin=http://localhost:4200");
+  expect(again.status, again.stderr).toBe(0);
+  expect(read("chaos/mobile-layout.json")).toBe("custom");
+  expect(read(".claude/skills/chaos/SKILL.md")).toBe("custom");
+  expect(read(".gitignore")).toBe("build\n.frontend-chaos/\n");
+  expect(read(".mcp.json")).toContain("5173");
+});
+test("rejects invalid configs, non-local origins and linked output directories before writing", (t) => {
+  const { run, put, at } = fixture(t);
+  put(".mcp.json", "broken");
+  expect(run("--agent=claude", "--yes").status).toBe(2);
+  expect(run("--origin=https://example.com", "--yes").status).toBe(2);
+  symlinkSync(at("node_modules"), at("chaos"), "junction");
+  expect(run("--no-mcp", "--yes").status).toBe(2);
+  expect(existsSync(at(".gitignore"))).toBe(false);
+  expect(existsSync(at(".claude"))).toBe(false);
+});
+test("supports a custom port and explicit MCP opt-out", (t) => {
+  const { run, read, at } = fixture(t);
+  const r = run("--agent=codex", "--yes", "--origin=http://127.0.0.1:4567");
+  expect(r.status, r.stderr).toBe(0);
+  expect(read(".codex/config.toml")).toContain("127.0.0.1:4567");
+  expect(run("--agent=cursor", "--no-mcp", "--yes").status).toBe(0);
+  expect(existsSync(at(".cursor/mcp.json"))).toBe(false);
+});

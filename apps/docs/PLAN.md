@@ -1,6 +1,6 @@
 # Frontend Chaos · Open-source development plan
 
-## Release 0.3
+## Release 0.4
 
 A user should be able to trigger a timing failure, inspect evidence, keep a regression test and rerun it after a fix. A coding agent can plan the interaction. A browser must supply the observation. All capabilities below run locally or in a user's CI.
 

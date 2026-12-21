@@ -29,6 +29,10 @@ npm pack --ignore-scripts --silent --pack-destination "$work"
  cd "$work"
  echo '{"name":"smoke-consumer","private":true}' > package.json
  npm install --ignore-scripts --no-fund --no-audit ./frontend-chaos-*.tgz
+ npx --no-install frontend-chaos init --yes --agent=all --origin="$origin"
+ test -s .mcp.json && test -s .cursor/mcp.json && test -s .codex/config.toml
+ npx --no-install frontend-chaos check chaos/mobile-layout.json
+ npx --no-install frontend-chaos check chaos/long-labels.json
  ./node_modules/.bin/frontend-chaos init all
  test -s .claude/skills/chaos/SKILL.md
  ./node_modules/.bin/frontend-chaos run suite/race-fixed.json "$origin"

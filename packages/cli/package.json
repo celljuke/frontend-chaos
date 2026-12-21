@@ -1,13 +1,17 @@
 {
   "name": "@frontend-chaos/cli",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
     "@frontend-chaos/reporter": "workspace:*",
     "@frontend-chaos/playground": "workspace:*",
     "@frontend-chaos/mcp": "workspace:*",
-    "playwright": "1.58.2"
+    "playwright": "1.58.2",
+    "smol-toml": "^1.9.1",
+    "jsonc-parser": "^3.3.1",
+    "@frontend-chaos/core": "workspace:*",
+    "@frontend-chaos/network": "workspace:*"
   }
 }

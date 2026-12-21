@@ -1,11 +1,5 @@
 #!/usr/bin/env node
-import {
-  readFileSync,
-  writeFileSync,
-  existsSync,
-  cpSync,
-  appendFileSync,
-} from "node:fs";
+import { readFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -24,7 +18,7 @@ import {
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const args = process.argv.slice(2);
 const [command, arg, extra] = args.filter((a) => !a.startsWith("--"));
-const usage = `frontend-chaos demo | serve | init [agents|claude|cursor|codex|all] | mcp
+const usage = `frontend-chaos demo | serve | init [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
 frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]
 frontend-chaos run FILE ORIGIN [--trace] | replay RUN_DIR [ORIGIN]
 frontend-chaos suite DIR ORIGIN [--diff=HEAD] [--trace] [--summary]
@@ -38,46 +32,8 @@ async function main() {
     return;
   }
   if (command === "init") {
-    const agents =
-      arg === "all"
-        ? ["agents", "claude", "cursor"]
-        : [arg === "codex" ? "agents" : (arg ?? "agents")];
-    for (const agent of agents) {
-      if (!["agents", "claude", "cursor"].includes(agent)) throw Error(usage);
-      const target = join("." + agent, "skills", "frontend-chaos");
-      if (existsSync(target)) {
-        if (arg === "all") {
-          console.log("Skipped " + target);
-          continue;
-        }
-        throw Error("Already exists: " + target);
-      }
-      cpSync(join(root, "skills/frontend-chaos"), target, {
-        recursive: true,
-        force: false,
-        errorOnExist: true,
-      });
-      if (agent === "claude") {
-        const alias = join(".claude", "skills", "chaos");
-        if (!existsSync(alias)) {
-          cpSync(target, alias, {
-            recursive: true,
-            force: false,
-            errorOnExist: true,
-          });
-          const path = join(alias, "SKILL.md");
-          writeFileSync(
-            path,
-            readFileSync(path, "utf8").replace(
-              "name: frontend-chaos",
-              "name: chaos\ndisable-model-invocation: true",
-            ),
-          );
-        }
-      }
-      console.log("Installed " + target);
-    }
-    return;
+    const { initialize } = await import("./init.js");
+    return initialize(root, args.slice(1));
   }
   if (command === "check") return console.log("Valid: " + load(arg).name);
   if (command === "schema") return console.log(json(description()));

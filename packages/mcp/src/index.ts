@@ -32,7 +32,7 @@ import {
 } from "@frontend-chaos/reporter";
 
 export async function start() {
-  const server = new McpServer({ name: "frontend-chaos", version: "0.3.0" });
+  const server = new McpServer({ name: "frontend-chaos", version: "0.4.0" });
   const origin = localOrigin(
     process.env.CHAOS_ORIGIN ?? "http://127.0.0.1:4173",
   );

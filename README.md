@@ -13,19 +13,58 @@ When someone searches for Paris, then London, what happens if Paris returns last
 
 Use a trusted, local development app with synthetic data. The CLI and MCP create fresh Chromium pages. They block off-origin HTTP requests, redirects, unmatched writes, unmocked WebSockets and service workers. Local GET requests still run. This can affect authentication, external resources, live reload and streaming. These checks are not a security sandbox. Do not point them at production or a local proxy to real customer systems.
 
+## Quick start
+
+In a trusted frontend project with a package.json and Node 22.13 or newer, run
+
+```sh
+npx frontend-chaos init
+```
+
+Review the proposed changes and type **y**. The wizard detects your framework and editor markers, adds a pinned development dependency with npm or pnpm, installs Playwright Chromium, copies agent skills and configures project MCP servers. It also adds `.frontend-chaos/` to .gitignore. It leaves your application code alone.
+
+Start your development server, then run the command printed by the wizard. For a typical Next.js app this is
+
+```sh
+npx frontend-chaos suite chaos http://localhost:3000
+```
+
+The two starter checks open `/` at 375px and expand text at desktop width. Review reported overflow or clipping before treating it as a bug. Adapt the path and selectors once your app is ready. To see a repeatable network race without starting your own server, run `npx frontend-chaos demo`.
+
+### Setup options
+
+| Command | Purpose |
+| --- | --- |
+| `npx frontend-chaos init --dry-run` | Preview without writing project files |
+| `npx frontend-chaos init --agent=claude,cursor --origin=http://localhost:8080` | Select specific tools and a loopback origin |
+| `npx frontend-chaos init --agent=all --yes` | Set up all three clients without a confirmation prompt |
+| `npx frontend-chaos init --skip-browser` | Manage the Playwright browser download separately |
+| `npx frontend-chaos init --no-mcp` | Skip MCP configuration |
+| `npx frontend-chaos init claude` | Copy only the Claude Code skills, preserving the legacy command |
+
+The wizard uses project markers and home-directory folder names. If none match, it selects the shared `.agents/skills` layout and Codex. Override that guess with `--agent=claude`, `--agent=cursor` or `--agent=codex`. The default port is 3000 for Next.js and Nuxt, 5173 for Vite and SvelteKit, 4200 for Angular and 3000 otherwise. Check the actual dev server address.
+
+| Client | Project skill | Project MCP file |
+| --- | --- | --- |
+| Claude Code | `.claude/skills/frontend-chaos` and `.claude/skills/chaos` | `.mcp.json` |
+| Cursor | `.cursor/skills/frontend-chaos` | `.cursor/mcp.json` |
+| Codex | `.agents/skills/frontend-chaos` | `.codex/config.toml` |
+
+Restart the editor, trust the project if appropriate and approve the server when prompted. Launch from the project root so the relative CLI path resolves. Setup preserves existing skills, starter files and named MCP entries. To change an existing origin, edit the server's `CHAOS_ORIGIN` in the file above. Review the changes before committing. Keep private configuration out of Git.
+
+Run setup from the app directory. For Yarn, Bun or a workspace with custom hoisting, first add frontend-chaos as a dev dependency with your package manager and ensure `node_modules/frontend-chaos` exists locally. If Chromium installation fails, retry with `npx playwright@1.58.2 install chromium` and rerun init. Linux may also need Playwright system dependencies.
+
 ## Claude Code in five minutes
 
 ### 1. Install in your project
 
-Use Node 22.13 or newer, npm and an existing Claude Code installation. Commands below use macOS or Linux. Run from the root of your app. This release installs from GitHub.
+For the bundled playground walkthrough, use a disposable directory with a package.json and run
 
 ```sh
-npm install --save-dev https://github.com/celljuke/frontend-chaos/releases/download/v0.3.0/frontend-chaos-0.3.0.tgz
-npx playwright@1.58.2 install chromium
-npx frontend-chaos init claude
+npx frontend-chaos init --agent=claude --origin=http://127.0.0.1:4173
 ```
 
-Add `.frontend-chaos/` to your .gitignore. The installer adds a [skill](skills/frontend-chaos/SKILL.md) under `.claude/skills/frontend-chaos/` and a manual shortcut under `.claude/skills/chaos/`. Start a fresh Claude Code session from this directory after installing. If you already installed an earlier version, compare and back up your old skill first. The installer refuses to replace an existing skill. Move the old directory outside .claude/skills before reinstalling. An existing unrelated chaos shortcut is left alone.
+For your own application, use its local origin instead and skip to step 4. If you already completed setup, keep your existing registration. The [skill](skills/frontend-chaos/SKILL.md) adds the manual `/chaos` shortcut.
 
 **Skill only:** the agent can use the CLI without MCP. Start your app, open Claude Code with `claude`, and enter this prompt, replacing the origin and feature as needed.
 
@@ -35,7 +74,7 @@ Use synthetic responses. Reproduce any stale result twice.
 Save a failing standalone Playwright test. Do not edit application code yet.
 ```
 
-**Skill + MCP:** add the server below to control each request interactively. The skill explains what to test. The server provides browser tools.
+**Skill + MCP:** use the configured server to control each request interactively. The skill explains what to test. The server provides browser tools.
 
 ### 2. Connect MCP to a known example
 
@@ -48,7 +87,6 @@ npx frontend-chaos serve
 In terminal B, from the same project:
 
 ```sh
-claude mcp add --transport stdio --scope local frontend-chaos -- node "$PWD/node_modules/frontend-chaos/src/cli.js" mcp
 claude mcp list
 claude
 ```
@@ -69,15 +107,7 @@ Expected: race-broken fails with expected London and actual Paris. Replay should
 
 ### 4. Connect to your own app
 
-Stop the playground, start your development server and replace the demo registration. Skip the remove command for a first-time setup. Set the exact origin, including the port and hostname. Do not include a route or credentials.
-
-```sh
-claude mcp remove frontend-chaos --scope local
-claude mcp add --env CHAOS_ORIGIN=http://localhost:3000 --transport stdio --scope local frontend-chaos -- node "$PWD/node_modules/frontend-chaos/src/cli.js" mcp
-claude mcp list
-```
-
-Restart Claude Code. Each server is bound to one origin. The agent cannot choose a different host through tool arguments. To change ports, replace the registration. For a cloned Frontend Chaos checkout use `"$PWD/src/cli.js"` in these commands.
+Stop the playground and start your development server. Set `mcpServers.frontend-chaos.env.CHAOS_ORIGIN` in .mcp.json to the exact loopback origin, such as `http://localhost:3000`. Restart Claude Code and verify the origin with chaos_catalog. Each server is bound to one origin.
 
 | Prompt inside Claude Code                                             | Intent                                                 |
 | --------------------------------------------------------------------- | ------------------------------------------------------ |
@@ -92,6 +122,8 @@ Restart Claude Code. Each server is bound to one origin. The agent cannot choose
 These are natural-language skill instructions. The agent reasons about source code and makes any requested edits. The server has no source-editing tool. If the shortcut is unavailable use `/frontend-chaos` or ask Claude to read the installed SKILL.md. See [Claude skills](https://code.claude.com/docs/en/skills) and [MCP configuration](https://code.claude.com/docs/en/mcp).
 
 ## Other clients
+
+These manual alternatives are for skill-only installations. Skip them if the wizard already configured the client.
 
 Run `npx frontend-chaos init cursor` for .cursor/skills, `init codex` (or `init agents`) for .agents/skills, or `init all` to install all three layouts and skip already installed skills. Ask your agent to use the frontend-chaos skill. Slash command names vary by client.
 

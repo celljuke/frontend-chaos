@@ -42,6 +42,12 @@ export function discover(requested?: string) {
       requested.endsWith("/.")
     )
       throw Error("Use --app=apps/web or --app=packages/site");
+    if (!existsSync(join(requested, "package.json")))
+      throw Error(
+        "Could not find " +
+          requested +
+          "/package.json. Run init from the workspace root or omit --app inside the app directory.",
+      );
     return describe(requested);
   }
   const root = describe(".");

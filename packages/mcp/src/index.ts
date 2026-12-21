@@ -1,4 +1,4 @@
-import { suggest } from "@frontend-chaos/core";
+import { suggest, scanShape, planScan } from "@frontend-chaos/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { type Browser, type Page, chromium } from "playwright";
@@ -21,6 +21,7 @@ import {
 } from "@frontend-chaos/core";
 import {
   description,
+  scan,
   readProject,
   verifyProject,
   compare,
@@ -37,7 +38,7 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "0.6.1" },
+    { name: "frontend-chaos", version: "0.7.0" },
     {
       instructions:
         "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -130,6 +131,21 @@ export async function start() {
       },
     );
   }
+  tool(
+    "plan",
+    "Build a validated scan plan from the route, visible ready marker and optional operation chosen by the coding agent. No browser or file access.",
+    scanShape,
+    (args) => planScan(args),
+  );
+  tool(
+    "scan",
+    "Run a local scan and return grouped evidence. Use the input object from chaos_plan. Only request auth or screenshots when the user authorizes them.",
+    scanShape,
+    async (args) => {
+      const { input } = planScan(args);
+      return scan(await ensure(), project ?? { origin }, input);
+    },
+  );
   tool(
     "suggest",
     "Suggest scenarios from a supplied sanitized code excerpt. Never reads files.",

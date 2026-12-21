@@ -22,6 +22,10 @@ const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const args = process.argv.slice(2);
 const [command, arg, extra] = args.filter((a) => !a.startsWith("--"));
 const usage = `frontend-chaos demo | serve | init [--app=apps/web] [--write-config] [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
+frontend-chaos login [PATH] [--replace] [--ready=SELECTOR] | logout
+frontend-chaos scan [PATH] [--auth] [--ready=SELECTOR] [--profiles=desktop,mobile,expand,rtl,zoom]
+  [--trpc=PROCEDURE|--graphql=OPERATION|--api=PATH] [--endpoint=PATH] [--expect=SELECTOR --text=VALUE]
+  [--screenshot] [--mask=SELECTOR] [--timeout=MS] [--json] [--plan] [--from=FILE] [--origin=URL]
 frontend-chaos doctor [--agent=CLIENT] [--offline] [--json]
 frontend-chaos update [--agent=CLIENT] [--dry-run] [--latest]
 frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]
@@ -31,6 +35,10 @@ frontend-chaos compare BEFORE_DIR AFTER_DIR | report RUN_DIR | export FILE OUT.s
 async function main() {
   if (!command || ["help", "--help", "-h"].includes(command))
     return console.log(usage);
+  if (["scan", "login", "logout"].includes(command)) {
+    if (args.includes("--help")) return console.log(usage);
+    return (await import("./scan.js")).workflow(command, args.slice(1));
+  }
   if (command === "mcp") return (await import("@frontend-chaos/mcp")).start();
   if (command === "serve") {
     console.log("Playground: " + (await serve(4173)).origin);

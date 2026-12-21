@@ -7,7 +7,7 @@ import { request as http } from "node:http";
 import { request as https } from "node:https";
 import { isIP } from "node:net";
 import JSON5 from "json5";
-import type { Browser, BrowserContext, Route } from "playwright";
+import type { Browser, BrowserContext, Route, Page } from "playwright";
 import { z } from "zod/v4";
 import { path } from "@frontend-chaos/core";
 import { managedOrigins } from "@frontend-chaos/network";
@@ -45,7 +45,20 @@ export function readProject(): ProjectConfig | undefined {
         configFile +
         " (expected origin, optional app, startPath, caFile, storageState and nextDebug)",
     );
-  return result.data;
+  return detectNext(result.data);
+}
+
+export function detectNext(config: ProjectConfig): ProjectConfig {
+  if (config.nextDebug !== undefined) return config;
+  const app = config.app ?? ".";
+  try {
+    const pkg = JSON.parse(projectFile(app + "/package.json", "package"));
+    if (pkg.dependencies?.next || pkg.devDependencies?.next)
+      return { ...config, nextDebug: true };
+  } catch {
+    /* Config-only projects do not need a manifest. */
+  }
+  return config;
 }
 
 export function verifyAddresses(addresses: string[]) {
@@ -80,12 +93,27 @@ function projectFile(name: string, kind: string) {
     );
   }
 }
-type State = Awaited<ReturnType<BrowserContext["storageState"]>>;
+export type State = Awaited<ReturnType<BrowserContext["storageState"]>>;
 function stateFor(name: string, url: URL): State {
   const raw = projectFile(name, "storageState");
+  let data: State & { frontendChaosOrigin?: string };
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw Error("Invalid Playwright storageState JSON");
+  }
+  if (
+    data?.frontendChaosOrigin !== undefined &&
+    data.frontendChaosOrigin !== url.origin
+  )
+    throw Error(
+      "Saved session belongs to another origin. Run frontend-chaos login again.",
+    );
+  return scopedState(data, url);
+}
+export function scopedState(data: State, url: URL): State {
   let result: State;
   try {
-    const data: State = JSON.parse(raw);
     const cookies = data.cookies
       .filter(
         (c) =>
@@ -138,11 +166,28 @@ type Target = Awaited<ReturnType<typeof verifyProject>>;
 
 // Fetch only through the verified address. Keep the original host for TLS
 // identity, HTTP Host and cookies. Never let a redirect select a new target.
-async function forward(route: Route, target: Target) {
+const navigationErrors = new WeakMap<Page, string>();
+export function navigationHint(page: Page) {
+  return navigationErrors.get(page);
+}
+function explain(error: unknown) {
+  const code = (error as NodeJS.ErrnoException)?.code ?? "";
+  if (code === "ECONNREFUSED")
+    return "Connection refused. Start the development server and check the port.";
+  if (/CERT|TLS|SSL|ISSUER|SELF_SIGNED/.test(code))
+    return "TLS verification failed. Check HTTPS, the hostname and caFile.";
+  if (error instanceof Error && error.message === "Redirect refused")
+    return "Redirect blocked. Choose a direct route or refresh the test session.";
+  if (error instanceof Error && error.name === "AbortError")
+    return "Server timed out. Warm the development route and retry.";
+  return "Local navigation failed. Verify the server and project origin.";
+}
+async function forward(route: Route, target: Target, interactive: boolean) {
   const req = route.request();
   if (
     !req.url().startsWith(target.origin + "/") ||
-    !["GET", "HEAD"].includes(req.method())
+    (!["GET", "HEAD"].includes(req.method()) &&
+      !(interactive && req.method() === "POST"))
   )
     return route.abort();
   const url = new URL(req.url());
@@ -209,23 +254,38 @@ async function forward(route: Route, target: Target) {
       },
     );
     upstream.on("error", fail);
-    upstream.end();
+    upstream.end(
+      interactive && req.method() === "POST"
+        ? (req.postDataBuffer() ?? undefined)
+        : undefined,
+    );
   });
   await route.fulfill(response);
 }
 
-export async function createLocalPage(browser: Browser, config: ProjectConfig) {
+export const createLocalPage = (browser: Browser, config: ProjectConfig) =>
+  openPage(browser, config, false);
+// Only the explicit, interactive login command may submit same-origin forms.
+export const createLoginPage = (browser: Browser, config: ProjectConfig) =>
+  openPage(browser, { ...config, storageState: undefined }, true);
+async function openPage(
+  browser: Browser,
+  config: ProjectConfig,
+  interactive: boolean,
+) {
   const target = await verifyProject(config);
   const page = await browser.newPage({
     serviceWorkers: "block",
     storageState: target.storageState,
   });
   try {
-    await page
-      .context()
-      .route("**/*", (route) =>
-        forward(route, target).catch(() => route.abort().catch(() => {})),
-      );
+    await page.context().route("**/*", (route) =>
+      forward(route, target, interactive).catch((error) => {
+        if (route.request().isNavigationRequest())
+          navigationErrors.set(page, explain(error));
+        return route.abort().catch(() => {});
+      }),
+    );
     await page.context().routeWebSocket("**/*", (ws) => ws.close());
     if (config.nextDebug) await allowNextDebug(page, target);
     managedOrigins.set(page, target.origin);

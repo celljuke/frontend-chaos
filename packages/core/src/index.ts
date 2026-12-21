@@ -2,7 +2,9 @@ import { z } from "zod/v4";
 const str = z.string().min(1).max(2048);
 const id = str.regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const selector = { selector: str };
-export const path = str.regex(/^\/(?!\/)/).refine((p) => !/[\\#\s]/.test(p));
+import { path } from "./path.js";
+export { path };
+export { planScan, scanShape, scanSchema, type ScanInput } from "./scan.js";
 const ms = z.number().int().min(0).max(30000);
 const count = z.number().int().min(0).max(10000);
 export const response = z.discriminatedUnion("kind", [

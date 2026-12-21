@@ -29,7 +29,7 @@ import {
 } from "./setup-files.js";
 
 const help = `frontend-chaos init [--yes] [--dry-run] [--agent=claude,cursor,codex|all]
-  [--app=apps/web] [--write-config] [--next-debug] [--ca=local.crt] [--storage-state=auth.json]
+  [--app=apps/web] [--write-config] [--next-debug|--no-next-debug] [--ca=local.crt] [--storage-state=auth.json]
   [--origin=http://localhost:3000] [--skip-browser] [--no-mcp]
 Run in an app with package.json. Review changes before confirming.
 For skills only use frontend-chaos init claude | cursor | codex | agents | all`;
@@ -133,16 +133,20 @@ export async function initialize(root: string, args: string[]) {
         "--skip-browser",
         "--write-config",
         "--next-debug",
+        "--no-next-debug",
       ].includes(a) &&
       !/^--(agent|origin|app|ca|storage-state|start-path)=.+$/.test(a)
     )
       throw Error(help);
   const option = (key: string) =>
     args.find((a) => a.startsWith("--" + key + "="))?.slice(key.length + 3);
+  if (args.includes("--next-debug") && args.includes("--no-next-debug"))
+    throw Error("Choose only one Next.js debug setting");
   const current = readProject();
   if (
     current &&
     (args.includes("--next-debug") ||
+      args.includes("--no-next-debug") ||
       ["app", "origin", "ca", "storage-state", "start-path"].some(
         (k) => option(k) !== undefined,
       ))
@@ -156,16 +160,20 @@ export async function initialize(root: string, args: string[]) {
     app: app.dir === "." ? undefined : app.dir,
     caFile: option("ca"),
     storageState: option("storage-state"),
-    nextDebug: args.includes("--next-debug") || undefined,
+    nextDebug: args.includes("--no-next-debug")
+      ? false
+      : args.includes("--next-debug") ||
+        app.framework === "Next.js" ||
+        undefined,
     startPath: option("start-path"),
   };
   const { origin } = await verifyProject(config);
   const writeConfig =
     !current &&
-    (args.includes("--write-config") ||
+    (args.includes("--write-config") || !!option("origin") ||
       app.dir !== "." ||
       !!config.caFile ||
-      !!config.nextDebug ||
+      config.nextDebug !== undefined ||
       !!config.storageState ||
       !!config.startPath ||
       !["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname));
@@ -309,8 +317,8 @@ export async function initialize(root: string, args: string[]) {
   console.log(
     "Setup complete. Start your app at " +
       origin +
-      " and run:\nnpx frontend-chaos suite chaos " +
-      origin +
+      " and run:\nnpx frontend-chaos scan " +
+      (config.startPath ?? "/") +
       "\nReload your editor and approve any new MCP server. Review layout warnings visually.",
   );
 }

@@ -1,0 +1,227 @@
+import { test, expect } from "vitest";
+import { chromium } from "playwright";
+import { createServer } from "node:http";
+import {
+  existsSync,
+  readFileSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import {
+  scan,
+  readableScan,
+  createLoginPage,
+  verifyProject,
+  detectNext,
+} from "../../dist/packages/reporter/src/index.js";
+import { planScan } from "../../dist/packages/core/src/index.js";
+import { matchRead } from "../../dist/packages/reporter/src/recovery.js";
+import { storeSession, logout } from "../../dist/packages/cli/src/login.js";
+
+function fixture(t) {
+  const cwd = mkdtempSync(join(tmpdir(), "fc-scan-"));
+  t.onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  const run = (...args) =>
+    spawnSync(process.execPath, [resolve("src/cli.js"), ...args], {
+      cwd,
+      encoding: "utf8",
+    });
+  return { cwd, run };
+}
+test("plans are strict, CLI can replay an agent plan without a browser", (t) => {
+  const { cwd, run } = fixture(t);
+  const plan = run(
+    "scan",
+    "/inbox",
+    "--plan",
+    "--ready=main",
+    "--auth",
+    "--trpc=case.list",
+  );
+  expect(plan.status, plan.stderr).toBe(0);
+  writeFileSync(join(cwd, "plan.json"), plan.stdout);
+  expect(run("scan", "--from=plan.json", "--plan").stdout).toBe(plan.stdout);
+  expect(run("scan", "/inbox", "--auth", "--plan").status).toBe(2);
+  expect(run("scan", "//example.org", "--plan").status).toBe(2);
+  expect(run("scan", "/", "--unknown").status).toBe(2);
+  expect(run("login").stderr).toContain("interactive terminal");
+  expect(() =>
+    planScan({ path: "/", api: "/todos", graphql: "Todos" }),
+  ).toThrow();
+  expect(() =>
+    planScan({ path: "/", ready: "main", expect: "main", text: "ready" }),
+  ).toThrow();
+  expect(
+    detectNext({ origin: "http://localhost", nextDebug: false }).nextDebug,
+  ).toBe(false);
+});
+test("exact operation matching handles changed batch positions and inputs", () => {
+  const origin = "http://localhost:3000";
+  const read = (path, opts) => matchRead(new URL(path, origin), origin, opts);
+  const input = { trpc: "case.list" };
+  const original = read(
+    '/api/trpc/users,case.list?batch=1&input={"1":{"x":2}}',
+    input,
+  );
+  expect(original.index).toBe(1);
+  expect(
+    read('/api/trpc/case.list?batch=1&input={"0":{"x":2}}', input).key,
+  ).toBe(original.key);
+  expect(
+    read('/api/trpc/case.list?batch=1&input={"0":{"x":3}}', input).key,
+  ).not.toBe(original.key);
+  expect(read("/api/trpc/case.listAll", input)).toBeUndefined();
+  expect(read("/api/trpc/case.list,case.list", input)).toBeUndefined();
+  expect(read("https://other.test/api/trpc/case.list", input)).toBeUndefined();
+  expect(
+    read("/graphql?operationName=Others", { graphql: "Cases" }),
+  ).toBeUndefined();
+  expect(
+    read("/graphql?operationName=Cases", { graphql: "Cases" }),
+  ).toBeDefined();
+});
+async function app(t) {
+  const server = createServer((req, res) => {
+    if (req.url === "/redirect") {
+      res.writeHead(302, { location: "/" });
+      res.end();
+      return;
+    }
+    if (req.url === "/signin" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        if (body === "login")
+          res.setHeader("set-cookie", "session=synthetic; HttpOnly; Path=/");
+        res.end("ok");
+      });
+      return;
+    }
+    if (req.url === "/private" && req.headers.cookie !== "session=synthetic") {
+      res.writeHead(401);
+      res.end();
+      return;
+    }
+    if (
+      req.url.startsWith("/api/trpc") ||
+      req.url.startsWith("/graphql") ||
+      req.url === "/data"
+    ) {
+      res.setHeader("content-type", "application/json");
+      res.end(
+        req.url.startsWith("/api/trpc")
+          ? '[{"result":{"data":{"items":[]}}}]'
+          : '{"data":{"items":[]}}',
+      );
+      return;
+    }
+    const target =
+      req.url === "/trpc"
+        ? "/api/trpc/case.list?batch=1"
+        : req.url === "/gql"
+          ? "/graphql?operationName=Cases"
+          : "/data";
+    res.setHeader("content-type", "text/html");
+    res.end(`<main><p id="status">ready</p><span id="value">private-text</span><div style="width:10px;white-space:nowrap;overflow:hidden">a very long label</div></main>
+ <script>async function load(){let r=await fetch("${target}");if(r.status===503)r=await fetch("${target}");if(r.ok)document.querySelector('main').classList.add('loaded')}load()</script>`);
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.onTestFinished(() => server.close());
+  const browser = await chromium.launch();
+  t.onTestFinished(() => browser.close());
+  return { browser, origin: "http://127.0.0.1:" + server.address().port };
+}
+test("separates visual review, confirmed mismatches and incomplete navigation", async (t) => {
+  const { browser, origin } = await app(t);
+  const run = (opts) =>
+    scan(
+      browser,
+      { origin },
+      { path: "/", ready: ".loaded", profiles: ["desktop"], ...opts },
+    );
+  const review = await run({
+    profiles: ["desktop", "expand"],
+    screenshot: true,
+    mask: ["#value"],
+  });
+  expect(review.status).toBe("review");
+  expect(review.rows[0].counts.clipped).toBeGreaterThan(0);
+  expect(readableScan(review)).toContain("Local report");
+  for (const file of [
+    "report.html",
+    "report.json",
+    "expand-before.png",
+    "expand.png",
+  ])
+    expect(existsSync(join(review.dir, file))).toBe(true);
+  const confirmed = await run({ expect: "#value", text: "expected" });
+  expect(confirmed.status).toBe("confirmed");
+  expect(JSON.stringify(confirmed)).not.toContain("private-text");
+  expect((await run({ path: "/redirect" })).rows[0].detail).toContain(
+    "Redirect",
+  );
+  expect((await run({ ready: ".missing", timeoutMs: 500 })).status).toBe(
+    "incomplete",
+  );
+  expect((await run({ api: "/never", timeoutMs: 700 })).status).toBe(
+    "incomplete",
+  );
+});
+test("REST, tRPC and GraphQL inject and observe real GET retries", async (t) => {
+  const { browser, origin } = await app(t);
+  for (const options of [
+    { path: "/", api: "/data" },
+    { path: "/trpc", trpc: "case.list" },
+    { path: "/gql", graphql: "Cases" },
+  ]) {
+    const result = await scan(
+      browser,
+      { origin },
+      { ...options, profiles: ["mobile"], ready: ".loaded", timeoutMs: 3500 },
+    );
+    expect(result.rows[1], JSON.stringify(result)).toMatchObject({
+      status: "pass",
+      injected: true,
+    });
+  }
+});
+test("login permits POST only during sign-in, scopes and removes session", async (t) => {
+  const { browser, origin } = await app(t);
+  const { cwd } = fixture(t);
+  const page = await createLoginPage(browser, { origin });
+  await page.goto(origin + "/");
+  await page.evaluate(() =>
+    fetch("/signin", { method: "POST", body: "login" }).then((r) => r.text()),
+  );
+  const old = process.cwd();
+  try {
+    process.chdir(cwd);
+    await storeSession(page.context(), origin, false);
+    const storageState = ".frontend-chaos/session/state.json";
+    expect(statSync(storageState).mode & 0o077).toBe(0);
+    await expect(storeSession(page.context(), origin, false)).rejects.toThrow(
+      /replace/,
+    );
+    await expect(
+      verifyProject({ origin: "http://127.0.0.1:1234", storageState }),
+    ).rejects.toThrow(/another origin/);
+    const report = await scan(
+      browser,
+      { origin },
+      { path: "/private", auth: true, ready: ".loaded", profiles: ["desktop"] },
+    );
+    expect(report.status).toBe("review");
+    expect(readFileSync(join(report.dir, "report.html"), "utf8")).not.toContain(
+      "synthetic",
+    );
+    logout();
+    expect(existsSync(storageState)).toBe(false);
+  } finally {
+    process.chdir(old);
+  }
+});

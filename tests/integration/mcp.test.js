@@ -27,6 +27,16 @@ describe("MCP stdio", () => {
   test("discovery, validation and export", async () => {
     assert.ok((await client.listTools()).tools.length >= 12);
     assert.equal((await call("catalog")).origin, server.origin);
+    const plan = await call("plan", {
+      path: "/",
+      ready: "#query",
+      profiles: ["mobile"],
+    });
+    assert.equal(plan.checks[0].width, 375);
+    if (process.env.FC_PROTOCOL_ONLY !== "1") {
+      const scan = await call("scan", plan.input);
+      assert.ok(["pass", "review"].includes(scan.status), JSON.stringify(scan));
+    }
     assert.ok(
       (await call("suggest", { source: "useQuery()" })).checks.includes("race"),
     );

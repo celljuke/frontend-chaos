@@ -1,6 +1,14 @@
-import { createLocalPage, type ProjectConfig } from "./project.js";
+import {
+  createLocalPage,
+  navigationHint,
+  type ProjectConfig,
+} from "./project.js";
 export {
   readProject,
+  createLoginPage,
+  scopedState,
+  detectNext,
+  navigationHint,
   verifyProject,
   configFile,
   type ProjectConfig,
@@ -36,6 +44,8 @@ export const description = () => z.toJSONSchema(schema, { io: "input" });
 export const digest = (x: unknown) =>
   createHash("sha256").update(json(x)).digest("hex");
 export function newDir(name: string) {
+  if (lstatSync(".frontend-chaos", { throwIfNoEntry: false })?.isSymbolicLink())
+    throw Error("Refusing linked evidence directory");
   mkdirSync(".frontend-chaos", { recursive: true, mode: 0o700 });
   return mkdtempSync(join(".frontend-chaos", name + "-"));
 }
@@ -126,6 +136,8 @@ export async function execute(
         .context()
         .tracing.start({ screenshots: true, snapshots: true });
     const result = await runScenario(page, origin, plan);
+    if (result.status === "error" && navigationHint(page))
+      result.error = navigationHint(page)!;
     const report: SavedReport = {
       schemaVersion: 1,
       ...result,
@@ -228,3 +240,5 @@ export function affected(entries: ReturnType<typeof catalog>, ref = "HEAD") {
     unmapped: files.filter((f) => !entries.some((e) => matches(e, f))),
   };
 }
+export { scan } from "./scan.js";
+export { readableScan } from "./scan-report.js";

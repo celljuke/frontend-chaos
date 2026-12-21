@@ -4,10 +4,9 @@ import {
   readFileSync,
   writeFileSync,
   readdirSync,
-  existsSync,
 } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join, basename } from "node:path";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { parseScenario, schema } from "./schema.js";
 import { executePlan, localOrigin } from "./runtime.js";

@@ -37,5 +37,6 @@
   "expect": {
     "selector": "#fixed",
     "text": "Try again"
-  }
+  },
+  "files": ["demo/index.html", "demo/server.js"]
 }

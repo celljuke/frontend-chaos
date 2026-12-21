@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="UTF-8" /><title>Frontend Chaos</title>
+  <style>
+    body {
+      width: 330px;
+      background: #101827;
+      color: #ecf4ff;
+      font: 14px system-ui;
+      margin: 18px;
+    }
+    h1 {
+      font-size: 21px;
+    }
+    h2 {
+      font-size: 14px;
+      color: #77e1c7;
+    }
+    input,
+    select,
+    button {
+      font: inherit;
+      border: 1px solid #41506b;
+      color: inherit;
+      background: #202d44;
+      padding: 8px;
+      border-radius: 6px;
+      max-width: 100%;
+      margin: 4px 0;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      background: #344763;
+    }
+    label {
+      display: block;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-height: 200px;
+      overflow: auto;
+    }
+    small {
+      color: #c0cada;
+    }
+  </style>
+  <h1>Frontend Chaos</h1>
+  <h2>01 / Response queue</h2>
+  <label>Local GET path <input id="path" value="/search" /></label>
+  <button id="arm">Hold responses</button>
+  <button id="list">Refresh</button>
+  <button id="reverse">Release newest first</button>
+  <button id="reset">Release &amp; stop</button>
+  <div id="queue"></div>
+  <h2>02 / Layout</h2>
+  <label>CSS selector <input id="selector" value="body" /></label>
+  <select id="profile">
+    <option>expand</option>
+    <option>names</option>
+    <option>numbers</option>
+    <option>rtl</option>
+    <option>zoom</option>
+    <option>images</option>
+    <option>empty</option>
+    <option>chaos</option>
+  </select>
+  <button id="apply">Apply</button>
+  <button id="scan">Scan</button>
+  <pre id="result" role="status"></pre>
+  <small
+    >Local test tabs only. Reopen after interacting. Reload the page to restore
+    content.</small
+  >
+  <script type="module" src="popup.js"></script>
+</html>

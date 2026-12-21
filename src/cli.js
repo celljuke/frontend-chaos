@@ -1,5 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync, existsSync, cpSync, appendFileSync } from "node:fs";
+import {
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  cpSync,
+  appendFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -51,6 +57,24 @@ async function main() {
         force: false,
         errorOnExist: true,
       });
+      if (agent === "claude") {
+        const alias = join(".claude", "skills", "chaos");
+        if (!existsSync(alias)) {
+          cpSync(target, alias, {
+            recursive: true,
+            force: false,
+            errorOnExist: true,
+          });
+          const path = join(alias, "SKILL.md");
+          writeFileSync(
+            path,
+            readFileSync(path, "utf8").replace(
+              "name: frontend-chaos",
+              "name: chaos\ndisable-model-invocation: true",
+            ),
+          );
+        }
+      }
       console.log("Installed " + target);
     }
     return;

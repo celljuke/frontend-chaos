@@ -66,5 +66,6 @@
   "expect": {
     "selector": "#broken",
     "text": "London"
-  }
+  },
+  "files": ["demo/index.html", "demo/server.js"]
 }

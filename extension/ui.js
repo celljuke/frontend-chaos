@@ -1,5 +1,6 @@
 // Self-contained so Playwright and the extension run the same checks.
 export function stress(root, mode) {
+  if (typeof root === "string") root = document.querySelector(root);
   const modes =
     mode === "chaos" ? ["expand", "rtl", "images", "zoom", "numbers"] : [mode];
   const scope = [root, ...root.querySelectorAll("*")];
@@ -28,8 +29,11 @@ export function stress(root, mode) {
       if (modes.includes("empty")) n.data = "";
     }
   }
+  return true;
 }
+
 export function inspect(root) {
+  if (typeof root === "string") root = document.querySelector(root);
   const issues = [];
   const label = (el) =>
     el.id

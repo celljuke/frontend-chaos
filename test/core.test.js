@@ -25,3 +25,36 @@ test("requires unique requests and explicit barriers", () => {
   ])
     assert.throws(() => parseScenario({ ...plan, ...patch }));
 });
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+test("diff maps edited and untracked files including spaces", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "fc-git-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd });
+  git("init", "-q");
+  writeFileSync(
+    join(cwd, "sample.json"),
+    JSON.stringify({ ...plan, files: ["search view.ts"] }),
+  );
+  git("add", "sample.json");
+  git(
+    "-c",
+    "user.name=test",
+    "-c",
+    "user.email=test@example.com",
+    "commit",
+    "-qm",
+    "fixture",
+  );
+  for (const f of ["search view.ts", "other.ts"])
+    writeFileSync(join(cwd, f), "");
+  const found = JSON.parse(
+    execFileSync(process.execPath, [resolve("src/cli.js"), "diff", "."], {
+      cwd,
+    }),
+  );
+  assert.deepEqual(found.selected, ["sample.json"]);
+  assert.deepEqual(found.unmapped, ["other.ts"]);
+});

@@ -42,5 +42,6 @@
   "expect": {
     "selector": "#fixed",
     "text": "Paris"
-  }
+  },
+  "files": ["demo/index.html", "demo/server.js"]
 }

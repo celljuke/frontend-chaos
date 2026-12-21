@@ -85,8 +85,8 @@ export function diagnose(issues: Issue[]) {
     })
     .sort(
       (a, b) =>
-        Number(b.fresh) - Number(a.fresh) ||
         Number(a.confidence === "low") - Number(b.confidence === "low") ||
+        Number(b.fresh) - Number(a.fresh) ||
         b.count - a.count,
     );
 }
@@ -99,6 +99,7 @@ const priorRow = z.object({
   findings: z
     .array(
       z.object({
+        area: z.string().max(4096),
         selector: z.string(),
         kind: z.string(),
         pixels: z.number().optional(),
@@ -155,6 +156,9 @@ export function compareRow(row: Row, old?: Prior) {
     if (prior.count !== f.count)
       f.change += " · " + prior.count + " → " + f.count + " measurements";
   }
+  row.missing = [...previous.values()].map(
+    ({ area, kind }) => area + " · " + kind,
+  );
   return (
     change +
     " · " +

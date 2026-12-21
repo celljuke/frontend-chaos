@@ -210,7 +210,17 @@ export async function start() {
       );
       if (scans.size >= 10) scans.delete(scans.keys().next().value!);
       scans.set(report.dir, json(brief));
-      return report;
+      // Keep the full evidence local even for pages with hundreds of groups.
+      return {
+        ...report,
+        rows: report.rows.map((row) => ({
+          ...row,
+          findings: row.findings?.slice(0, 10),
+          missing: row.missing?.slice(0, 10),
+          omitted: Math.max(0, (row.findings?.length ?? 0) - 10),
+          omittedMissing: Math.max(0, (row.missing?.length ?? 0) - 10),
+        })),
+      };
     },
   );
   tool(

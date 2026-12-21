@@ -30,6 +30,7 @@ export type Row = {
   newClips?: number;
   findings?: (ReturnType<typeof diagnose>[number] & { change?: string })[];
   comparison?: string;
+  missing?: string[];
   examples?: { kind: string; selector: string; count: number }[];
   repeatImage?: string;
 };

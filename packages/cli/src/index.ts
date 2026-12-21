@@ -25,7 +25,7 @@ const usage = `frontend-chaos demo | serve | init [--app=apps/web] [--write-conf
 frontend-chaos login [PATH] [--replace] [--ready=SELECTOR] | logout
 frontend-chaos scan [PATH] [--auth|--storage-state=FILE] [--ready=SELECTOR] [--profiles=desktop,mobile,expand,rtl,zoom]
   [--trpc=PROCEDURE|--graphql=OPERATION|--api=PATH] [--endpoint=PATH] [--slow=MS] [--expect=SELECTOR --text=VALUE]
-  [--screenshot] [--mask=SELECTOR] [--timeout=MS] [--json] [--plan] [--from=FILE] [--origin=URL]
+  [--screenshot] [--mask=SELECTOR] [--timeout=MS] [--json] [--plan] [--from=FILE] [--compare=.frontend-chaos/scan-ID] [--origin=URL]
 frontend-chaos doctor [--agent=CLIENT] [--offline] [--json]
 frontend-chaos update [--agent=CLIENT] [--dry-run] [--latest]
 frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]

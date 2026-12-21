@@ -38,7 +38,7 @@ export function readableScan(report: ScanReport) {
         " (" +
         r.width +
         "px)  " +
-        notes(r).join(" · "),
+        notes(r).join(" · ").replace(" · \n", "\n"),
     ),
     "Local report: " + report.dir + "/report.html",
   ].join("\n");
@@ -155,6 +155,7 @@ export function renderScan(report: ScanReport) {
      : ""
  }
  <div class="images">${image(r.priorImage, "Previous run")}${image(r.before, "Before stress")}${image(r.image, r.before ? "After stress" : "Browser evidence", r)}${image(r.repeatImage, "Reproduction")}</div>
+ ${r.missing?.length ? "<details><summary>No longer measured (" + r.missing.length + ")</summary><ul>" + r.missing.map((m) => "<li>" + escape(m) + "</li>").join("") + "</ul></details>" : ""}
  ${diagnoses(r)}</article>`,
        )
        .join(""),

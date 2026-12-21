@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmitOnError": true,
+    "declaration": true,
+    "rootDir": ".",
+    "outDir": "dist",
+    "types": ["node", "chrome"],
+    "paths": {
+      "@frontend-chaos/*": ["./packages/*/src/index.ts"],
+      "@frontend-chaos/playground": ["./apps/playground/server.ts"]
+    },
+    "skipLibCheck": true
+  },
+  "include": ["packages/**/*.ts", "apps/**/*.ts"]
+}

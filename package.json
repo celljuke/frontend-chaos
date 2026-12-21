@@ -1,6 +1,6 @@
 {
   "name": "frontend-chaos",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Reproduce stale responses and network failures in local browser tests.",
   "type": "module",
   "license": "MIT",
@@ -8,24 +8,28 @@
   "bin": {
     "frontend-chaos": "src/cli.js"
   },
-  "exports": "./src/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/packages/playwright/src/index.d.ts",
+      "import": "./dist/packages/playwright/src/index.js"
+    }
+  },
   "files": [
-    "src",
-    "demo",
-    "scenarios",
+    "dist",
     "skills",
-    "docs",
-    "extension"
+    "src/cli.js"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "build": "tsc && tsc-alias && node scripts/assets.mjs",
+    "typecheck": "tsc --noEmit && tsc --ignoreConfig --noEmit --module nodenext --types node --strict --target es2022 tests/api.ts",
+    "test": "vitest run",
     "demo": "node src/cli.js demo",
     "playground": "node src/cli.js serve",
-    "typecheck": "tsc --noEmit --module nodenext --types node --strict --target es2022 test/api.ts",
-    "repeat": "node test/repeat.js"
+    "repeat": "node tests/benchmarks/repeat.js",
+    "prepare": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -39,7 +43,12 @@
     "prettier": "^3.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "vitest": "^4.0.0",
+    "@types/chrome": "^0.1.0",
+    "tsc-alias": "^1.8.16",
+    "marked": "^17.0.0"
   },
-  "types": "./src/index.d.ts"
+  "types": "./dist/packages/playwright/src/index.d.ts",
+  "packageManager": "pnpm@10.5.2"
 }

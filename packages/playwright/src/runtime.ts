@@ -1,0 +1,336 @@
+import type { Page, Request as PlaywrightRequest, Route } from "playwright";
+import type {
+  Action,
+  Assertion,
+  Reply,
+  Rule,
+  Plan,
+} from "@frontend-chaos/core";
+import { stress, inspect, type Issue } from "@frontend-chaos/ui";
+import {
+  localOrigin,
+  decisions,
+  installStreams,
+} from "@frontend-chaos/network";
+type Change = { event: string; ms: number; id?: string };
+type Pending = Rule & {
+  route?: Route;
+  held?: boolean;
+  done?: boolean;
+  releasing?: boolean;
+  cancelled?: boolean;
+  delay: number;
+  fail: boolean;
+  arrived: ReturnType<typeof signal>;
+  cancel: ReturnType<typeof signal>;
+};
+async function deadline(promise: Promise<void>, ms: number, message: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error(message)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+export async function openSession(page: Page, origin: string, plan: Plan) {
+  const base = localOrigin(origin),
+    timeout = plan.timeoutMs,
+    started = Date.now();
+  const events: string[] = [],
+    timeline: Change[] = [],
+    counts = new Map<string, number>(),
+    issues: Issue[] = [];
+  const choices = decisions(plan.seed, plan.requests);
+  const rules: Pending[] = plan.requests.map((r, i) => ({
+    ...r,
+    ...choices[i],
+    arrived: signal(),
+    cancel: signal(),
+  }));
+  const key = (method: string, url: string) => method + " " + url;
+  const record = (event: string, id?: string) =>
+    timeline.push({ event, id, ms: Date.now() - started });
+  let unexpected: string | undefined;
+  const failed = (request: PlaywrightRequest) => {
+    const r = rules.find((r) => r.route?.request() === request);
+    if (
+      r &&
+      !r.releasing &&
+      !r.done &&
+      /ABORTED|CANCELLED/i.test(request.failure()?.errorText || "")
+    ) {
+      r.cancelled = true;
+      r.cancel.resolve();
+      record("cancelled", r.id);
+    }
+  };
+  if (plan.streams.length)
+    await page.addInitScript(installStreams, plan.streams);
+  const socketBase = base.replace(/^http/, "ws");
+  for (const feed of plan.sockets) {
+    const target = socketBase + feed.url;
+    await page.routeWebSocket(
+      (url) => url.href === target,
+      async (ws) => {
+        record("socket-connected", feed.url);
+        try {
+          for (const msg of feed.messages) {
+            await new Promise((done) => setTimeout(done, feed.intervalMs));
+            if (page.isClosed()) return;
+            ws.send(msg);
+          }
+          if (feed.interrupt)
+            await ws.close({ code: 1011, reason: "Simulated disconnect" });
+        } catch (e) {
+          if (!page.isClosed()) unexpected = String(e);
+        }
+      },
+    );
+  }
+  page.on("requestfailed", failed);
+  const intercept = async (route: Route) => {
+    const request = route.request(),
+      url = request.url(),
+      method = request.method();
+    if (!url.startsWith(base + "/")) return route.abort();
+    const path = url.slice(base.length);
+    const k = key(method, path);
+    counts.set(k, (counts.get(k) || 0) + 1);
+    const matching = rules.filter((r) => r.url === path && r.method === method);
+    const r = matching.find((r) => !r.route);
+    if (r) {
+      r.route = route;
+      r.arrived.resolve();
+      record("received", r.id);
+      return;
+    }
+    if (matching.length) {
+      unexpected = "Unplanned repeat: " + matching[0].id;
+      return route.abort();
+    }
+    if (method !== "GET" && method !== "HEAD") return route.abort();
+    return route.fallback();
+  };
+  await page.route("**/*", intercept);
+  async function close() {
+    page.off("requestfailed", failed);
+    await page.unroute("**/*", intercept);
+    await Promise.allSettled(
+      rules.filter((r) => r.route && !r.done).map((r) => r.route?.abort()),
+    );
+  }
+  try {
+    await page.goto(base + plan.path, {
+      waitUntil: "domcontentloaded",
+      timeout,
+    });
+  } catch (e) {
+    await close();
+    throw e;
+  }
+  const summary = () =>
+    rules.map(({ id, route, done, cancelled, delay, fail }) => ({
+      id,
+      state: cancelled
+        ? "cancelled"
+        : done
+          ? "released"
+          : route
+            ? "pending"
+            : "waiting",
+      delay,
+      fail,
+    }));
+  async function step(s: Action, override?: Reply) {
+    const lookup = (id: string) => {
+      const rule = rules.find((r) => r.id === id);
+      if (!rule) throw Error("Unknown request " + id);
+      return rule;
+    };
+    switch (s.op) {
+      case "upload":
+        await page
+          .locator(s.selector)
+          .setInputFiles(
+            {
+              name: s.name,
+              mimeType: s.mime,
+              buffer: Buffer.alloc(s.bytes, 65),
+            },
+            { timeout },
+          );
+        break;
+      case "click":
+        await page.locator(s.selector).click({ timeout });
+        break;
+      case "fill":
+        await page.locator(s.selector).fill(s.value, { timeout });
+        break;
+      case "press":
+        await page.locator(s.selector).press(s.key, { timeout });
+        break;
+      case "viewport":
+        await page.setViewportSize({ width: s.width, height: s.height });
+        break;
+      case "stress":
+        await page.locator(s.selector).evaluate(stress, s.profile, { timeout });
+        await page.evaluate(
+          () =>
+            new Promise((done) =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => done(true)),
+              ),
+            ),
+        );
+        break;
+      case "hold": {
+        const r = lookup(s.id);
+        if (r.held) throw Error("Request already held: " + s.id);
+        await deadline(
+          r.arrived.promise,
+          timeout,
+          "Expected request never arrived: " + s.id,
+        );
+        r.held = true;
+        break;
+      }
+      case "cancelled": {
+        const r = lookup(s.id);
+        if (!r.held) throw Error("Hold request before checking cancellation");
+        await deadline(
+          r.cancel.promise,
+          timeout,
+          "Cancellation not observed: " + s.id,
+        );
+        r.done = true;
+        break;
+      }
+      case "release": {
+        const r = lookup(s.id);
+        if (!r.held || !r.route || r.done || r.cancelled)
+          throw Error("Request is not pending: " + s.id);
+        const reply = override ?? r.response;
+        if (r.delay) await new Promise((done) => setTimeout(done, r.delay));
+        if (r.cancelled) throw Error("Request cancelled: " + s.id);
+        r.releasing = true;
+        if (r.fail) await r.route.abort("failed");
+        else if (reply.kind === "abort") await r.route.abort(reply.error);
+        else if (reply.kind === "pass") {
+          if (r.method !== "GET") throw Error("Only GET can pass through");
+          const response = await r.route.fetch({ maxRedirects: 0, timeout });
+          if (response.status() >= 300 && response.status() < 400)
+            throw Error("Redirect refused");
+          await r.route.fulfill({ response });
+        } else if ([204, 205, 304].includes(reply.status))
+          await r.route.fulfill({ status: reply.status });
+        else await r.route.fulfill({ status: reply.status, json: reply.body });
+        r.done = true;
+        break;
+      }
+      case "wait": {
+        const end = Date.now() + timeout;
+        while (true) {
+          const remaining = end - Date.now();
+          if (remaining <= 0)
+            throw Error("Timed out waiting for " + s.selector);
+          if (
+            (await page.locator(s.selector).isVisible()) &&
+            (
+              await page.locator(s.selector).innerText({ timeout: remaining })
+            ).trim() === s.text
+          )
+            break;
+          await new Promise((done) => setTimeout(done, 20));
+        }
+        break;
+      }
+      default:
+        throw Error("Unknown operation");
+    }
+    events.push(
+      s.op + " " + ("id" in s ? s.id : "selector" in s ? s.selector : s.width),
+    );
+    record(s.op, "id" in s ? s.id : undefined);
+  }
+  async function check(expect: Assertion) {
+    let expected, actual, pass;
+    if ("count" in expect) {
+      expected = expect.count;
+      actual = counts.get(key(expect.method, expect.url)) ?? 0;
+      pass = actual === expected;
+    } else {
+      const target = page.locator(expect.selector);
+      await target.waitFor({ state: "visible", timeout });
+      if ("maxIssues" in expect) {
+        const hits = await target.evaluate(inspect, null, { timeout });
+        issues.push(...hits);
+        expected = expect.maxIssues;
+        actual = hits.length;
+        pass = actual <= expected;
+      } else {
+        expected = expect.text;
+        actual = (await target.innerText({ timeout })).trim();
+        pass = expected === actual;
+      }
+    }
+    if (unexpected && !("count" in expect)) throw Error(unexpected);
+    return {
+      name: plan.name,
+      status: pass ? ("pass" as const) : ("fail" as const),
+      expected,
+      actual,
+      events,
+      timeline,
+      issues,
+      requests: summary(),
+    };
+  }
+  return { step, check, summary, close, events, timeline };
+}
+export async function executePlan(
+  page: Page,
+  origin: string,
+  plan: Plan & { expect: Assertion },
+) {
+  let session,
+    stage = "navigate";
+  try {
+    session = await openSession(page, origin, plan);
+    for (const step of plan.steps) {
+      stage =
+        step.op +
+        " " +
+        ("id" in step
+          ? step.id
+          : "selector" in step
+            ? step.selector
+            : step.width);
+      await session.step(step);
+    }
+    stage = "assert";
+    return await session.check(plan.expect);
+  } catch (e) {
+    return {
+      name: plan.name,
+      status: "error" as const,
+      stage,
+      error: e instanceof Error ? e.message : String(e),
+      events: session?.events ?? [],
+      timeline: session?.timeline ?? [],
+    };
+  } finally {
+    await session?.close();
+  }
+}

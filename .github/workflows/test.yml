@@ -13,10 +13,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
-      - run: npm run demo
-      - run: bash test/smoke.sh
-      - run: npm run typecheck
-      - run: npm run repeat
+      - run: npm install --global pnpm@10.5.2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test
+      - run: pnpm run demo
+      - run: bash tests/smoke.sh
+      - run: pnpm run repeat

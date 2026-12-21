@@ -1,0 +1,11 @@
+{
+  "name": "@frontend-chaos/network",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@frontend-chaos/core": "workspace:*",
+    "playwright": "1.58.2"
+  }
+}

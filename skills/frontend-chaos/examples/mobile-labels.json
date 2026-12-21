@@ -1,0 +1,9 @@
+{
+  "name": "mobile-labels",
+  "path": "/",
+  "steps": [
+    { "op": "viewport", "width": 340, "height": 650 },
+    { "op": "stress", "selector": "h1", "profile": "names" }
+  ],
+  "expect": { "selector": "body", "maxIssues": 0 }
+}

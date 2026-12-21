@@ -1,0 +1,12 @@
+{
+  "name": "@frontend-chaos/docs",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "marked": "^17.0.0"
+  }
+}

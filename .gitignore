@@ -3,3 +3,6 @@ node_modules/
 test-results/
 *.tgz
 .DS_Store
+dist/
+coverage/
+*.tsbuildinfo

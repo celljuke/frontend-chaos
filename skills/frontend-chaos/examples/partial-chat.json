@@ -1,0 +1,17 @@
+{
+  "name": "partial-chat",
+  "path": "/fixture",
+  "streams": [
+    {
+      "url": "/chat",
+      "messages": ["hello", "!"],
+      "intervalMs": 30,
+      "interrupt": true
+    }
+  ],
+  "steps": [
+    { "op": "click", "selector": "#chat" },
+    { "op": "wait", "selector": "#out", "text": "hello! [interrupted]" }
+  ],
+  "expect": { "selector": "#out", "text": "hello! [interrupted]" }
+}

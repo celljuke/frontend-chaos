@@ -1,0 +1,29 @@
+{
+  "name": "save-retry",
+  "path": "/fixture",
+  "files": ["src/Save.tsx", "src/api/"],
+  "requests": [
+    {
+      "id": "one",
+      "method": "POST",
+      "url": "/save",
+      "response": { "kind": "json", "status": 503, "body": {} }
+    },
+    {
+      "id": "two",
+      "method": "POST",
+      "url": "/save",
+      "delayMs": 150,
+      "response": { "kind": "json", "body": {} }
+    }
+  ],
+  "steps": [
+    { "op": "click", "selector": "#retry" },
+    { "op": "hold", "id": "one" },
+    { "op": "release", "id": "one" },
+    { "op": "hold", "id": "two" },
+    { "op": "release", "id": "two" },
+    { "op": "wait", "selector": "#out", "text": "saved" }
+  ],
+  "expect": { "url": "/save", "method": "POST", "count": 2 }
+}

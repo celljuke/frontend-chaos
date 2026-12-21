@@ -1,0 +1,13 @@
+{
+  "name": "@frontend-chaos/reporter",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@frontend-chaos/core": "workspace:*",
+    "@frontend-chaos/playwright": "workspace:*",
+    "playwright": "1.58.2",
+    "zod": "^4.0.0"
+  }
+}

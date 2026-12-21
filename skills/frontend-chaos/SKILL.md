@@ -102,3 +102,7 @@ The field triggers a GET per edit. London must remain selected after both reques
   }
 }
 ```
+
+## Local resources
+
+Use [the scenario guide](references/authoring.md) to select a control. The scenarios directory contains the seven playground checks. The examples directory contains complete retry, streaming and layout plans for /fixture. Copy a plan into the target project before editing it.

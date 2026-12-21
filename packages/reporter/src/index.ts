@@ -1,0 +1,188 @@
+import { suggest } from "@frontend-chaos/core";
+import { lstatSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+} from "node:fs";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { parseScenario, schema } from "@frontend-chaos/core";
+import {
+  runScenario,
+  localOrigin,
+  type Report,
+} from "@frontend-chaos/playwright";
+import type { Page, Browser } from "playwright";
+import { z } from "zod";
+export const json = (x: unknown) => JSON.stringify(x, null, 2) + "\n";
+export const load = (file: string) =>
+  parseScenario(JSON.parse(readFileSync(file, "utf8")));
+export const save = (file: string, data: string) =>
+  writeFileSync(file, data, { flag: "wx", mode: 0o600 });
+export const description = () => z.toJSONSchema(schema, { io: "input" });
+const digest = (x: unknown) =>
+  createHash("sha256").update(json(x)).digest("hex");
+export function newDir(name: string) {
+  mkdirSync(".frontend-chaos", { recursive: true, mode: 0o700 });
+  return mkdtempSync(join(".frontend-chaos", name + "-"));
+}
+export async function pageFor(browser: Browser, origin: string) {
+  const base = localOrigin(origin);
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  const ctx = page.context();
+  await ctx.route("**/*", async (route) => {
+    const req = route.request();
+    if (
+      !req.url().startsWith(base + "/") ||
+      !["GET", "HEAD"].includes(req.method())
+    )
+      return route.abort();
+    try {
+      const res = await route.fetch({ maxRedirects: 0, timeout: 15000 });
+      if (res.status() >= 300 && res.status() < 400 && res.status() !== 304)
+        return route.abort();
+      await route.fulfill({ response: res });
+    } catch {
+      await route.abort().catch(() => {});
+    }
+  });
+  await ctx.routeWebSocket("**/*", (ws) => ws.close());
+  return page;
+}
+export async function evidence(page: Page, dir: string, mask: string[]) {
+  await page.screenshot({
+    path: join(dir, "screen.png"),
+    mask: mask.map((s) => page.locator(s)),
+    timeout: 3000,
+  });
+}
+type SavedReport = Report & {
+  schemaVersion: number;
+  code: string;
+  origin: string;
+  dir: string;
+  browser: string;
+  fingerprint: string;
+  seed: number;
+  screenshot?: boolean;
+};
+export function render(report: SavedReport) {
+  const escape = (s: string) =>
+    s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return (
+    '<!doctype html><meta charset="utf-8"><title>Frontend Chaos</title><style>body{font:18px system-ui;background:#101624;color:#eef4ff;max-width:940px;margin:6vh auto;padding:20px}b{color:#6de3c4}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#1a2335;padding:24px;font-size:15px}img{max-width:100%}</style><b>FRONTEND CHAOS</b><h1>' +
+    escape(report.name + " / " + report.status) +
+    "</h1>" +
+    (report.screenshot ? '<img src="screen.png" alt="Browser evidence">' : "") +
+    "<pre>" +
+    escape(json(report)) +
+    "</pre>"
+  );
+}
+export async function execute(
+  browser: Browser,
+  origin: string,
+  input: unknown,
+  { trace = false } = {},
+) {
+  const plan = parseScenario(input);
+  const page = await pageFor(browser, origin);
+  try {
+    if (trace && plan.mask.length)
+      throw Error("Tracing is incompatible with screenshot masking");
+    const dir = newDir(plan.name);
+    save(join(dir, "scenario.json"), json(plan));
+    if (trace)
+      await page
+        .context()
+        .tracing.start({ screenshots: true, snapshots: true });
+    const result = await runScenario(page, origin, plan);
+    const report: SavedReport = {
+      schemaVersion: 1,
+      ...result,
+      code: { pass: "OK", fail: "MISMATCH", error: "INCOMPLETE" }[
+        result.status
+      ],
+      origin,
+      dir,
+      browser: browser.version(),
+      fingerprint: digest(plan),
+      seed: plan.seed,
+    };
+    if (result.status !== "pass")
+      await evidence(page, dir, plan.mask).then(
+        () => (report.screenshot = true),
+        () => (report.screenshot = false),
+      );
+    if (trace)
+      await page.context().tracing.stop({ path: join(dir, "trace.zip") });
+    save(join(dir, "report.json"), json(report));
+    save(join(dir, "report.html"), render(report));
+    return report;
+  } finally {
+    await page.close();
+  }
+}
+export function replayData(dir: string) {
+  const scenario = load(join(dir, "scenario.json"));
+  const report = JSON.parse(readFileSync(join(dir, "report.json"), "utf8"));
+  if (report.fingerprint && digest(scenario) !== report.fingerprint)
+    throw Error("Saved scenario changed. Use run instead.");
+  return { scenario, origin: report.origin };
+}
+export function spec(input: unknown, standalone = false) {
+  const plan = parseScenario(input);
+  const sources = standalone
+    ? readFileSync(new URL("../../../standalone.mjs", import.meta.url), "utf8")
+    : "";
+  return `import {test,expect} from '@playwright/test'
+${standalone ? sources : "import {runScenario as executePlan} from 'frontend-chaos'"}
+test.use({serviceWorkers:'block'})
+const scenario=JSON.parse(${JSON.stringify(json(plan))})
+test(scenario.name,async ({page})=>{
+ const report=await executePlan(page,process.env.CHAOS_ORIGIN || 'http://127.0.0.1:4173',scenario)
+ expect(report.status,JSON.stringify(report)).toBe('pass')
+})
+`;
+}
+export function catalog(dir: string) {
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith(".json"))
+    .map((e) => ({ file: join(dir, e.name), plan: load(join(dir, e.name)) }));
+}
+export function affected(entries: ReturnType<typeof catalog>, ref = "HEAD") {
+  if (!/^[\w][\w./-]*$/.test(ref))
+    throw Error("Expected a branch name or commit");
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { encoding: "utf8" }).split("\0").filter(Boolean);
+  const base = ref === "HEAD" ? ref : git("merge-base", "HEAD", ref)[0].trim();
+  const files = [
+    ...new Set([
+      ...git("diff", "--name-only", "--relative", "-z", base, "--"),
+      ...git("ls-files", "--others", "--exclude-standard", "-z"),
+    ]),
+  ].filter((f) => !f.startsWith(".frontend-chaos/"));
+  const suggestions = [];
+  for (const file of files) {
+    if (!/\.(?:[cm]?[jt]sx?|vue|svelte|css|scss)$/i.test(file)) continue;
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (!info?.isFile() || info.size > 512000) continue;
+    const checks = suggest(readFileSync(file, "utf8"));
+    if (checks.length) suggestions.push({ file, checks });
+  }
+  const matches = (e: ReturnType<typeof catalog>[number], f: string) =>
+    e.plan.files.some((x) => (x.endsWith("/") ? f.startsWith(x) : x === f)) ||
+    e.file.replace(/^\.\//, "") === f;
+  return {
+    files,
+    suggestions,
+    selected: entries
+      .filter((e) => files.some((f) => matches(e, f)))
+      .map((e) => e.file),
+    unmapped: files.filter((f) => !entries.some((e) => matches(e, f))),
+  };
+}

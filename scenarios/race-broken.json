@@ -1,0 +1,70 @@
+{
+  "name": "race-broken",
+  "path": "/",
+  "requests": [
+    {
+      "id": "Paris",
+      "url": "/search?q=Paris",
+      "response": {
+        "kind": "json",
+        "body": {
+          "result": "Paris"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "London",
+      "url": "/search?q=London",
+      "response": {
+        "kind": "json",
+        "body": {
+          "result": "London"
+        },
+        "status": 200
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "fill",
+      "selector": "#query",
+      "value": "Paris"
+    },
+    {
+      "op": "hold",
+      "id": "Paris"
+    },
+    {
+      "op": "fill",
+      "selector": "#query",
+      "value": "London"
+    },
+    {
+      "op": "hold",
+      "id": "London"
+    },
+    {
+      "op": "release",
+      "id": "London"
+    },
+    {
+      "op": "wait",
+      "selector": "#fixed",
+      "text": "London"
+    },
+    {
+      "op": "release",
+      "id": "Paris"
+    },
+    {
+      "op": "wait",
+      "selector": "#status",
+      "text": "Settled"
+    }
+  ],
+  "expect": {
+    "selector": "#broken",
+    "text": "London"
+  }
+}

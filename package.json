@@ -1,0 +1,35 @@
+{
+  "name": "frontend-chaos",
+  "version": "0.1.0",
+  "description": "Reproduce stale responses and network failures in local browser tests.",
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:celljuke/frontend-chaos",
+  "bin": {
+    "frontend-chaos": "src/cli.js"
+  },
+  "exports": "./src/index.js",
+  "files": [
+    "src",
+    "demo",
+    "scenarios",
+    "skills",
+    "docs"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "demo": "node src/cli.js demo",
+    "playground": "node src/cli.js serve"
+  },
+  "dependencies": {
+    "playwright": "1.58.2",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2",
+    "prettier": "^3.5.0"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "name": "offline",
+  "path": "/",
+  "requests": [
+    {
+      "id": "Paris",
+      "url": "/search?q=Paris",
+      "response": {
+        "kind": "abort",
+        "error": "internetdisconnected"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "fill",
+      "selector": "#query",
+      "value": "Paris"
+    },
+    {
+      "op": "hold",
+      "id": "Paris"
+    },
+    {
+      "op": "release",
+      "id": "Paris"
+    },
+    {
+      "op": "wait",
+      "selector": "#status",
+      "text": "Settled"
+    }
+  ],
+  "expect": {
+    "selector": "#fixed",
+    "text": "Try again"
+  }
+}

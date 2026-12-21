@@ -1,0 +1,41 @@
+{
+  "name": "empty",
+  "path": "/",
+  "requests": [
+    {
+      "id": "Paris",
+      "url": "/search?q=Paris",
+      "response": {
+        "kind": "json",
+        "body": {
+          "result": ""
+        },
+        "status": 200
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "fill",
+      "selector": "#query",
+      "value": "Paris"
+    },
+    {
+      "op": "hold",
+      "id": "Paris"
+    },
+    {
+      "op": "release",
+      "id": "Paris"
+    },
+    {
+      "op": "wait",
+      "selector": "#status",
+      "text": "Settled"
+    }
+  ],
+  "expect": {
+    "selector": "#fixed",
+    "text": "No results"
+  }
+}

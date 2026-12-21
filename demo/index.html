@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Frontend Chaos · Search race</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #0c111a;
+      color: #f4f7fd;
+      margin: 0;
+      font: 17px system-ui;
+    }
+    main {
+      width: min(92%, 900px);
+      margin: 8vh auto;
+    }
+    header,
+    small,
+    #status {
+      font: 600 14px monospace;
+      letter-spacing: 0.06em;
+      color: #73e5cd;
+    }
+    h1 {
+      font-size: clamp(34px, 6vw, 68px);
+      letter-spacing: -0.05em;
+      line-height: 1.08;
+      margin: 32px 0 16px;
+    }
+    p {
+      color: #b1bed3;
+      line-height: 1.55;
+    }
+    article {
+      border: 1px solid #354153;
+      background: #151e2c;
+      border-radius: 18px;
+      padding: 24px;
+      margin: 24px 0;
+    }
+    section {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    input,
+    button {
+      font: inherit;
+      border: 0;
+      padding: 14px;
+      border-radius: 8px;
+    }
+    input {
+      background: #0b121e;
+      color: white;
+      width: 100%;
+      margin: 10px 0;
+    }
+    button {
+      background: #73e5cd;
+      color: #09221e;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    output {
+      display: block;
+      font-size: 32px;
+      margin: 15px 0;
+    }
+    #broken {
+      color: #ff958a;
+    }
+    #fixed {
+      color: #73e5cd;
+    }
+    li {
+      margin: 8px 0;
+      color: #b1bed3;
+    }
+    label {
+      display: block;
+      margin-top: 16px;
+    }
+    @media (max-width: 560px) {
+      section {
+        grid-template-columns: 1fr;
+      }
+      article {
+        padding: 16px;
+      }
+    }
+  </style>
+  <main>
+    <header>FRONTEND CHAOS / 01</header>
+    <h1>Which search wins?</h1>
+    <p>
+      Search for Paris, then London. Paris responds last. Watch the same
+      responses reach two implementations.
+    </p>
+    <button id="run">Run the race →</button>
+    <article>
+      <label for="query">Latest search</label
+      ><input
+        id="query"
+        placeholder="Choose Run or type a city"
+        autocomplete="off"
+      />
+      <section>
+        <div><small>UNGUARDED</small><output id="broken">—</output></div>
+        <div>
+          <small>LATEST REQUEST ONLY</small><output id="fixed">—</output>
+        </div>
+      </section>
+      <div id="status" role="status">Idle</div>
+    </article>
+    <h2>Response order</h2>
+    <ol id="log"></ol>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    let latest = 0,
+      active = 0;
+    async function search(q) {
+      const id = ++latest;
+      active++;
+      $("#status").textContent = "Pending";
+      $("#run").disabled = true;
+      let result;
+      try {
+        const res = await fetch("/search?q=" + encodeURIComponent(q));
+        if (!res.ok) throw Error();
+        result = (await res.json()).result || "No results";
+      } catch {
+        result = "Try again";
+      }
+      $("#broken").textContent = result;
+      if (id === latest) $("#fixed").textContent = result;
+      const item = document.createElement("li");
+      item.textContent = q + " → " + result + (id === latest ? "" : " (stale)");
+      $("#log").append(item);
+      if (!--active) {
+        $("#status").textContent = "Settled";
+        $("#run").disabled = false;
+      }
+    }
+    $("#query").oninput = (e) => search(e.target.value);
+    $("#run").onclick = () => {
+      $("#log").replaceChildren();
+      for (const q of ["Paris", "London"]) {
+        $("#query").value = q;
+        search(q);
+      }
+    };
+  </script>
+</html>

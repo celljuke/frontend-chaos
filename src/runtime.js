@@ -38,6 +38,35 @@ export function decisions(seed, requests) {
     fail: next() < r.failureRate,
   }));
 }
+// Synthetic browser streams let the UI consume chunks before the connection breaks.
+function installStreams(feeds) {
+  const original = window.fetch;
+  window.fetch = async function (input, init) {
+    const url = new URL(
+      input instanceof Request ? input.url : String(input),
+      document.baseURI,
+    );
+    const feed = feeds.find((f) => location.origin + f.url === url.href);
+    if (!feed) return original.call(this, input, init);
+    const signal = init?.signal ?? input?.signal;
+    signal?.throwIfAborted();
+    let offset = 0;
+    const body = new ReadableStream({
+      async pull(controller) {
+        await new Promise((done) => setTimeout(done, feed.intervalMs));
+        if (signal?.aborted) return controller.error(signal.reason);
+        if (offset < feed.messages.length)
+          controller.enqueue(new TextEncoder().encode(feed.messages[offset++]));
+        else if (feed.interrupt)
+          controller.error(new TypeError("Simulated stream interruption"));
+        else controller.close();
+      },
+    });
+    return new Response(body, {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  };
+}
 export async function openSession(page, origin, plan) {
   const base = localOrigin(origin),
     timeout = plan.timeoutMs,
@@ -70,6 +99,29 @@ export async function openSession(page, origin, plan) {
       record("cancelled", r.id);
     }
   };
+  if (plan.streams.length)
+    await page.addInitScript(installStreams, plan.streams);
+  const socketBase = base.replace(/^http/, "ws");
+  for (const feed of plan.sockets) {
+    const target = socketBase + feed.url;
+    await page.routeWebSocket(
+      (url) => url.href === target,
+      async (ws) => {
+        record("socket-connected", feed.url);
+        try {
+          for (const msg of feed.messages) {
+            await new Promise((done) => setTimeout(done, feed.intervalMs));
+            if (page.isClosed()) return;
+            ws.send(msg);
+          }
+          if (feed.interrupt)
+            await ws.close({ code: 1011, reason: "Simulated disconnect" });
+        } catch (e) {
+          if (!page.isClosed()) unexpected = e.message;
+        }
+      },
+    );
+  }
   page.on("requestfailed", failed);
   const intercept = async (route) => {
     const request = route.request(),
@@ -129,6 +181,12 @@ export async function openSession(page, origin, plan) {
     if (s.id && !r) throw Error("Unknown request " + s.id);
     const target = s.selector ? page.locator(s.selector) : null;
     switch (s.op) {
+      case "upload":
+        await target.setInputFiles(
+          { name: s.name, mimeType: s.mime, buffer: Buffer.alloc(s.bytes, 65) },
+          { timeout },
+        );
+        break;
       case "click":
         await target.click({ timeout });
         break;
@@ -153,13 +211,16 @@ export async function openSession(page, origin, plan) {
         );
         break;
       case "hold":
+        if (r.held) throw Error("Request already held: " + s.id);
         await deadline(
           r.arrived.promise,
           timeout,
           "Expected request never arrived: " + s.id,
         );
+        r.held = true;
         break;
       case "cancelled":
+        if (!r.held) throw Error("Hold request before checking cancellation");
         await deadline(
           r.cancel.promise,
           timeout,
@@ -168,7 +229,7 @@ export async function openSession(page, origin, plan) {
         r.done = true;
         break;
       case "release": {
-        if (!r.route || r.done || r.cancelled)
+        if (!r.held || !r.route || r.done || r.cancelled)
           throw Error("Request is not pending: " + s.id);
         const reply = override ?? r.response;
         if (r.delay) await new Promise((done) => setTimeout(done, r.delay));

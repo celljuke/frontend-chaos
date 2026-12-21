@@ -36,6 +36,12 @@ export const profile = z.enum([
   "zoom",
   "chaos",
 ]);
+const feed = z.strictObject({
+  url: path,
+  messages: z.array(z.string().max(65536)).max(100),
+  intervalMs: ms.default(15),
+  interrupt: z.boolean().default(false),
+});
 export const action = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("fill"), ...selector, value: z.string() }),
   z.strictObject({ op: z.literal("click"), ...selector }),
@@ -49,6 +55,13 @@ export const action = z.discriminatedUnion("op", [
     width: z.number().int().min(200).max(3840),
     height: z.number().int().min(200).max(2160),
   }),
+  z.strictObject({
+    op: z.literal("upload"),
+    ...selector,
+    name: str.regex(/^[a-zA-Z0-9_.-]+$/),
+    bytes: z.number().int().min(0).max(10485760),
+    mime: str.default("text/plain"),
+  }),
   z.strictObject({ op: z.literal("press"), ...selector, key: str }),
 ]);
 export const assertion = z.union([
@@ -61,6 +74,8 @@ export const schema = z.strictObject({
   path,
   timeoutMs: ms.min(100).default(4000),
   seed: z.number().int().min(0).max(4294967295).default(42),
+  streams: z.array(feed).max(10).default([]),
+  sockets: z.array(feed).max(10).default([]),
   requests: z.array(rule).max(100).default([]),
   steps: z.array(action).max(300).default([]),
   expect: assertion,

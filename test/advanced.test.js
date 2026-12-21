@@ -124,3 +124,42 @@ test("resilience controls", async (t) => {
     assert.equal(r.status, "pass", JSON.stringify(r));
   });
 });
+test("synthetic streams, sockets and file input", async (t) => {
+  const server = await serve();
+  t.after(server.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const [key, extra, action, value] of [
+    [
+      "socket",
+      { sockets: [{ url: "/events", messages: ["a", "a"], interrupt: true }] },
+      { op: "click", selector: "#ws" },
+      "aa [closed]",
+    ],
+    [
+      "stream",
+      {
+        streams: [{ url: "/chat", messages: ["hello", "!"], interrupt: true }],
+      },
+      { op: "click", selector: "#chat" },
+      "hello! [interrupted]",
+    ],
+    [
+      "file",
+      {},
+      { op: "upload", selector: "#file", name: "notes.txt", bytes: 1024 },
+      "1024",
+    ],
+  ]) {
+    const page = await pageFor(browser, server.origin);
+    const result = await runScenario(page, server.origin, {
+      name: key,
+      path: "/fixture",
+      ...extra,
+      steps: [action, { op: "wait", selector: "#out", text: value }],
+      expect: { selector: "#out", text: value },
+    });
+    await page.close();
+    assert.equal(result.status, "pass", JSON.stringify(result));
+  }
+});

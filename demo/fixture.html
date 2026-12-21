@@ -17,3 +17,31 @@
     );
   document.querySelector("#stop").onclick = () => controller.abort();
 </script>
+<input type="file" id="file" />
+<button id="chat">Stream</button>
+<button id="ws">Connect</button>
+<script>
+  document.querySelector("#file").onchange = (e) =>
+    (out.textContent = String(e.target.files[0].size));
+  document.querySelector("#chat").onclick = async () => {
+    out.textContent = "";
+    try {
+      const res = await fetch("/chat");
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        out.textContent += decoder.decode(value);
+      }
+    } catch {
+      out.textContent += " [interrupted]";
+    }
+  };
+  document.querySelector("#ws").onclick = () => {
+    out.textContent = "";
+    const ws = new WebSocket("ws://" + location.host + "/events");
+    ws.onmessage = (e) => (out.textContent += e.data);
+    ws.onclose = () => (out.textContent += " [closed]");
+  };
+</script>

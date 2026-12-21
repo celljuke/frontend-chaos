@@ -23,7 +23,20 @@ export type Rule = {
   jitterMs?: number;
   failureRate?: number;
 };
+export type Feed = {
+  url: string;
+  messages: string[];
+  interrupt?: boolean;
+  intervalMs?: number;
+};
 export type Action =
+  | {
+      op: "upload";
+      selector: string;
+      name: string;
+      bytes: number;
+      mime?: string;
+    }
   | { op: "fill"; selector: string; value: string }
   | { op: "press"; selector: string; key: string }
   | { op: "click"; selector: string }
@@ -36,6 +49,8 @@ export type Assertion =
   | { selector: string; maxIssues: number }
   | { url: string; method?: Method; count: number };
 export type Plan = {
+  streams?: Feed[];
+  sockets?: Feed[];
   name: string;
   path: string;
   requests?: Rule[];

@@ -61,9 +61,9 @@ const hints: Record<string, string> = {
   "broken-image": "Check the local asset response.",
   overlap: "Check adjacent control bounds.",
 };
-function highlights(row: Row) {
+function highlights(row: Row, previous = false) {
   return (
-    row.findings
+    (previous ? row.priorMarkers : row.findings)
       ?.slice(0, 5)
       .map(({ rect }, i) => {
         if (!rect) return "";
@@ -121,7 +121,7 @@ export function renderScan(report: ScanReport) {
         '" alt="' +
         label +
         '">' +
-        (row ? highlights(row) : "") +
+        (row ? highlights(row, file === row.priorImage) : "") +
         "</a><figcaption>" +
         label +
         "</figcaption></figure>"
@@ -137,7 +137,7 @@ export function renderScan(report: ScanReport) {
  </style><header><small>FRONTEND CHAOS / LOCAL REPORT</small><h1>${report.rows.length} checks</h1>
  <p>${statuses.map((s) => report.rows.filter((r) => r.status === s).length + " " + s).join(" · ")}</p>
  <p>Confirmed means the same declared text mismatch happened twice. Review layout measurements visually. Incomplete checks could not establish the outcome.</p><p>Confidence ranks review priority. New clipping ranks high unless ellipsis suggests intentional truncation. Positioned and transformed off-screen elements rank low. Numbers mark visible representatives of the first five groups.</p>
- ${report.baseline ? "<p>Compared with " + escape(report.baseline) + ". Matches use structural paths and issue kinds. Verify moved elements manually.</p>" : ""}</header>
+ ${report.baseline ? "<p>Compared with " + escape(report.baseline) + ". Each image numbers its own findings. Matches use structural paths and issue kinds. Verify moved elements manually.</p>" : ""}</header>
  ${matrix(report)}
  ${statuses
    .map((status) =>
@@ -175,7 +175,7 @@ export function renderScan(report: ScanReport) {
      : ""
  }
  ${r.geometry?.errors.length ? "<details open><summary>Control geometry</summary><ul>" + r.geometry.errors.map((msg) => "<li>" + escape(msg) + "</li>").join("") + "</ul></details>" : ""}
- <div class="images">${image(r.priorImage, "Previous run")}${image(r.before, "Before stress")}${image(r.image, r.before ? "After stress" : "Browser evidence", r)}${image(r.repeatImage, "Reproduction")}</div>
+ <div class="images">${image(r.priorImage, "Previous run", r)}${image(r.before, "Before stress")}${image(r.image, r.priorImage ? "Current run" : r.before ? "After stress" : "Browser evidence", r)}${image(r.repeatImage, "Reproduction")}</div>
  ${r.missing?.length ? "<details><summary>No longer measured (" + r.missing.length + ")</summary><ul>" + r.missing.map((m) => "<li>" + escape(m) + "</li>").join("") + "</ul></details>" : ""}
  ${diagnoses(r)}</article>`,
        )

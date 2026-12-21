@@ -66,8 +66,41 @@ Start the app and use a direct path. For a page that loads asynchronously, choos
 npx frontend-chaos scan /products --ready='[data-testid="products-loaded"]'
 ```
 
-A scan opens a fresh Chromium context for each check. Default checks cover desktop at 1280px, mobile at 375px and longer desktop labels. For text expansion the report counts newly clipped elements by comparing the same nodes before and after stress. There is no hosted service or model key to configure.
-### Find and verify a layout repair (0.8)
+### Responsive checks in 0.9
+
+A plain scan runs desktop (1280px), mobile (375px), expanded text at 1280px and normal text at 320, 640, 768, 820 and 1024px. Each check gets a fresh Chromium context. On the first ready layout, the scanner also checks readable CSS media rules for width thresholds. It samples up to eight distinct thresholds and neighboring pixels, capped at 18 additional widths. This catches intermediate layouts such as a split screen that starts before its form fits.
+
+```sh
+# Discover breakpoints and use a visible readiness marker.
+npx frontend-chaos scan /sign-in --ready='button[type="submit"]'
+
+# Repeat a fixed 20-check matrix with local visual evidence.
+npx frontend-chaos scan /sign-in --ready='button[type="submit"]' --widths=320,640,768,820,1024 --screenshot --plan > responsive.json
+npx frontend-chaos scan --from=responsive.json
+# Replace scan-ID with the directory from the previous command.
+npx frontend-chaos scan --from=responsive.json --compare=.frontend-chaos/scan-ID
+```
+
+Explicit widths accept 1–16 distinct integers from 240 to 3840. Each gets normal, expanded, RTL and doubled-font checks at 800px height. Add `--profiles=desktop,zoom` for just normal and doubled fonts. At custom widths, desktop and mobile both select normal text. With profiles alone the original fixed sizes apply. Combine profiles with `--widths=auto` to extend the chosen profiles to discovered widths. Network checks still run once at 1280px.
+
+For MCP, pass `widths: [320, 640, 768, 820, 1024]` to `chaos_plan` and send its input to `chaos_scan`. The plan lists known checks before navigation. Discovery happens during execution. CSS discovery covers simple width conditions in px, rem and em (16px base), from 241 to 1920px. Inaccessible stylesheets, container queries, compound ranges and dynamically loaded styles can require explicit widths.
+
+**Read the report.** The viewport table links to each profile, control warnings and the previous run when supplied. A new width has no baseline. Repeat the same plan with both screenshot sets enabled for a visual comparison. Use synthetic data and repeatable masks. With new measurement rules, create a fresh 0.9 baseline before comparing. An earlier run with the same plan can contribute widths even if its CSS rule was removed.
+
+**Keep the regression.** Scans with visible controls produce `geometry.spec.mjs.txt` in the local report directory. Review the source before saving it as a Playwright test. It contains the test origin, route and readiness selector, which can be sensitive. Session contents are excluded. Use a local dev dependency on frontend-chaos and @playwright/test. Run from the configured project root.
+
+```sh
+mkdir -p tests
+cp -i .frontend-chaos/scan-ID/geometry.spec.mjs.txt tests/responsive.spec.mjs
+npx playwright test tests/responsive.spec.mjs
+```
+
+For routes containing a query, set `CHAOS_PATH` to the original relative route. For a custom session file, set `CHAOS_STORAGE_STATE` to its local path. Keep session files private. Generated tests preserve viewport and stress, check for disappearing controls by type, measure accessible scroll bounds and sample three points across visible controls for occlusion. Dynamic lists may need a stable fixture. Review intentional overlays and add product-specific assertions for actual keyboard, wheel and submit behavior. Run the test before a repair and rerun the same test after it. Network and incomplete checks do not generate geometry tests.
+
+Expansion repeats complete whitespace-delimited words, including the whole label for a single token. It approximates 60% growth. A transparent native checkbox or radio proxy is ignored only when it is hidden from assistive technology and pointer input, outside the tab order and paired with a visible, matching control in the same form.
+
+
+### Find and verify a layout repair
 
 The terminal highlights one location per affected profile. Open the local HTML report for every group, including the structural location (for example, **main › header › button**), measured pixels where available, likely cause, repair advice and a suggested regression check. Expand **Agent prompt and selector** to take a finding into your editor. The generated selector is a temporary locator. Prefer a role or test ID for a permanent test.
 
@@ -84,7 +117,7 @@ npx frontend-chaos scan --from=orders.json
 npx frontend-chaos scan --from=orders.json --compare=.frontend-chaos/scan-ID
 ```
 
-To compare images, add `--screenshot` and any required `--mask=SELECTOR` options when **creating** the plan. Keep both local directories. The report links to the previous screenshot. A baseline requires a 0.8 report with the same origin, session path and parsed input. Use the same test data. Matching uses profile, issue kind and structural selector. Inspect new and missing groups after DOM changes or list reordering. Confirm repairs with the original regression test. An incomplete run cannot establish a fix.
+To compare images, add `--screenshot` and any required `--mask=SELECTOR` options when **creating** the plan. Keep both local directories. The report links to the previous screenshot. A baseline requires a matching 0.9 report with the same origin, session path and parsed input. Use the same test data. Matching uses profile, issue kind and structural selector. Inspect new and missing groups after DOM changes or list reordering. Confirm repairs with the original regression test. An incomplete run cannot establish a fix.
 
 **Cursor, Claude Code and Codex.** Run `chaos_scan`, then request the MCP prompt `chaos_diagnose` with the returned `dir` in a client that supports prompts. It provides up to five groups per profile from one of the ten most recent scans in that server session. The scan tool returns up to ten groups per profile with omitted counts. The full list stays in the local JSON and HTML report. The coding agent reviews source and proposes a test. The CLI provides local rules and does not call an AI service. In clients without prompts, ask the agent directly:
 
@@ -200,6 +233,10 @@ Launch CLI and MCP from this directory. Restart the editor after config changes 
 
 ## Check and update an existing setup
 
+**Cursor upgrades.** Run `npx frontend-chaos update --agent=cursor --dry-run` to preview the change. Remove `--dry-run` to sync skills and rotate a recognized local server key, including legacy aliases such as `frontend-chaos-v08`. Approve the new entry in Cursor and verify `chaos_plan` and `chaos_scan` in a fresh agent chat. Repeating the update keeps the same key. If discovery is stale, run `npx frontend-chaos update --agent=cursor --refresh-mcp` to force a new identifier. Custom commands, disabled entries and ambiguous registrations require manual review. Update preserves the launch arguments, environment and comments.
+
+Doctor checks a fresh stdio connection and looks for the two tool descriptors in the standard local Cursor project index. That index can be missing or stale. Only the editor can confirm what its live chat sees.
+
 From the directory containing your app's package.json, run
 
 ```sh
@@ -224,11 +261,11 @@ npx frontend-chaos doctor
 | --- | --- |
 | `npx frontend-chaos doctor --agent=cursor` | Check only the Cursor setup, including missing files |
 | `npx frontend-chaos doctor --offline --json` | Skip npm lookup and emit structured results for CI |
-| `npx frontend-chaos update --dry-run` | Preview skill changes without writing files |
+| `npx frontend-chaos update --dry-run` | Preview skill and Cursor registration changes without writing files |
 | `npx frontend-chaos update --agent=claude,codex` | Sync selected clients, creating missing skill directories |
 | `npx frontend-chaos update --latest` | Upgrade the local npm or pnpm dev dependency and lockfile if a newer public version is available, then sync skills |
 
-Plain `update` works offline with the installed version. It refreshes known unmodified copies, restores missing bundled files and leaves customized files alone. A customized SKILL.md protects the whole skill directory. Review warnings manually. No files are deleted. MCP configurations, app scenarios under `chaos/`, saved runs and standalone exports stay untouched. To update an exported test, regenerate it under a new filename and verify the assertion. Reload unpacked extensions separately.
+Plain `update` works offline with the installed version. It refreshes known unmodified copies, restores missing bundled files and leaves customized files alone. A customized SKILL.md protects the whole skill directory. Review warnings manually. No files are deleted. For Cursor, update rotates the generated project server identifier to the installed version. Claude Code and Codex MCP configurations, app scenarios under `chaos/`, saved runs and standalone exports stay untouched. To update an exported test, regenerate it under a new filename and verify the assertion. Reload unpacked extensions separately.
 
 Use `--latest --dry-run` to preview a dependency upgrade. If the new package is not installed yet, the preview describes the upgrade only. For Yarn, Bun or custom workspace layouts, update the package separately first. Use these commands in trusted projects.
 
@@ -515,6 +552,8 @@ The scanner records each observation in `issues`. The `groups` section combines 
 | --- | --- |
 | Error | Horizontal overflow, clipping, invisible controls and broken images |
 | Warning | Off-screen placement and overlapping sibling controls |
+
+For exploratory measurements, use `scan`. For assertions start at `maxIssues: 0` and justify any allowance against a reviewed baseline. Version 0.9 rejects layout budgets above 100, including old discovery scenarios using 10000. Request count assertions have their own limit. Recreate exploratory runs as scan plans instead of reducing an arbitrary budget until validation succeeds.
 
 By default `maxIssues` counts both levels. To count only errors, use `{ "selector": "body", "maxIssues": 0, "minSeverity": "error" }`. The raw issues, warning count and suggestions remain visible. Choose the threshold before testing a repair.
 

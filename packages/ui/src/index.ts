@@ -268,9 +268,10 @@ export function inspect(
       (style.visibility === "hidden" ||
         style.opacity === "0" ||
         !box.width ||
-        !box.height)
+        !box.height) &&
+      !formProxy(el, style)
     )
-      if (!formProxy(el, style)) add("invisible-control", el);
+      add("invisible-control", el);
     if (!box.width || !box.height) continue;
     // Single-line text controls scroll their value internally, even when
     // Chromium reports overflow: clip. Still inspect their outer bounds.

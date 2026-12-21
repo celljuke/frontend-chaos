@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve, basename } from "node:path";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { Client as MCPClient } from "@modelcontextprotocol/sdk/client/index.js";
@@ -191,6 +192,8 @@ export async function maintain(
     throw Error(help);
   const agent = args.find((a) => a.startsWith("--agent="))?.slice(8);
   const selected = agent === undefined ? all : select(agent);
+  if (args.includes("--refresh-mcp") && !selected.includes("cursor"))
+    throw Error("--refresh-mcp requires Cursor");
   const checks: Check[] = [];
   const add = (status: Check["status"], label: string, detail: string) =>
     checks.push({ status, label, detail });
@@ -286,18 +289,48 @@ export async function maintain(
           const key = serverKey(client, servers);
           entry = key ? servers?.[key] : undefined;
           if (key && client === "cursor") {
-            const base = "frontend-chaos-v" + installed.replaceAll(".", "-");
-            const current = key === base || key.startsWith(base + "-r");
-            add(
-              current ? "ok" : "warn",
-              "Cursor tools",
-              key +
-                " · " +
-                (current
-                  ? "Verify chaos_plan and chaos_scan inside Cursor."
-                  : "Refresh registration with update --agent=cursor.") +
-                " A fresh probe cannot verify editor discovery. Use update --agent=cursor --refresh-mcp if tools are missing.",
+            // Cursor has no live stdio handle here. Check only the known project tool descriptors.
+            const cwd = process.cwd();
+            const directory = join(
+              homedir(),
+              ".cursor",
+              "projects",
+              cwd.replace(/^[\\/]+/, "").replace(/[\\/]/g, "-"),
+              "mcps",
+              "project-0-" + basename(cwd) + "-" + key,
+              "tools",
             );
+            const indexed = existsSync(directory);
+            const missing = ["chaos_plan", "chaos_scan"].filter(
+              (name) => !existsSync(join(directory, name + ".json")),
+            );
+            const advice =
+              "Run update --agent=cursor --refresh-mcp if tools are missing.";
+            if (!indexed)
+              add(
+                "warn",
+                "Cursor tools",
+                key +
+                  " · No local index found. Verify chaos_plan and chaos_scan inside Cursor. " +
+                  advice,
+              );
+            else if (missing.length)
+              add(
+                "warn",
+                "Cursor tools",
+                key +
+                  " · Tool index missing " +
+                  missing.join(", ") +
+                  ". " +
+                  advice,
+              );
+            else
+              add(
+                "ok",
+                "Cursor tools",
+                key +
+                  " · chaos_plan and chaos_scan indexed. Confirm live availability in the editor.",
+              );
           }
         } catch {
           add(

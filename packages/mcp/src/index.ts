@@ -198,16 +198,30 @@ export async function start() {
         input,
         prior,
       );
-      const brief = report.rows
+      const brief = [...report.rows]
+        .sort(
+          (a, b) => Number(a.status === "pass") - Number(b.status === "pass"),
+        )
         .slice(0, 20)
-        .map(({ name, width, status, detail, comparison, findings }) => ({
-          name,
-          width,
-          status,
-          detail,
-          comparison,
-          findings: findings?.slice(0, 5),
-        }));
+        .map(
+          ({
+            name,
+            width,
+            status,
+            detail,
+            comparison,
+            findings,
+            geometry,
+          }) => ({
+            controls: geometry?.errors.slice(0, 5),
+            name,
+            width,
+            status,
+            detail,
+            comparison,
+            findings: findings?.slice(0, 5),
+          }),
+        );
       if (scans.size >= 10) scans.delete(scans.keys().next().value!);
       scans.set(report.dir, json(brief));
       // Keep the full evidence local even for pages with hundreds of groups.
@@ -215,6 +229,13 @@ export async function start() {
         ...report,
         rows: report.rows.map((row) => ({
           ...row,
+          geometry: row.geometry
+            ? {
+                ...row.geometry,
+                errors: row.geometry.errors.slice(0, 10),
+                totalErrors: row.geometry.errors.length,
+              }
+            : undefined,
           findings: row.findings?.slice(0, 10),
           missing: row.missing?.slice(0, 10),
           omitted: Math.max(0, (row.findings?.length ?? 0) - 10),

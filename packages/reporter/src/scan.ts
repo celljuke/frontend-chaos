@@ -30,6 +30,7 @@ export type Row = {
   detail: string;
   image?: string;
   priorImage?: string;
+  priorMarkers?: { rect?: { x: number; y: number; w: number; h: number } }[];
   before?: string;
   injected?: boolean;
   counts?: Record<string, number>;
@@ -288,6 +289,7 @@ export async function scan(
   let breakpoints: number[] | undefined;
   const project = await scanProject(config, input);
   const fingerprint = digest({
+    layoutVersion: 2,
     origin: project.origin,
     session: project.storageState,
     input,
@@ -346,8 +348,16 @@ export async function scan(
     if (prior && baseline) {
       const old = prior.find((r) => r.name === row.name);
       row.comparison = compareRow(row, old);
-      if (old?.image === check.name + ".png" && row.image)
+      if (
+        old?.image === check.name + ".png" &&
+        row.image &&
+        old.width === row.width
+      ) {
         row.priorImage = "../" + baseline.split("/")[1] + "/" + old.image;
+        row.priorMarkers = old.findings
+          ?.slice(0, 5)
+          .map(({ rect }) => ({ rect }));
+      }
     }
     rows.push(row);
   }

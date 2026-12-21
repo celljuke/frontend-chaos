@@ -43,6 +43,12 @@ describe("MCP stdio", () => {
       profiles: ["mobile"],
     });
     assert.equal(plan.checks[0].width, 375);
+    const matrix = await call("plan", {
+      path: "/",
+      widths: [320, 640, 768, 820, 1024],
+    });
+    assert.equal(matrix.checks.length, 20);
+    assert.equal(matrix.automatic, false);
     const proposed = await call("plan", {
       path: "/inbox",
       source:

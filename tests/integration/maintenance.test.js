@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdtempSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
   existsSync,
   mkdirSync,
@@ -10,7 +11,7 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, basename } from "node:path";
 const cursor = ".cursor/skills/frontend-chaos/";
 const alias = ".claude/skills/chaos/SKILL.md";
 const skill = cursor + "SKILL.md";
@@ -26,6 +27,7 @@ function fixture(t) {
   const run = (...args) =>
     spawnSync(process.execPath, [resolve("src/cli.js"), ...args], {
       cwd: dir,
+      env: { ...process.env, HOME: dir },
       encoding: "utf8",
       timeout: 20000,
     });
@@ -161,4 +163,25 @@ test("Cursor upgrades rotate the known server alias without losing comments or d
   write(file, custom);
   expect(run("update", "--agent=cursor", "--refresh-mcp").status).toBe(1);
   expect(read(file)).toBe(custom);
+});
+
+test("doctor distinguishes a stale local tool index from a fresh stdio probe", (t) => {
+  const { run, at } = fixture(t);
+  const project = realpathSync(at("."));
+  const dir = at(
+    ".cursor/projects/" +
+      project.replace(/^\//, "").replaceAll("/", "-") +
+      "/mcps/project-0-" +
+      basename(project) +
+      "-frontend-chaos/tools",
+  );
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "chaos_plan.json"), "{}");
+  const first = run("doctor", "--agent=cursor", "--offline");
+  expect(first.stdout).toContain("Tool index missing chaos_scan");
+  expect(first.stdout).toContain("fresh stdio connection");
+  writeFileSync(join(dir, "chaos_scan.json"), "{}");
+  expect(run("doctor", "--agent=cursor", "--offline").stdout).toContain(
+    "chaos_plan and chaos_scan indexed",
+  );
 });

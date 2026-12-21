@@ -129,3 +129,27 @@ test("CSS discovery, comparison and unchanged generated Playwright test on broke
   expect(html).toContain("Previous run");
   expect(html).toContain("geometry.spec.mjs.txt");
 }, 90000);
+
+test("all 20 checks run with their original widths and profiles", async (t) => {
+  const server = createServer((req, res) => {
+    res.setHeader("content-type", "text/html");
+    res.end("<button>Go</button>");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.onTestFinished(() => server.close());
+  const browser = await chromium.launch();
+  t.onTestFinished(() => browser.close());
+  const widths = [320, 640, 768, 820, 1024];
+  const result = await scan(
+    browser,
+    { origin: "http://127.0.0.1:" + server.address().port },
+    { path: "/", ready: "button", widths },
+  );
+  expect(result.status).toBe("pass");
+  expect(result.rows).toHaveLength(20);
+  for (const width of widths)
+    expect(
+      result.rows.filter((r) => r.width === width).map((r) => r.mode),
+    ).toEqual([undefined, "expand", "rtl", "zoom"]);
+  expect(result.rows.every((r) => !r.image)).toBe(true);
+}, 60000);

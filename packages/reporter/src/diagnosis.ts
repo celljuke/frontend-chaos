@@ -100,6 +100,14 @@ const priorRow = z.object({
   findings: z
     .array(
       z.object({
+        rect: z
+          .object({
+            x: z.number().nonnegative(),
+            y: z.number().nonnegative(),
+            w: z.number().positive(),
+            h: z.number().positive(),
+          })
+          .optional(),
         area: z.string().max(4096),
         selector: z.string(),
         kind: z.string(),
@@ -122,14 +130,14 @@ export function readBaseline(dir: string, fingerprint: string) {
   const result = baseline.safeParse(JSON.parse(readFileSync(path, "utf8")));
   if (!result.success || result.data.fingerprint !== fingerprint)
     throw Error(
-      "Use a 0.8 scan of the same origin, session configuration and plan.",
+      "Use a compatible scan of the same origin, session configuration and plan.",
     );
   return result.data.rows;
 }
 type Prior = z.infer<typeof priorRow>;
 export function compareRow(row: Row, old?: Prior) {
+  if (!old) return "New check · no previous measurements";
   if (
-    !old ||
     old.width !== row.width ||
     old.name !== row.name ||
     [old.status, row.status].includes("incomplete")

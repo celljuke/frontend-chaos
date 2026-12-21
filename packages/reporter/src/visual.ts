@@ -1,6 +1,6 @@
 import { readFileSync, lstatSync } from "node:fs";
 import { join } from "node:path";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 const summary = z.object({
   name: z.string(),

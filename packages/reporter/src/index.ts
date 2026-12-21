@@ -19,7 +19,7 @@ import {
   type Report,
 } from "@frontend-chaos/playwright";
 import type { Page, Browser } from "playwright";
-import { z } from "zod";
+import { z } from "zod/v4";
 export const json = (x: unknown) => JSON.stringify(x, null, 2) + "\n";
 export const load = (file: string) =>
   parseScenario(JSON.parse(readFileSync(file, "utf8")));

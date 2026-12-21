@@ -54,6 +54,10 @@ Restart the editor, trust the project if appropriate and approve the server when
 
 Run setup from the app directory. For Yarn, Bun or a workspace with custom hoisting, first add frontend-chaos as a dev dependency with your package manager and ensure `node_modules/frontend-chaos` exists locally. If Chromium installation fails, retry with `npx playwright@1.58.2 install chromium` and rerun init. Linux may also need Playwright system dependencies.
 
+### If the CLI exits with `z.json is not a function`
+
+Some workspaces expose the Zod 3 API at the package root while retaining Zod 4 under `zod/v4`. Frontend Chaos 0.5.1 uses the explicit v4 entry point. Upgrade the dependency directly if the old CLI cannot start. Use `pnpm add -Dw frontend-chaos@0.5.1` at a pnpm workspace root, or `npm install -D frontend-chaos@0.5.1` in an npm project. Keep the app’s existing Zod settings. Verify with `npx frontend-chaos init --agent=cursor --dry-run`.
+
 ## Check and update an existing setup
 
 From the directory containing your app's package.json, run

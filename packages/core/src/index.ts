@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/v4";
 const str = z.string().min(1).max(2048);
 const id = str.regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const selector = { selector: str };

@@ -9,7 +9,7 @@ import {
   type rule,
   type feed,
 } from "@frontend-chaos/core";
-import type { z } from "zod";
+import type { z } from "zod/v4";
 import { executePlan, openSession } from "./runtime.js";
 export {
   parseScenario,

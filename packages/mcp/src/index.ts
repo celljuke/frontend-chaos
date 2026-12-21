@@ -2,7 +2,7 @@ import { suggest } from "@frontend-chaos/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { type Browser, type Page, chromium } from "playwright";
-import { z } from "zod";
+import { z } from "zod/v4";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -35,7 +35,7 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "0.5.0" },
+    { name: "frontend-chaos", version: "0.5.1" },
     {
       instructions:
         "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",

@@ -161,7 +161,7 @@ Contributors use pnpm 10.5.2. Users install one package that includes the CLI, S
 | [skills/frontend-chaos](skills/frontend-chaos) | Agent instructions, [references](skills/frontend-chaos/references/authoring.md), [scenarios](skills/frontend-chaos/scenarios) and [examples](skills/frontend-chaos/examples) |
 | [tests](tests) | Vitest checks, browser integration tests, fixtures, consumer type checks and repeat benchmark |
 
-The install step runs the build. Run `pnpm build` after changing source files. TypeScript emits JavaScript and declarations into `dist`. The build rewrites internal imports to relative paths and bundles the extension and standalone test runtime. Open `dist/apps/docs/index.html` for the generated guide. The small `src/cli.js` launcher preserves existing MCP registrations.
+In a source checkout, pnpm install runs the build. Run `pnpm build` after changing source files. TypeScript emits JavaScript and declarations into `dist`. The build rewrites internal imports to relative paths and bundles the extension and standalone test runtime. Open `dist/apps/docs/index.html` for the generated guide. The small `src/cli.js` launcher preserves existing MCP registrations.
 
 ### Framework examples
 
@@ -319,7 +319,7 @@ test("search keeps latest results", async ({ page }) => {
 });
 ```
 
-For manual control call startSession(page, origin, plan), await session.step(action), inspect session.summary(), then await session.check(assertion). Always await session.close() in finally. The caller owns its page and context. SDK and exported tests use page-level routing. Unlike CLI isolation, the caller must handle redirects, WebSockets and other pages. See [types](src/index.d.ts) and [React example](test/react.jsx).
+For manual control call startSession(page, origin, plan), await session.step(action), inspect session.summary(), then await session.check(assertion). Always await session.close() in finally. The caller owns its page and context. SDK and exported tests use page-level routing. Unlike CLI isolation, the caller must handle redirects, WebSockets and other pages. See [types](packages/playwright/src/index.ts) and [React example](examples/react/search.jsx).
 
 Default export imports frontend-chaos. Standalone export inlines the scheduler and UI checks. Both require @playwright/test, default to http://127.0.0.1:4173 and accept CHAOS_ORIGIN. A real repair should change the implementation, leaving the original test intact.
 

@@ -16,6 +16,14 @@ export async function workflow(command: string, args: string[]) {
     if (args.length) throw Error("logout takes no arguments");
     return logout();
   }
+  if (args.includes("--changed")) {
+    const plan = (await import("./review.js")).changedRoutes();
+    console.log(json(plan));
+    if (args.includes("--plan") || !plan.routes.length) return;
+    for (const route of plan.routes.slice(0, 10))
+      await workflow("scan", [route, ...args.filter((a) => a !== "--changed")]);
+    return;
+  }
   const flags = new Map<string, string>();
   const masks: string[] = [];
   let route: string | undefined;
@@ -33,13 +41,31 @@ export async function workflow(command: string, args: string[]) {
     const bool =
       command === "login"
         ? ["replace"]
-        : ["auth", "screenshot", "json", "plan"];
+        : [
+            "auth",
+            "screenshot",
+            "screenshots",
+            "keyboard",
+            "virtualized",
+            "controls-only",
+            "json",
+            "plan",
+          ];
     const values =
       command === "login"
         ? ["origin", "ready"]
         : [
             "origin",
             "ready",
+            "depth",
+            "height",
+            "max-probes",
+            "repeat",
+            "max-rows",
+            "fault",
+            "failures",
+            "loading",
+            "error-marker",
             "profiles",
             "widths",
             "trpc",
@@ -112,7 +138,22 @@ export async function workflow(command: string, args: string[]) {
         path,
         ready: opt("ready"),
         auth: flags.has("auth"),
-        screenshot: flags.has("screenshot"),
+        screenshot:
+          flags.has("screenshot") ||
+          flags.has("screenshots") ||
+          flags.has("controls-only"),
+        depth: opt("depth"),
+        height: opt("height") ? Number(opt("height")) : undefined,
+        maxProbes: opt("max-probes") ? Number(opt("max-probes")) : undefined,
+        repeat: opt("repeat") ? Number(opt("repeat")) : undefined,
+        keyboard: flags.has("keyboard"),
+        virtualized: flags.has("virtualized"),
+        controlsOnly: flags.has("controls-only"),
+        maxRows: opt("max-rows") ? Number(opt("max-rows")) : undefined,
+        fault: opt("fault"),
+        failures: opt("failures") ? Number(opt("failures")) : undefined,
+        loading: opt("loading"),
+        errorMarker: opt("error-marker"),
         mask: masks,
         widths:
           opt("widths") === "auto"

@@ -242,3 +242,4 @@ export function affected(entries: ReturnType<typeof catalog>, ref = "HEAD") {
 }
 export { scan, scanProject } from "./scan.js";
 export { readableScan } from "./scan-report.js";
+export { compareRow } from "./diagnosis.js";

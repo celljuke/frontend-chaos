@@ -88,7 +88,7 @@ const stress=${stress.toString()}
 const checks=${JSON.stringify(cases, null, 2)}
 test.use({serviceWorkers:"block",...(process.env.CHAOS_STORAGE_STATE?{storageState:process.env.CHAOS_STORAGE_STATE}:{})})
 for(const check of checks)test(check.name+" control geometry",async({browser,page:fixture,baseURL})=>{
- const override=process.env.CHAOS_ORIGIN||process.env.BASE_URL||baseURL
+ const override=process.env.CHAOS_ORIGIN||(process.env.BASE_URL==="/"?undefined:process.env.BASE_URL)||baseURL
  const origin=new URL(override||${standalone ? '"http://localhost:3000"' : JSON.stringify(origin)}).origin
  const path=${path}
  if(!path||!path.startsWith("/")||new URL(path,origin).origin!==origin)throw Error("Set CHAOS_PATH to a relative path")

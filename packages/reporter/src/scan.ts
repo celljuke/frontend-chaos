@@ -19,7 +19,7 @@ import {
 } from "./responsive.js";
 import { renderScan } from "./scan-report.js";
 
-import { annotate } from "./annotations.js";
+import { annotate, controlMap } from "./annotations.js";
 import { focusAudit, virtualAudit, readyAssets } from "./probes.js";
 type Check = ReturnType<typeof planScan>["checks"][number];
 type Status = "pass" | "review" | "confirmed" | "incomplete";
@@ -95,16 +95,34 @@ async function picture(
   mask.push(
     page.locator("input,textarea,[contenteditable=true],[data-chaos-private]"),
   );
-  const style = input.controlsOnly
-    ? "*,*::before,*::after{visibility:hidden!important;background-image:none!important}button,[role=button],select,a[href]{visibility:visible!important;color:transparent!important;text-shadow:none!important;background:#263954!important;outline:2px solid #3faaff!important}"
-    : "";
-  const bytes = await page.screenshot({
-    mask,
-    style,
-    animations: "disabled",
-    caret: "hide",
-    timeout: 5000,
-  });
+  const bytes = input.controlsOnly
+    ? await page
+        .evaluate(() => ({
+          width: innerWidth,
+          height: innerHeight,
+          rects: [
+            ...document.querySelectorAll(
+              "button,a[href],input,select,textarea,[role=button]",
+            ),
+          ]
+            .filter((e) =>
+              e.checkVisibility({
+                checkOpacity: true,
+                checkVisibilityCSS: true,
+              }),
+            )
+            .map((e) => {
+              const r = e.getBoundingClientRect();
+              return { x: r.x, y: r.y, w: r.width, h: r.height };
+            }),
+        }))
+        .then((v) => controlMap(v.width, v.height, v.rects))
+    : await page.screenshot({
+        mask,
+        animations: "disabled",
+        caret: "hide",
+        timeout: 5000,
+      });
   for (const locator of mask.slice(0, -1))
     if (!(await locator.count())) throw Error("mask disappeared");
   const { writeFileSync } = await import("node:fs");
@@ -546,6 +564,8 @@ export async function scan(
       geometrySpec(rows, input, project.origin, !!project.storageState, true)!,
     );
   }
+  if (!input.path.includes("?") && !input.api?.includes("?") && !input.text)
+    save(join(dir, "plan.json"), json(input));
   save(join(dir, "report.json"), json(report));
   save(join(dir, "report.html"), renderScan(report));
   return report;

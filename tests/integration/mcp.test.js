@@ -25,7 +25,27 @@ describe("MCP stdio", () => {
     return JSON.parse(r.content[0].text);
   };
   test("discovery, validation and export", async () => {
-    assert.ok((await client.listTools()).tools.length >= 12);
+    const tools = (await client.listTools()).tools;
+    for (const name of [
+      "investigate",
+      "hit_test",
+      "reachability",
+      "evidence",
+      "breakpoints",
+      "fixture",
+      "keyboard",
+      "reproduce",
+      "verify_fix",
+      "network_timeline",
+    ])
+      assert.ok(
+        tools.some((t) => t.name === "chaos_" + name),
+        name,
+      );
+    assert.equal(
+      (await call("fixture", { count: 1, fields: { id: "id" } }))[0].id,
+      1,
+    );
     assert.equal((await call("catalog")).origin, server.origin);
     assert.ok(
       (await client.listPrompts()).prompts.some(
@@ -58,7 +78,21 @@ describe("MCP stdio", () => {
     assert.equal(proposed.input.ready, '[data-testid="loaded"]');
     assert.ok(!JSON.stringify(proposed).includes("useInfiniteQuery"));
     if (process.env.FC_PROTOCOL_ONLY !== "1") {
+      plan.input.screenshot = true;
       const scan = await call("scan", plan.input);
+      const image = await client.callTool({
+        name: "chaos_evidence",
+        arguments: { dir: scan.dir, check: "mobile" },
+      });
+      assert.equal(image.content[1]?.type, "image");
+      for (const name of [
+        "investigate",
+        "hit_test",
+        "reachability",
+        "breakpoints",
+        "network_timeline",
+      ])
+        assert.ok(await call(name, { dir: scan.dir }));
       assert.ok(["pass", "review"].includes(scan.status), JSON.stringify(scan));
       const prompt = await client.getPrompt({
         name: "chaos_diagnose",

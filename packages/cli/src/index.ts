@@ -26,6 +26,8 @@ frontend-chaos login [PATH] [--replace] [--ready=SELECTOR] | logout
 frontend-chaos scan [PATH] [--auth|--storage-state=FILE] [--ready=SELECTOR] [--profiles=desktop,mobile,expand,rtl,zoom] [--widths=auto|320,640,768,820,1024]
   [--trpc=PROCEDURE|--graphql=OPERATION|--api=PATH] [--endpoint=PATH] [--slow=MS] [--expect=SELECTOR --text=VALUE]
   [--screenshot] [--mask=SELECTOR] [--timeout=MS] [--json] [--plan] [--from=FILE] [--compare=.frontend-chaos/scan-ID] [--origin=URL]
+frontend-chaos scan [--changed] [--depth=quick|standard|deep|mobile|tablet|desktop] [--height=PX] [--max-probes=N] [--repeat=N] [--keyboard] [--virtualized] [--max-rows=N] [--controls-only] [--fault=503] [--failures=N] [--loading=SELECTOR] [--error-marker=SELECTOR]
+frontend-chaos investigate SCAN[:CHECK:NUMBER] | reproduce SCAN | verify SCAN | export SCAN [OUT.spec.mjs] [--standalone] | clean --days=N [--apply]
 frontend-chaos doctor [--agent=CLIENT] [--offline] [--json]
 frontend-chaos update [--agent=CLIENT] [--dry-run] [--latest] [--refresh-mcp]
 frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]
@@ -39,6 +41,12 @@ async function main() {
     if (args.includes("--help")) return console.log(usage);
     return (await import("./scan.js")).workflow(command, args.slice(1));
   }
+  if (
+    ["investigate", "reproduce", "verify", "clean"].includes(command) ||
+    (["export", "report", "compare"].includes(command) &&
+      /^(?:\.frontend-chaos\/)?scan-[\w-]+$/.test(arg))
+  )
+    return (await import("./review.js")).review(command, args.slice(1));
   if (command === "mcp") return (await import("@frontend-chaos/mcp")).start();
   if (command === "serve") {
     console.log("Playground: " + (await serve(4173)).origin);

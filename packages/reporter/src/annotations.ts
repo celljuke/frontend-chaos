@@ -73,3 +73,16 @@ export function annotate(dir: string, row: Row) {
     row.comparison += " · prior image unavailable";
   }
 }
+
+// Render outlines from numeric geometry only. No screenshot pixels or page text.
+export function controlMap(width: number, height: number, rects: Rect[]) {
+  const img = new PNG({ width, height });
+  for (let i = 0; i < img.data.length; i += 4) {
+    img.data[i] = 15;
+    img.data[i + 1] = 26;
+    img.data[i + 2] = 43;
+    img.data[i + 3] = 255;
+  }
+  for (const rect of rects) draw(img, rect, [65, 173, 241], true);
+  return PNG.sync.write(img);
+}

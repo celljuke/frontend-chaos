@@ -17,6 +17,31 @@ function notes(row: Row) {
         " control warnings · " +
         row.geometry.errors[0],
     );
+  if (row.reproduction)
+    list.push(
+      row.reproduction.result +
+        " " +
+        row.reproduction.matches +
+        "/" +
+        row.reproduction.attempts,
+    );
+  if (row.causes?.length)
+    list.push(row.causes[0].cause + ". " + row.causes[0].fix);
+  if (row.network)
+    list.push(
+      row.network.attempts + " GET attempts · " + row.network.elapsedMs + "ms",
+    );
+  if (row.assets && (row.assets.failed || row.assets.pending))
+    list.push(
+      "Assets failed " + row.assets.failed + ", pending " + row.assets.pending,
+    );
+  if (row.changes)
+    list.push(
+      row.changes.cleared.length +
+        " cleared · " +
+        row.changes.missing.length +
+        " controls missing",
+    );
   if (row.comparison) list.push(row.comparison);
   const first = row.findings?.[0];
   if (first)
@@ -36,6 +61,7 @@ function notes(row: Row) {
 export function readableScan(report: ScanReport) {
   return [
     "Frontend Chaos · " + report.status.toUpperCase(),
+    ...(report.transitions ?? []).map((t) => "Observed transition " + t),
     ...report.rows.map(
       (r) =>
         r.status.toUpperCase() +
@@ -44,7 +70,10 @@ export function readableScan(report: ScanReport) {
         " (" +
         r.width +
         "px)  " +
-        notes(r).join(" · ").replace(" · \n", "\n"),
+        notes(r).join(" · ").replace(" · \n", "\n") +
+        (r.geometry?.problems.length
+          ? "\n  Investigate " + report.dir + ":" + r.name + ":1"
+          : ""),
     ),
     ...(report.regression
       ? ["Playwright source: " + report.dir + "/" + report.regression]
@@ -68,7 +97,7 @@ function highlights(row: Row, previous = false) {
       .map(({ rect }, i) => {
         if (!rect) return "";
         const { x, y, w, h } = rect;
-        return `<span class="box" style="left:${(100 * x) / row.width}%;top:${y / 8}%;width:${(100 * w) / row.width}%;height:${h / 8}%"><b>${i + 1}</b></span>`;
+        return `<span class="box" style="left:${(100 * x) / row.width}%;top:${(100 * y) / (row.height ?? 800)}%;width:${(100 * w) / row.width}%;height:${(100 * h) / (row.height ?? 800)}%"><b>${i + 1}</b></span>`;
       })
       .join("") ?? ""
   );
@@ -134,10 +163,12 @@ export function renderScan(report: ScanReport) {
  .images{display:flex;gap:12px;flex-wrap:wrap}figure{margin:0;flex:1;min-width:min(100%,280px)}img{width:100%;display:block}.frame{position:relative;display:block;overflow:hidden}.box{position:absolute;outline:2px solid #bd1547;outline-offset:-2px;background:#fc23521c;pointer-events:none}.box b{position:absolute;top:0;left:0;background:#a10936;color:white;padding:0 5px;font-size:12px}.finding{padding:10px;border-top:1px solid #dae1e6}.finding[open]{background:#f4f8fb}.images{align-items:start}
  li{margin:5px 0}figcaption{font-size:14px}code{overflow-wrap:anywhere}summary{cursor:pointer}
  section{overflow:auto;background:white;padding:16px;border-radius:12px}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}th,td{padding:8px;border-bottom:1px solid #dae1e6}a{color:#095a65}tr:hover{background:#eff7f7}
- </style><header><small>FRONTEND CHAOS / LOCAL REPORT</small><h1>${report.rows.length} checks</h1>
+ pre{overflow:auto}article{overflow:auto}summary{font-weight:600}h1{letter-spacing:-.04em}details{margin-block:8px}article:target{outline:2px solid #188269} </style><header><small>FRONTEND CHAOS / LOCAL REPORT</small><h1>${report.rows.length} checks</h1>
  <p>${statuses.map((s) => report.rows.filter((r) => r.status === s).length + " " + s).join(" · ")}</p>
- <p>Confirmed means the same declared text mismatch happened twice. Review layout measurements visually. Incomplete checks could not establish the outcome.</p><p>Confidence ranks review priority. New clipping ranks high unless ellipsis suggests intentional truncation. Positioned and transformed off-screen elements rank low. Numbers mark visible representatives of the first five groups.</p>
+ <p>Confirmed means a repeated text mismatch or a reproducible high-confidence control finding. Verify user intent before editing. Review layout measurements visually. Incomplete checks could not establish the outcome.</p><p>Confidence ranks review priority. New clipping ranks high unless ellipsis suggests intentional truncation. Positioned and transformed off-screen elements rank low. Numbers mark visible representatives of the first five groups.</p>
  ${report.baseline ? "<p>Compared with " + escape(report.baseline) + ". Each image numbers its own findings. Matches use structural paths and issue kinds. Verify moved elements manually.</p>" : ""}</header>
+ <p><a href="report.json">Raw evidence</a> ${report.standalone ? ' · <a download="geometry.spec.mjs" href="standalone.spec.mjs.txt">Standalone Playwright test</a>' : ""}</p>
+ <p>${report.transitions?.length ? "Observed transitions · " + escape(report.transitions.join(", ")) : ""}</p>
  ${matrix(report)}
  ${statuses
    .map((status) =>
@@ -174,6 +205,9 @@ export function renderScan(report: ScanReport) {
        "</details>"
      : ""
  }
+ ${interaction(r)}
+ <div class="images">${image(r.annotated, "Annotated")}${image(r.pair, "Previous and current")}</div>
+ ${r.crops?.length ? '<details><summary>Control close-ups</summary><div class="images">' + r.crops.map((c, i) => image(c, "Control " + (i + 1))).join("") + "</div></details>" : ""}
  ${r.geometry?.errors.length ? "<details open><summary>Control geometry</summary><ul>" + r.geometry.errors.map((msg) => "<li>" + escape(msg) + "</li>").join("") + "</ul></details>" : ""}
  <div class="images">${image(r.priorImage, "Previous run", r)}${image(r.before, "Before stress")}${image(r.image, r.priorImage ? "Current run" : r.before ? "After stress" : "Browser evidence", r)}${image(r.repeatImage, "Reproduction")}</div>
  ${r.missing?.length ? "<details><summary>No longer measured (" + r.missing.length + ")</summary><ul>" + r.missing.map((m) => "<li>" + escape(m) + "</li>").join("") + "</ul></details>" : ""}
@@ -182,4 +216,89 @@ export function renderScan(report: ScanReport) {
        .join(""),
    )
    .join("")}</html>`;
+}
+
+function interaction(row: Row) {
+  const g = row.geometry,
+    n = row.network;
+  const panels: string[] = [];
+  if (row.reproduction)
+    panels.push(
+      "<p><b>" +
+        escape(row.reproduction.result) +
+        "</b> · " +
+        row.reproduction.matches +
+        " / " +
+        row.reproduction.attempts +
+        " matching runs</p>",
+    );
+  if (row.assets)
+    panels.push(
+      "<p>Assets · " +
+        row.assets.decoded +
+        " decoded, " +
+        row.assets.pending +
+        " pending, " +
+        row.assets.failed +
+        " failed · Fonts " +
+        (row.assets.fonts ? "ready" : "pending") +
+        " · Layout " +
+        (row.assets.stable ? "stable" : "unsettled") +
+        "</p>",
+    );
+  if (n)
+    panels.push(`<details open><summary>Network timeline · ${n.attempts} attempts · ${n.retries} retries · ${n.elapsedMs} ms</summary>
+ <p>Intervals between requests (ms) · ${n.retryDelays.join(", ") || "—"}</p>
+ <table><tr><th>ms</th><th>Stage</th><th>HTTP</th><th>Loading visible</th><th>Error visible</th></tr>${n.events.map((e) => `<tr><td>${e.ms}</td><td>${escape(e.stage)}</td><td>${e.status ?? "—"}</td><td>${e.loading ?? "—"}</td><td>${e.error ?? "—"}</td></tr>`).join("")}</table></details>`);
+  if (row.changes)
+    panels.push(
+      "<p>" +
+        Object.entries(row.changes)
+          .map(([k, v]) => v.length + " " + escape(k))
+          .join(" · ") +
+        "</p>",
+    );
+  if (g) {
+    panels.push(
+      "<p>" +
+        g.evaluated +
+        " controls checked · " +
+        g.scrollable +
+        " reached by scrolling</p>",
+    );
+    for (const c of row.causes ?? [])
+      panels.push(
+        "<p><strong>" +
+          escape(c.cause) +
+          " × " +
+          c.count +
+          "</strong> · " +
+          escape(c.fix) +
+          "</p>",
+      );
+    if (g.problems.length)
+      panels.push(
+        "<h3>Pointer evidence</h3><p>Blue target · Red blocker · Orange intersection or clipping. Scroll probes may have no in-frame marker.</p>",
+      );
+    for (const [i, p] of g.problems.entries())
+      panels.push(`<details class="finding" ${i === 0 ? "open" : ""}><summary>${i + 1}. ${escape(p.name)} · ${escape(p.kind)} · ${escape(p.confidence)} confidence</summary>
+ <p>Visible ${p.visiblePercent}% · Geometric overlap ${p.geometricCoverage}% · Intercepted ${p.sampledInterception}% of ${p.samples} grid points · Center ${p.centerIntercepted ? "intercepted" : "no interception observed"}</p>
+ <p>Receiver · ${escape(p.receiver ?? "No receiver identified")}</p><code>${escape(p.selector)}</code><p>Inspect ${escape(p.ancestor)}. ${escape(p.fix)}</p>
+ <p>Agent prompt · Reproduce ${escape(p.kind)} at ${row.width}px. Verify the center and edge hit targets, add a failing regression and compare the original scan after repair.</p></details>`);
+  }
+  for (const [title, value] of Object.entries({
+    "Focus order": row.keyboard,
+    "Virtual windows": row.list,
+    "Expected or skipped measurements": g?.suppressed,
+    "Control comparison": row.changes,
+  }))
+    if (value)
+      panels.push(
+        "<details><summary>" +
+          title +
+          "</summary><pre>" +
+          escape(JSON.stringify(value, null, 2)) +
+          "</pre></details>",
+      );
+  return panels.join("");
 }

@@ -103,6 +103,16 @@ async function probe(entry: unknown, installed: string) {
       throw Error("MCP version mismatch. Reinstall the package.");
     const { tools } = await client.listTools({}, timeout);
     const required = [
+      "chaos_investigate",
+      "chaos_reachability",
+      "chaos_keyboard",
+      "chaos_fixture",
+      "chaos_hit_test",
+      "chaos_breakpoints",
+      "chaos_network_timeline",
+      "chaos_evidence",
+      "chaos_reproduce",
+      "chaos_verify_fix",
       "chaos_catalog",
       "chaos_plan",
       "chaos_scan",
@@ -249,6 +259,45 @@ export async function maintain(
       const project = readProject();
       if (project) {
         const { origin, address } = await verifyProject(project);
+        if (!args.includes("--offline")) {
+          const { createConnection } = await import("node:net");
+          const u = new URL(origin);
+          const listening = await new Promise<boolean>((resolve) => {
+            const sock = createConnection({
+              host: address,
+              port: Number(u.port || (u.protocol === "https:" ? 443 : 80)),
+            });
+            const finish = (ok: boolean) => {
+              sock.destroy();
+              resolve(ok);
+            };
+            sock
+              .once("connect", () => finish(true))
+              .once("error", () => finish(false))
+              .setTimeout(1500, () => finish(false));
+          });
+          add(
+            listening ? "ok" : "warn",
+            "Server",
+            listening
+              ? "Local port accepts connections"
+              : "Start the local development server and check the configured port.",
+          );
+        }
+        const storageState = ".frontend-chaos/session/state.json";
+        if (existsSync(storageState)) {
+          const active = await verifyProject({ ...project, storageState }).then(
+            () => true,
+            () => false,
+          );
+          add(
+            active ? "ok" : "warn",
+            "Session",
+            active
+              ? "Local state matches the origin. Verify on a protected route."
+              : "Check session expiry or run login --replace.",
+          );
+        }
         add(
           "ok",
           "Project",
@@ -412,7 +461,15 @@ export async function maintain(
       "No installed skills. Use init or specify --agent=cursor,claude,codex.",
     );
   if (!doctor && !checks.some((c) => c.status === "error")) {
-    if (!dry) apply(edits);
+    if (!dry) {
+      apply(edits);
+      for (const edit of edits)
+        if (
+          !existsSync(edit.file) ||
+          readFileSync(edit.file, "utf8") !== edit.after
+        )
+          throw Error("Setup verification failed: " + edit.file);
+    }
     for (const e of edits)
       add(
         "change",

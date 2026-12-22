@@ -94,7 +94,7 @@ test("CSS discovery, comparison and unchanged generated Playwright test on broke
   t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "geometry.spec.mjs");
   writeFileSync(file, readFileSync(join(first.dir, first.regression)));
-  const run = () =>
+  const run = (env = {}) =>
     promisify(execFile)(
       process.execPath,
       [
@@ -110,11 +110,16 @@ test("CSS discovery, comparison and unchanged generated Playwright test on broke
         "--output",
         join(dir, "out"),
       ],
-      { env: { ...process.env, NO_COLOR: "1" } },
+      { env: { ...process.env, ...env, NO_COLOR: "1" } },
     );
   const failure = await run().catch((e) => e);
   expect(failure.code, failure.stdout + failure.stderr).toBe(1);
   expect(failure.stdout).toContain("covered");
+  const portable = readFileSync(join(first.dir, first.standalone));
+  writeFileSync(file, portable);
+  const ci = { BASE_URL: project.origin };
+  const red = await run(ci).catch((e) => e);
+  expect(red.stdout).toContain("covered");
   broken = false;
   const second = await scan(browser, project, input, first.dir);
   expect(second.status, JSON.stringify(second.rows.map((r) => r.detail))).toBe(
@@ -123,6 +128,9 @@ test("CSS discovery, comparison and unchanged generated Playwright test on broke
   expect(second.rows.find((r) => r.width === 711).comparison).toContain(
     "geometry 1 → 0",
   );
+  expect((await run()).stdout).toContain("1 passed");
+  expect((await run(ci)).stdout).toContain("1 passed");
+  writeFileSync(file, readFileSync(join(first.dir, first.regression)));
   expect((await run()).stdout).toContain("1 passed");
   const html = readFileSync(join(second.dir, "report.html"), "utf8");
   expect(html).toContain("Viewport review");

@@ -77,6 +77,27 @@ export async function login(
   const browser = await chromium.launch({ headless: false });
   try {
     const page = await createLoginPage(browser, config);
+    page.on("requestfailed", (req) => {
+      if (
+        req.isNavigationRequest() ||
+        ["fetch", "xhr"].includes(req.resourceType())
+      )
+        console.log(
+          "Request failed. Check same-origin restrictions, local TLS and the dev server.",
+        );
+    });
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame())
+        console.log("Page changed. Waiting for protected content.");
+    });
+    page.on("response", (r) => {
+      if (r.request().method() === "POST")
+        console.log(
+          "Sign-in POST returned HTTP " +
+            r.status() +
+            ". Check the sign-in page for additional steps.",
+        );
+    });
     const response = await page
       .goto(origin + start, { waitUntil: "domcontentloaded", timeout: 30000 })
       .catch(() => {
@@ -101,13 +122,22 @@ export async function login(
     }
     if (page.isClosed() || new URL(page.url()).origin !== origin)
       throw Error("Return to the original app window before saving.");
+    if (
+      new URL(page.url()).pathname === new URL(start, origin).pathname &&
+      /sign-?in|login/i.test(start)
+    )
+      throw Error(
+        "Still on sign-in. Wait for the protected route before saving.",
+      );
     if (ready)
       await page
         .locator(ready)
         .first()
         .waitFor({ state: "visible", timeout: 5000 })
         .catch(() => {
-          throw Error("The ready selector was not visible. Session not saved.");
+          throw Error(
+            "The ready selector was not visible. Check the protected route, hydration and --ready. Session not saved.",
+          );
         });
     await storeSession(page.context(), origin, replace);
     console.log(

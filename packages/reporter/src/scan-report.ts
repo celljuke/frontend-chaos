@@ -71,7 +71,7 @@ export function readableScan(report: ScanReport) {
         r.width +
         "px)  " +
         notes(r).join(" · ").replace(" · \n", "\n") +
-        (r.geometry?.problems.length
+        (r.geometry?.problems?.length
           ? "\n  Investigate " + report.dir + ":" + r.name + ":1"
           : ""),
     ),
@@ -278,7 +278,7 @@ function interaction(row: Row) {
       );
     if (g.problems.length)
       panels.push(
-        "<h3>Pointer evidence</h3><p>Blue target · Red blocker · Orange intersection or clipping. Scroll probes may have no in-frame marker.</p>",
+        "<h3>Pointer evidence</h3><p>Blue target · Red blocker · Orange intersection or clipping · Purple container · Green formerly affected target. Scroll probes may have no in-frame marker.</p>",
       );
     for (const [i, p] of g.problems.entries())
       panels.push(`<details class="finding" ${i === 0 ? "open" : ""}><summary>${i + 1}. ${escape(p.name)} · ${escape(p.kind)} · ${escape(p.confidence)} confidence</summary>

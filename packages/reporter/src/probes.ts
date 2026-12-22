@@ -86,12 +86,24 @@ export async function readyAssets(limit = 2000) {
   };
 }
 
-export async function focusAudit(page: Page) {
+export async function focusAudit(
+  page: Page,
+  activation?: { trigger: string; dialog: string; key: string },
+) {
   const order: string[] = [],
     issues: string[] = [];
   const count = await page
     .locator("button,input,select,textarea,a[href],[tabindex]")
     .count();
+  await page.bringToFront();
+  // Scroll probes can change the sequential focus navigation starting point.
+  await page.evaluate(() => {
+    const start = document.createElement("span");
+    start.tabIndex = -1;
+    document.body.prepend(start);
+    start.focus({ preventScroll: true });
+    start.remove();
+  });
   for (let i = 0; i < Math.min(60, count + 2); i++) {
     await page.keyboard.press("Tab");
     const step = await page.evaluate(() => {
@@ -110,7 +122,10 @@ export async function focusAudit(page: Page) {
         dialog: !!e.closest('dialog,[role="dialog"]'),
       };
     });
-    if (!step) break;
+    if (!step) {
+      if (i === 0) continue;
+      break;
+    }
     if (order.includes(step.id)) {
       if (!step.dialog) issues.push("Possible focus cycle at " + step.id);
       break;
@@ -119,7 +134,12 @@ export async function focusAudit(page: Page) {
     if (step.obscured) issues.push("Focus obscured at " + step.id);
     if (!step.indicator) issues.push("Check focus styling at " + step.id);
   }
-  if (order.length > 1) {
+  if (count && !order.length)
+    issues.push("No focusable control reached by Tab");
+  if (
+    order.length > 1 &&
+    (await page.evaluate(() => document.activeElement !== document.body))
+  ) {
     await page.keyboard.press("Shift+Tab");
     const reverse = await page.evaluate(() => {
       const e = document.activeElement!;
@@ -130,6 +150,25 @@ export async function focusAudit(page: Page) {
       );
     });
     if (reverse !== order.at(-2)) issues.push("Review reverse focus order");
+  }
+  if (activation) {
+    const trigger = page.locator(activation.trigger),
+      dialog = page.locator(activation.dialog);
+    await trigger.focus();
+    await trigger.press(activation.key);
+    await dialog.waitFor({ state: "visible", timeout: 2500 });
+    if (!(await dialog.evaluate((e) => e.contains(document.activeElement))))
+      issues.push("Focus did not enter dialog");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden", timeout: 2500 });
+    await page.evaluate(
+      () =>
+        new Promise<void>((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => r())),
+        ),
+    );
+    if (!(await trigger.evaluate((e) => document.activeElement === e)))
+      issues.push("Focus did not return to trigger");
   }
   return { order, issues };
 }

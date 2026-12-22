@@ -11,6 +11,7 @@ export type Issue = {
     rect?: { x: number; y: number; w: number; h: number };
     fresh: boolean;
     ellipsis: boolean;
+    intentional?: string;
   };
   location?: string;
   viewportReason?: ViewportReason;
@@ -186,6 +187,26 @@ export function inspect(
     const old = before?.get(el);
     return {
       area: parts.join(" › ") || "page",
+      intentional: el.closest(
+        '[inert],[role="tabpanel"][hidden],[role="menu"][data-state="closed"],[role="dialog"][data-state="closed"]',
+      )
+        ? "inactive panel"
+        : el.matches('a[href^="#"]') &&
+            ((b.width <= 1 && b.height <= 1) || b.bottom <= 0) &&
+            kind === "outside-viewport"
+          ? "focus-only link"
+          : bit &&
+              getComputedStyle(el).textOverflow === "ellipsis" &&
+              kind === "clipped"
+            ? "intentional ellipsis candidate"
+            : bit &&
+                el.querySelector("img,svg") &&
+                !el.querySelector("button,input,a[href]") &&
+                !el.textContent?.trim() &&
+                b.width === b.height &&
+                getComputedStyle(el).borderRadius === "50%"
+              ? "decorative crop"
+              : undefined,
       fresh: !!bit && old !== undefined && !(old & bit),
       ellipsis:
         kind === "clipped" && getComputedStyle(el).textOverflow === "ellipsis",

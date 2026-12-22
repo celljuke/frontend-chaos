@@ -67,6 +67,8 @@ export function measureControls() {
     fix: string;
     ancestor: string;
     scrolled: boolean;
+    constraint?: Box;
+    stack?: string[];
   };
   const problems: Problem[] = [];
   const elements = [...document.querySelectorAll(selector)];
@@ -75,6 +77,7 @@ export function measureControls() {
     !e.closest('[aria-hidden="true"],[inert]');
   const peers = elements.filter(visible);
   const bounds = new Map(peers.map((e) => [e, e.getBoundingClientRect()]));
+  const positions: Record<string, Box> = {};
   let scrollable = 0,
     evaluated = 0;
   for (const el of elements) {
@@ -107,6 +110,13 @@ export function measureControls() {
       id = kind + "@" + locator,
       name = label(el) + " #" + counts[kind];
     ids.push(id);
+    if (
+      original.right > 0 &&
+      original.bottom > 0 &&
+      original.top < innerHeight &&
+      original.left < innerWidth
+    )
+      positions[id] = box(original);
     const parents: Element[] = [];
     for (let p = el.parentElement; p; p = p.parentElement) parents.push(p);
     const scrollers = parents
@@ -188,6 +198,29 @@ export function measureControls() {
         if (x < view.l || x >= view.r || y < view.t || y >= view.b)
           return false;
         const target = document.elementFromPoint(x, y);
+        // Samples outside rounded corners cannot be pointer targets.
+        if (
+          target &&
+          !el.contains(target) &&
+          css.pointerEvents !== "none" &&
+          !document.elementsFromPoint(x, y).includes(el) &&
+          !el.matches("input,select") &&
+          ![...document.elementsFromPoint(x, y)].some((v) => el.contains(v)) &&
+          !/^(0px|0)$/.test(css.borderTopLeftRadius)
+        ) {
+          const radius = Math.min(
+            rect.width / 2,
+            rect.height / 2,
+            css.borderTopLeftRadius.includes("%")
+              ? (Math.min(rect.width, rect.height) *
+                  parseFloat(css.borderTopLeftRadius)) /
+                  100
+              : parseFloat(css.borderTopLeftRadius),
+          );
+          const dx = Math.max(0, radius - Math.min(x - rect.x, rect.right - x)),
+            dy = Math.max(0, radius - Math.min(y - rect.y, rect.bottom - y));
+          if (dx * dx + dy * dy > radius * radius) return false;
+        }
         if (grid) samples++;
         if (
           target &&
@@ -332,6 +365,19 @@ export function measureControls() {
         cause,
         fix,
         ancestor: path(ancestor ?? el),
+        constraint:
+          ancestor && !scrolled
+            ? box(ancestor.getBoundingClientRect())
+            : undefined,
+        stack: center
+          ? document
+              .elementsFromPoint(
+                rect.x + rect.width / 2,
+                rect.y + rect.height / 2,
+              )
+              .slice(0, 5)
+              .map(label)
+          : undefined,
         scrolled,
       };
       problems.push(problem);
@@ -349,5 +395,14 @@ export function measureControls() {
           p.scrollTo({ left: x, top: y, behavior: "instant" });
     }
   }
-  return { counts, errors, ids, problems, scrollable, suppressed, evaluated };
+  return {
+    counts,
+    errors,
+    ids,
+    problems,
+    scrollable,
+    suppressed,
+    evaluated,
+    positions,
+  };
 }

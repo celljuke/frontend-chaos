@@ -20,8 +20,12 @@ export async function workflow(command: string, args: string[]) {
     const plan = (await import("./review.js")).changedRoutes();
     console.log(json(plan));
     if (args.includes("--plan") || !plan.routes.length) return;
-    for (const route of plan.routes.slice(0, 10))
+    let code = 0;
+    for (const route of plan.routes.slice(0, 10)) {
       await workflow("scan", [route, ...args.filter((a) => a !== "--changed")]);
+      code = Math.max(code, Number(process.exitCode ?? 0));
+    }
+    process.exitCode = code;
     return;
   }
   const flags = new Map<string, string>();

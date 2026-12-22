@@ -263,7 +263,19 @@ async function attempt(
       inspect,
       check.stress ? ("stress" as const) : true,
     );
-    row.findings = diagnose(issues);
+    row.findings = diagnose(issues).sort(
+      (a, b) =>
+        Number(
+          !!issues.find(
+            (i) => i.location === a.selector && i.evidence?.intentional,
+          ),
+        ) -
+        Number(
+          !!issues.find(
+            (i) => i.location === b.selector && i.evidence?.intentional,
+          ),
+        ),
+    );
     if (check.stress)
       row.newClips = new Set(
         issues.filter((i) => i.evidence?.fresh).map((i) => i.location),
@@ -281,7 +293,7 @@ async function attempt(
     row.geometry = await page.evaluate(measureControls);
     if (input.virtualized)
       row.list = await virtualAudit(page, input.maxRows ?? 50);
-    if (input.keyboard) row.keyboard = await focusAudit(page);
+    if (input.keyboard) row.keyboard = await focusAudit(page, input.activation);
     const groups = new Map<
       string,
       { cause: string; fix: string; count: number }
@@ -292,10 +304,12 @@ async function attempt(
       groups.set(cause, group);
     }
     row.causes = [...groups.values()].sort((a, b) => b.count - a.count);
-    const advisory = issues.filter((i) => i.evidence?.ellipsis);
-    if (advisory.length)
-      row.geometry.suppressed["intentional ellipsis candidate"] =
-        advisory.length;
+    const advisory = issues.filter((i) => i.evidence?.intentional);
+    for (const item of advisory) {
+      const reason = item.evidence!.intentional!;
+      row.geometry.suppressed[reason] =
+        (row.geometry.suppressed[reason] ?? 0) + 1;
+    }
     row.status =
       issues.length > advisory.length ||
       row.keyboard?.issues.length ||
@@ -363,6 +377,8 @@ export async function scanProject(config: ProjectConfig, input: ScanInput) {
   const project = input.auth
     ? { ...config, storageState: ".frontend-chaos/session/state.json" }
     : config;
+  if (project.storageState && input.activation)
+    throw Error("Use an anonymous synthetic fixture for dialog activation.");
   if (project.storageState && !input.ready)
     throw Error("Use a visible signed-in ready selector with saved state.");
   try {
@@ -400,6 +416,24 @@ export async function scan(
   const rows: Row[] = [];
   let budget = input.maxProbes ?? (input.depth === "deep" ? 10 : 0);
   const transitions = new Set<string>();
+  if (prior && !automatic) {
+    for (const previous of prior
+      .filter(
+        (r) =>
+          /^normal-[0-9]+$/.test(r.name) && r.width >= 240 && r.width <= 3840,
+      )
+      .slice(0, 40)) {
+      if (
+        !checks.some((c) => c.name === previous.name) &&
+        previous.name === "normal-" + previous.width
+      )
+        checks.push({
+          name: previous.name,
+          width: previous.width,
+          stress: undefined,
+        });
+    }
+  }
   for (const check of checks) {
     const result = await attempt(
       browser,
@@ -503,6 +537,17 @@ export async function scan(
           .map(({ rect }) => ({ rect }));
       }
     }
+    if (
+      row.network &&
+      row.status === "pass" &&
+      row.network.events.some(
+        (e) => e.stage === "settled" && (e.loading || e.error),
+      )
+    ) {
+      row.status = "review";
+      row.detail +=
+        " Loading or error marker still visible at the settled sample.";
+    }
     if (row.image && row.geometry) annotate(dir, row);
     rows.push(row);
     if (
@@ -558,8 +603,19 @@ export async function scan(
   if (source) {
     report.regression = "geometry.spec.mjs.txt";
     save(join(dir, report.regression), source);
-    for(const standalone of [true,false])save(join(dir,(standalone?"standalone":"geometry")+".spec.ts.txt"),geometrySpec(rows,input,project.origin,!!project.storageState,standalone,true)!)
- report.standalone = "standalone.spec.mjs.txt";
+    for (const standalone of [true, false])
+      save(
+        join(dir, (standalone ? "standalone" : "geometry") + ".spec.ts.txt"),
+        geometrySpec(
+          rows,
+          input,
+          project.origin,
+          !!project.storageState,
+          standalone,
+          true,
+        )!,
+      );
+    report.standalone = "standalone.spec.mjs.txt";
     save(
       join(dir, report.standalone),
       geometrySpec(rows, input, project.origin, !!project.storageState, true)!,

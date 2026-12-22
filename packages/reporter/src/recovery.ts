@@ -82,12 +82,18 @@ export async function watchRead(
     req.method() === "GET"
       ? matchRead(new URL(req.url()), origin, input)
       : undefined;
+  page.on("response", (res) => {
+    if (sent.has(res.request())) void record("injected-response", res.status());
+  });
+  page.on("requestfailed", (req) => {
+    if (sent.has(req)) void record("interrupted");
+  });
   page.on("request", (req) => {
     const item = match(req);
     if (!item || !["xhr", "fetch"].includes(req.resourceType())) return;
     key ??= item.key;
     if (item.key !== key) return;
-    attempts.push(time());
+    if (attempts.length < 1000) attempts.push(time());
     void record(attempts.length === 1 ? "pending" : "retry");
   });
   if (fault || slowMs)
@@ -129,7 +135,13 @@ export async function watchRead(
           status: Number(mode),
           json: { error: "Temporary test outage" },
         });
-      if (!page.isClosed()) void record("after-injection");
+      if (!page.isClosed()) {
+        void record("after-injection");
+        for (const ms of [50, 250, 750])
+          setTimeout(() => {
+            if (!page.isClosed()) void record("waiting-for-retry");
+          }, ms).unref();
+      }
     });
   const success = page
     .waitForResponse(

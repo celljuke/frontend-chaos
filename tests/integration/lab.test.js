@@ -63,6 +63,19 @@ test("scan reproduces a masked interaction defect, then compares the repaired la
   });
   expect(fixed.rows[0].geometry.errors).toEqual([]);
   expect(fixed.rows[0].keyboard.order.length).toBeGreaterThan(2);
+  for (const version of ["broken", "fixed"]) {
+    const dialog = await scan(browser, project, {
+      path: "/lab/dialog/" + version,
+      profiles: ["desktop"],
+      keyboard: true,
+      activation: { trigger: "#target", dialog: "dialog", key: "Enter" },
+    });
+    expect(
+      dialog.rows[0].keyboard.issues.includes(
+        "Focus did not return to trigger",
+      ),
+    ).toBe(version === "broken");
+  }
   const virtual = await scan(browser, project, {
     path: "/lab/virtual/broken",
     profiles: ["desktop"],

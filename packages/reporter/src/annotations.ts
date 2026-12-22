@@ -36,6 +36,7 @@ export function annotate(dir: string, row: Row) {
   for (const f of row.findings?.slice(0, 5) ?? [])
     if (f.rect) draw(img, f.rect, [255, 152, 32]);
   for (const p of hits) {
+    if (p.constraint) draw(img, p.constraint, [172, 88, 255]);
     draw(img, p.rect!, [35, 130, 255]);
     if (p.blocker) draw(img, p.blocker, [232, 52, 76]);
     if (p.intersection) draw(img, p.intersection, [255, 80, 36], true);
@@ -52,10 +53,21 @@ export function annotate(dir: string, row: Row) {
       write(dir, row.name + "-issue-" + (i + 1) + "-closeup.png", crop),
     );
   }
+  for (const key of row.changes?.cleared ?? []) {
+    const position =
+      row.geometry?.positions[key.slice(0, key.lastIndexOf(" "))];
+    if (position) draw(img, position, [31, 202, 118]);
+  }
   row.crops = crops;
   row.annotated = write(dir, row.name + "-annotated.png", img);
   if (!row.priorImage) return;
-  const path = join(dir, row.priorImage);
+  const annotated = join(
+    dir,
+    row.priorImage.replace(/\.png$/, "-annotated.png"),
+  );
+  const path = lstatSync(annotated, { throwIfNoEntry: false })?.isFile()
+    ? annotated
+    : join(dir, row.priorImage);
   try {
     if (!lstatSync(path).isFile()) return;
     const bytes = readFileSync(path);

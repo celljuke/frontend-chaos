@@ -10,6 +10,13 @@ export const scanShape = {
   height: z.number().int().min(240).max(2160).optional(),
   repeat: z.number().int().min(1).max(5).optional(),
   keyboard: z.boolean().optional(),
+  activation: z
+    .strictObject({
+      trigger: selector,
+      dialog: selector,
+      key: z.enum(["Enter", "Space"]),
+    })
+    .optional(),
   virtualized: z.boolean().optional(),
   maxRows: z.number().int().min(1).max(500).optional(),
   controlsOnly: z.boolean().optional(),
@@ -87,6 +94,10 @@ export const scanSchema = z.strictObject(scanShape).superRefine((v, ctx) => {
     !(v.trpc || v.graphql || v.api)
   )
     error("Network options require a read operation.");
+  if (v.activation && (!v.keyboard || v.auth))
+    error(
+      "Dialog activation requires keyboard and an anonymous synthetic fixture.",
+    );
   if (v.endpoint && !(v.graphql || v.trpc))
     error("endpoint requires trpc or graphql.");
   if (v.endpoint?.includes("?"))
@@ -115,6 +126,7 @@ export const scanSchema = z.strictObject(scanShape).superRefine((v, ctx) => {
 export type ScanInput = z.infer<typeof scanSchema>;
 export function planScan(raw: unknown) {
   const input = scanSchema.parse(raw);
+  if (input.controlsOnly) input.screenshot = true;
   const presets = {
     quick: [375, 1280],
     mobile: [320, 375, 390, 640, 667, 812],

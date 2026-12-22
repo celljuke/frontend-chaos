@@ -20,7 +20,12 @@ import {
 } from "./responsive.js";
 import { renderScan } from "./scan-report.js";
 
-import { annotate, controlMap, windowMap } from "./annotations.js";
+import {
+  annotationFont,
+  annotate,
+  controlMap,
+  windowMap,
+} from "./annotations.js";
 import { focusAudit, virtualAudit, readyAssets } from "./probes.js";
 type Check = ReturnType<typeof planScan>["checks"][number];
 type Status = "pass" | "review" | "confirmed" | "incomplete";
@@ -382,6 +387,7 @@ async function attempt(
       const seen = new Set(g.problems.map(key));
       const files: NonNullable<Row["windowFiles"]> = [];
       row.windowFiles = files;
+      const font = row.image ? await annotationFont(browser) : undefined;
       row.list = await virtualAudit(
         page,
         input.maxRows ?? 50,
@@ -394,7 +400,7 @@ async function attempt(
           if (map)
             save(
               join(dir, map),
-              windowMap(row.width, row.height ?? 800, geometry),
+              windowMap(row.width, row.height ?? 800, geometry, font!),
             );
           files.push({
             file,
@@ -588,7 +594,7 @@ export async function scan(
   let breakpoints: number[] | undefined;
   const project = await scanProject(config, input);
   const fingerprint = digest({
-    layoutVersion: 6,
+    layoutVersion: 7,
     origin: project.origin,
     session: project.storageState,
     input,
@@ -832,7 +838,13 @@ export async function scan(
           .map(({ rect }) => ({ rect }));
       }
     }
-    if (row.image && row.geometry) annotate(dir, row, old?.geometry?.problems);
+    if (row.image && row.geometry)
+      annotate(
+        dir,
+        row,
+        await annotationFont(browser),
+        old?.geometry?.problems,
+      );
     rows.push(row);
     save(join(dir, "check-" + row.name + ".json"), json(row));
     failures = row.readiness ? failures + 1 : 0;

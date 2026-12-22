@@ -119,6 +119,12 @@ npx frontend-chaos report scan-ID --json
 
 ## Reporting in 0.12.0
 
+**Updated in 0.12.1.** The summary keeps dedicated delay and retry results separate from layout checks. It prioritizes distinct suspected causes within each confidence tier and avoids duplicate action titles. The full report retains all candidates. Named icon hints include SVG titles, icon identifiers and visually hidden labels. These are best-effort descriptions, not accessibility assertions.
+
+When a fully visible control is obstructed, the scanner tries to center it vertically in scrollable containers and repeats pointer sampling. If the obstruction clears, the geometry records it under `suppressed` as `interception cleared after centering`. The original offsets are restored. This checks pointer geometry without activating a control. Start a new comparison baseline after upgrading.
+
+Annotated screenshots use smaller numbered badges and a readable key below the image. A window number refers to a separately sampled part of a virtualized list.
+
 Start with the short version of a completed scan. Replace `scan-ID` with the directory name printed by the scanner.
 
 ```sh
@@ -180,7 +186,7 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 > Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
 
-After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 0.12.0 registers 27 tools. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 0.12.1 registers 27 tools. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
 | MCP tool | Input and purpose |
 | --- | --- |

@@ -54,15 +54,21 @@ export function triage(rows: Row[], skipped = 0) {
     intermittent = 0;
   for (const row of rows) {
     counts[row.status]++;
-    if (row.network && (row.recovery || row.status === "incomplete"))
+    // Responsive discovery appends layout checks after the dedicated network probes.
+    if (row.name === "slow" || row.name.startsWith("retry-")) {
       network.push(
-        row.name +
-          " · " +
-          (row.recovery ?? row.status) +
-          " · " +
-          row.network.retries +
-          " retries",
+        [
+          row.name,
+          row.status,
+          row.recovery,
+          row.network &&
+            row.network.retries +
+              (row.network.retries === 1 ? " retry" : " retries"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
       );
+    }
     if (row.reproduction?.result === "intermittent") intermittent++;
     for (const check of row.geometry?.horizontalChecks ?? []) {
       const required =
@@ -95,15 +101,20 @@ export function triage(rows: Row[], skipped = 0) {
               : "visibility";
       const key = JSON.stringify([scope, family, p.cause]);
       const name = p.name.replace(/ · row \d+$| #\d+$/, "");
+      const target = name.split(" (")[0];
+      const blocker = p.receiver?.split(" (")[0];
       const title = sidebar
-        ? "Sidebar leaves too little room"
+        ? "Sidebar constrains " + target
         : peer
-          ? name + " overlaps " + p.receiver
+          ? target + " overlaps " + blocker
           : family === "interception"
-            ? "Another element receives pointer input"
+            ? target + " blocked by " + (blocker ?? "an overlay")
             : family === "disabled"
-              ? "Pointer input disabled"
-              : "Controls outside usable bounds";
+              ? target + " ignores pointer input"
+              : target +
+                (p.kind === "unreachable"
+                  ? " is unreachable"
+                  : " is partially visible");
       const group: Defect = grouped.get(key) ?? {
         title,
         cause: p.cause,
@@ -169,6 +180,23 @@ export function triage(rows: Row[], skipped = 0) {
   );
   for (const d of defects) d.widths.sort((a, b) => a - b);
   const confirmed = defects.filter((d) => d.confirmed).length;
+  // Prefer different causes within each evidence tier, then fill spare slots.
+  const actions: Defect[] = [];
+  const causes = new Set<string>();
+  const titles = new Set<string>();
+  for (const repeated of [true, false]) {
+    const tier = defects.filter((d) => Boolean(d.confirmed) === repeated);
+    for (const distinctCause of [true, false]) {
+      for (const d of tier) {
+        if (actions.length === 3) break;
+        if (titles.has(d.title) || (distinctCause && causes.has(d.cause)))
+          continue;
+        causes.add(d.cause);
+        titles.add(d.title);
+        actions.push(d);
+      }
+    }
+  }
   const summary = {
     headline:
       rows.length +
@@ -180,10 +208,11 @@ export function triage(rows: Row[], skipped = 0) {
     counts,
     skipped,
     intermittent,
-    network: network.slice(-4),
+    network,
     scrollExample,
-    actions: defects.slice(0, 3).map((d) => ({
+    actions: actions.slice(0, 3).map((d) => ({
       title: d.title,
+      cause: d.cause,
       width: d.exampleWidth,
       control: d.exampleControl,
       impact: d.impact,

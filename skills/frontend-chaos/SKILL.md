@@ -144,7 +144,9 @@ Review the viewport table, geometry warnings and screenshots. Only suppress an i
 
 For missing tools, check the version from chaos_catalog and run doctor. A fresh probe or a cached index alone cannot prove editor availability. Preview update --agent=cursor --dry-run. If approved, refresh the registration using update --agent=cursor --refresh-mcp and verify chaos_plan and chaos_scan in a fresh chat. Preserve custom commands and other servers.
 
-## Reporting in 0.12.0
+## Reporting in 0.12.1
+
+Report each dedicated network result from summary.network separately from the layout verdict. Use distinct suspected causes from summary.actions. Inspect the full candidates for additional affected controls. Check suppressed interception counts before claiming persistent blockage. A hit restored by vertical centering indicates scroll-dependent obstruction. Keyboard activation requires separate evidence. Use a fresh comparison baseline after upgrading.
 
 Start with the scan summary or call `chaos_investigate` with `dir` and `summaryOnly: true` in the same session. Use `offset` in steps of ten for more candidates. For a saved scan use `frontend-chaos report scan-ID --summary`. Lead with up to three actions, the affected control and viewport, evidence reference and next check. State incomplete coverage. Keep repeated measurements separate from the number of suspected defects.
 

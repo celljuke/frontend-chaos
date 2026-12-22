@@ -22,18 +22,29 @@ export function measureControls(capture: boolean | void = false) {
     // Only emit a fixed vocabulary. Try other hints when the accessible
     // label is dynamic or contains account-specific information.
     const names =
-      "change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content|select row|select all|settings|expand|collapse|remove|add|details|filter|clear|download|upload|notifications|profile|more filters|view details|reset|back|continue|confirm|copy|archive|select|toggle menu|row actions|open|resolve|resolved|in progress|closed|pending|active|inactive".split(
+      "change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content|select row|select all|settings|expand|collapse|remove|add|details|filter|clear|download|upload|notifications|profile|more filters|view details|reset|back|continue|confirm|copy|archive|select|toggle menu|row actions|open|resolve|resolved|in progress|closed|pending|active|inactive|open filters|toggle filters|add filter|clear filters|sort by|more|toggle navigation|open navigation|open sidebar|close sidebar|select language|language|change language|select item|select all rows|show password|hide password|open settings|toggle theme|more options menu".split(
         "|",
       );
     const circularTrigger =
       el.matches('[aria-haspopup="dialog"]') &&
       el.querySelector("span.rounded-full.overflow-hidden");
+    if (
+      el.matches("a[href]") &&
+      el.querySelector(selector) &&
+      el.closest(rowSelector)
+    )
+      return "Row link (a)";
+    const icon = el.querySelector("svg");
     const candidates = [
       referenced,
       el.getAttribute("aria-label"),
       el.getAttribute("data-chaos-control"),
       el.getAttribute("title"),
-      el.querySelector("svg title")?.textContent,
+      icon?.getAttribute("aria-label"),
+      icon?.querySelector("title")?.textContent,
+      el.querySelector("img[alt]")?.getAttribute("alt"),
+      el.querySelector(".sr-only,[data-visually-hidden]")?.textContent,
+      el.getAttribute("data-tooltip"),
       circularTrigger
         ? undefined
         : el.matches('[id*="-status-" i]')
@@ -70,7 +81,12 @@ export function measureControls(capture: boolean | void = false) {
       el.getAttribute("name"),
       el.id,
       el.getAttribute("class"),
-      el.querySelector("svg")?.getAttribute("class"),
+      icon?.getAttribute("class"),
+      icon?.getAttribute("data-icon"),
+      icon?.getAttribute("data-lucide"),
+      el.getAttribute("data-icon"),
+      el.getAttribute("data-slot"),
+      icon?.querySelector("use")?.getAttribute("href")?.split("#")[1],
     ]
       .join(" ")
       .replace(/([a-z])([A-Z])/g, "$1 $2")
@@ -79,6 +95,29 @@ export function measureControls(capture: boolean | void = false) {
     const has = (...words: string[]) => words.some((w) => hint.includes(w));
     const role = el.getAttribute("role") ?? "";
     function infer() {
+      if (
+        el.matches('[role="checkbox"],input[type=checkbox]') &&
+        el.closest(rowSelector)
+      )
+        return "Select row";
+      if (has("languages", "language", "locale", "globe")) return "Language";
+      if (has("sidebar") || (has("panel") && has("left", "right")))
+        return "Toggle sidebar";
+      if (has("trash", "delete")) return "Delete";
+      if (has("pencil", "edit")) return "Edit";
+      if (has("bell", "notifications")) return "Notifications";
+      if (has("refresh", "reload")) return "Refresh";
+      if (has("settings", "cog", "gear")) return "Settings";
+      if (has("funnel", "sliders")) return "Filters";
+      if (has("dots", "more", "ellipsis")) return "Menu";
+      if (has("sort") || (has("arrow", "arrows") && has("up") && has("down")))
+        return "Sort";
+      if (has("plus")) return "Add";
+      if (has("copy", "clipboard")) return "Copy";
+      if (has("maximize")) return "Expand";
+      if (has("minimize")) return "Collapse";
+      if (has("download")) return "Download";
+      if (has("upload")) return "Upload";
       if (el.matches("a[href]")) return "Link";
       if (has("assignee", "assign")) return "Assignee";
       if (has("status")) return "Status";
@@ -488,7 +527,7 @@ export function measureControls(capture: boolean | void = false) {
         horizontalChecks.push({ id, name, probe: horizontal });
         view = clip();
       }
-      const rect = el.getBoundingClientRect(),
+      let rect = el.getBoundingClientRect(),
         scrolled = scrollers.some(
           ({ p, x, y }) => p.scrollLeft !== x || p.scrollTop !== y,
         );
@@ -563,15 +602,9 @@ export function measureControls(capture: boolean | void = false) {
         return true;
       }
       let center = false;
-      for (let i = 0; i < 7; i++)
-        for (let j = 0; j < 7; j++) {
-          const intercepted = hit(
-            rect.x + (rect.width * (i + 0.5)) / 7,
-            rect.y + (rect.height * (j + 0.5)) / 7,
-            true,
-          );
-          if (i === 3 && j === 3) center = intercepted;
-        }
+      const localPeers = row
+        ? [...row.querySelectorAll(selector)].filter((p) => bounds.has(p))
+        : [];
       function overlap(a: DOMRect) {
         const x = Math.max(rect.x, a.x),
           y = Math.max(rect.y, a.y);
@@ -582,18 +615,80 @@ export function measureControls(capture: boolean | void = false) {
           h: Math.max(0, Math.min(a.bottom, rect.bottom) - y),
         };
       }
-      const localPeers = row
-        ? [...row.querySelectorAll(selector)].filter((p) => bounds.has(p))
-        : [];
-      if (visibleArea)
-        for (const peer of peers.length <= 600 ? peers : localPeers) {
-          if (el.contains(peer) || peer.contains(el)) continue;
-          const part = overlap(
-            scrolled ? peer.getBoundingClientRect() : bounds.get(peer)!,
-          );
-          if (part.w > 1 && part.h > 1)
-            hit(part.x + part.w / 2, part.y + part.h / 2, false);
+      function sample() {
+        blocked.clear();
+        samples = miss = 0;
+        center = false;
+        for (let i = 0; i < 7; i++)
+          for (let j = 0; j < 7; j++) {
+            const intercepted = hit(
+              rect.x + (rect.width * (i + 0.5)) / 7,
+              rect.y + (rect.height * (j + 0.5)) / 7,
+              true,
+            );
+            if (i === 3 && j === 3) center = intercepted;
+          }
+        if (visibleArea)
+          for (const peer of peers.length <= 600 ? peers : localPeers) {
+            if (el.contains(peer) || peer.contains(el)) continue;
+            const part = overlap(
+              scrolled ? peer.getBoundingClientRect() : bounds.get(peer)!,
+            );
+            if (part.w > 1 && part.h > 1)
+              hit(part.x + part.w / 2, part.y + part.h / 2, false);
+          }
+      }
+      sample();
+      // Sticky chrome can intercept a fully visible control at a window edge.
+      // Center vertically through user-scrollable ancestors only. Preserve the
+      // horizontal probe and never manufacture access through hidden overflow.
+      if (
+        (blocked.size || miss) &&
+        inside(rect) &&
+        css.pointerEvents !== "none"
+      ) {
+        const before = rect;
+        const offsets = scrollers.map(({ p }) => p.scrollTop);
+        for (const { p } of scrollers) {
+          const root = p === document.scrollingElement;
+          const overflow = getComputedStyle(p).overflowY;
+          if (
+            p.scrollHeight <= p.clientHeight ||
+            (root
+              ? /hidden|clip/.test(overflow) ||
+                /hidden|clip/.test(getComputedStyle(document.body).overflowY)
+              : !/auto|scroll/.test(overflow))
+          )
+            continue;
+          const r = el.getBoundingClientRect();
+          const top = root ? 0 : p.getBoundingClientRect().top + p.clientTop;
+          p.scrollTo({
+            top: p.scrollTop + r.top + r.height / 2 - top - p.clientHeight / 2,
+            behavior: "instant",
+          });
         }
+        const after = el.getBoundingClientRect();
+        view = clip();
+        if (
+          el.isConnected &&
+          inside(after) &&
+          Math.abs(after.y - before.y) > 0.5 &&
+          after.width === before.width &&
+          after.height === before.height &&
+          Math.abs(after.x - before.x) < 0.5
+        ) {
+          rect = after;
+          scrolled = true;
+          sample();
+          if (!blocked.size && !miss)
+            skip("interception cleared after centering");
+        } else {
+          scrollers.forEach(({ p }, i) =>
+            p.scrollTo({ top: offsets[i], behavior: "instant" }),
+          );
+          view = clip();
+        }
+      }
       const sibling = (e: Element) =>
         !e.contains(el) &&
         !el.contains(e) &&

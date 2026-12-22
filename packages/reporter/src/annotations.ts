@@ -28,24 +28,80 @@ function draw(img: PNG, r: Rect, color: number[], fill = false) {
       img.data[i + 3] = 255;
     }
 }
-// Five rows of three bits per glyph. Numeric badges never copy application labels.
-const glyphs: Record<string, number[]> = {
-  "0": [7, 5, 5, 5, 7],
-  "1": [2, 6, 2, 2, 7],
-  "2": [7, 1, 7, 4, 7],
-  "3": [7, 1, 7, 1, 7],
-  "4": [5, 5, 7, 1, 1],
-  "5": [7, 4, 7, 1, 7],
-  "6": [7, 4, 7, 5, 7],
-  "7": [7, 1, 2, 2, 2],
-  "8": [7, 5, 7, 5, 7],
-  "9": [7, 5, 7, 1, 7],
-  "%": [5, 1, 2, 4, 5],
-  "#": [5, 7, 5, 7, 5],
-  " ": [0, 0, 0, 0, 0],
-};
 type Geometry = NonNullable<Row["geometry"]>;
-function badges(img: PNG, geometry: Geometry) {
+type Font = { widths: number[]; bitmap: PNG };
+const fonts = new WeakMap<import("playwright").Browser, Promise<Font>>();
+// Rasterize printable ASCII once in a blank browser context. No screenshot,
+// user text or session data ever enters the font renderer.
+export function annotationFont(browser: import("playwright").Browser) {
+  const cached = fonts.get(browser);
+  if (cached) return cached;
+  const font = (async () => {
+    const page = await browser.newPage();
+    try {
+      const data = await page.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 95 * 24;
+        canvas.height = 24;
+        const ctx = canvas.getContext("2d")!;
+        ctx.font = "600 15px Arial, sans-serif";
+        const widths = Array.from({ length: 95 }, (_, i) => {
+          const ch = String.fromCharCode(i + 32);
+          ctx.fillText(ch, i * 24 + 2, 17);
+          return Math.ceil(ctx.measureText(ch).width);
+        });
+        return { widths, src: canvas.toDataURL().split(",")[1] };
+      });
+      return {
+        widths: data.widths,
+        bitmap: PNG.sync.read(Buffer.from(data.src, "base64")),
+      };
+    } finally {
+      await page.close();
+    }
+  })();
+  fonts.set(browser, font);
+  font.catch(() => fonts.delete(browser));
+  return font;
+}
+const glyph = (c: string) => (/^[ -~]$/.test(c) ? c.charCodeAt(0) - 32 : 0);
+function measure(font: Font, s: string) {
+  return [...s].reduce((w, c) => w + font.widths[glyph(c)], 0);
+}
+function text(
+  img: PNG,
+  font: Font,
+  s: string,
+  x: number,
+  y: number,
+  color: number[],
+) {
+  for (const c of s) {
+    const i = glyph(c);
+    for (let dy = 0; dy < 24; dy++)
+      for (let dx = 0; dx < 24; dx++) {
+        const a =
+          font.bitmap.data[4 * (dy * font.bitmap.width + i * 24 + dx) + 3] /
+          255;
+        const px = x + dx - 2;
+        if (
+          !a ||
+          px < 0 ||
+          px >= img.width ||
+          y + dy < 0 ||
+          y + dy >= img.height
+        )
+          continue;
+        const offset = 4 * ((y + dy) * img.width + px);
+        for (let j = 0; j < 3; j++)
+          img.data[offset + j] = Math.round(
+            color[j] * a + img.data[offset + j] * (1 - a),
+          );
+      }
+    x += font.widths[i];
+  }
+}
+function badges(img: PNG, geometry: Geometry, font: Font) {
   const used: Rect[] = [];
   geometry.problems.forEach((p, i) => {
     const r = p.rect;
@@ -57,17 +113,12 @@ function badges(img: PNG, geometry: Geometry) {
       r.y + r.h <= 0
     )
       return;
-    const text =
-      "#" +
-      (i + 1) +
-      " " +
-      Math.round(p.receiver ? p.geometricCoverage : p.visiblePercent) +
-      "%";
-    const w = 8 * text.length + 6,
-      h = 16;
+    const label = "#" + (i + 1);
+    const w = measure(font, label) + 14,
+      h = 24;
     const x = Math.max(0, Math.min(img.width - w, Math.round(r.x)));
-    const y = [r.y - h - 2, r.y + r.h + 2, r.y, r.y - h * 2 - 2]
-      .map((v) => Math.round(v))
+    const y = [r.y - h - 3, r.y + r.h + 3, r.y - 2 * h - 5, r.y + r.h + h + 5]
+      .map(Math.round)
       .find(
         (v) =>
           v >= 0 &&
@@ -79,146 +130,103 @@ function badges(img: PNG, geometry: Geometry) {
     if (y === undefined) return;
     used.push({ x, y, w, h });
     for (let dy = 0; dy < h; dy++)
-      for (let dx = 0; dx < w; dx++) {
-        const px = dx - 4,
-          py = dy - 3;
-        const lit =
-          px >= 0 &&
-          py >= 0 &&
-          py < 10 &&
-          px < text.length * 8 &&
-          glyphs[text[Math.floor(px / 8)]][Math.floor(py / 2)] &
-            (4 >> Math.floor((px % 8) / 2));
-        const offset = ((dy + y) * img.width + x + dx) * 4;
+      for (let dx = 0; dx < w; dx++)
         img.data.writeUInt32BE(
-          lit ? 0xffffffff : p.receiver ? 0x98213aff : 0x10497aff,
-          offset,
+          p.receiver ? 0x98213aff : 0x10497aff,
+          4 * ((y + dy) * img.width + x + dx),
         );
-      }
+    text(img, font, label, x + 7, y, [255, 255, 255]);
   });
 }
-// Draw a caption outside the viewport so evidence never obscures a control.
-// Five columns per glyph, low bit at the top. Only safe control names are passed.
-const letters: Record<string, number[]> = {
-  A: [126, 9, 9, 9, 126],
-  B: [127, 73, 73, 73, 54],
-  C: [62, 65, 65, 65, 34],
-  D: [127, 65, 65, 34, 28],
-  E: [127, 73, 73, 73, 65],
-  F: [127, 9, 9, 9, 1],
-  G: [62, 65, 73, 73, 122],
-  H: [127, 8, 8, 8, 127],
-  I: [0, 65, 127, 65, 0],
-  J: [32, 64, 65, 63, 1],
-  K: [127, 8, 20, 34, 65],
-  L: [127, 64, 64, 64, 64],
-  M: [127, 2, 12, 2, 127],
-  N: [127, 4, 8, 16, 127],
-  O: [62, 65, 65, 65, 62],
-  P: [127, 9, 9, 9, 6],
-  Q: [62, 65, 81, 33, 94],
-  R: [127, 9, 25, 41, 70],
-  S: [38, 73, 73, 73, 50],
-  T: [1, 1, 127, 1, 1],
-  U: [63, 64, 64, 64, 63],
-  V: [31, 32, 64, 32, 31],
-  W: [63, 64, 56, 64, 63],
-  X: [99, 20, 8, 20, 99],
-  Y: [7, 8, 112, 8, 7],
-  Z: [97, 81, 73, 69, 67],
-  "0": [62, 81, 73, 69, 62],
-  "1": [0, 66, 127, 64, 0],
-  "2": [66, 97, 81, 73, 70],
-  "3": [34, 65, 73, 73, 54],
-  "4": [24, 20, 18, 127, 16],
-  "5": [39, 69, 69, 69, 57],
-  "6": [62, 73, 73, 73, 50],
-  "7": [1, 113, 9, 5, 3],
-  "8": [54, 73, 73, 73, 54],
-  "9": [38, 73, 73, 73, 62],
-  "%": [99, 19, 8, 100, 99],
-  "#": [20, 127, 20, 127, 20],
-  "-": [8, 8, 8, 8, 8],
-  ".": [0, 96, 96, 0, 0],
-  "/": [32, 16, 8, 4, 2],
-};
-export function caption(img: PNG, g: Geometry, only?: number) {
-  const width = Math.max(320, img.width),
-    limit = Math.floor((width - 24) / 12);
-  const rows: { text: string; color: number }[] = [];
-  const add = (value: string, color = 0xe7eefaff) => {
-    let text = "";
-    for (const word of value.toUpperCase().split(" ")) {
-      if (text.length + word.length + 1 > limit) {
-        rows.push({ text, color });
-        text = "";
-      }
-      text += (text ? " " : "") + word;
-    }
-    if (text) rows.push({ text, color });
-  };
+export function caption(img: PNG, g: Geometry, font: Font, only?: number) {
+  const width = Math.max(320, img.width);
   const entries = g.problems
     .map((p, i) => ({ p, i }))
-    .filter(({ i }) => only === undefined || i === only);
+    .filter(({ i }) => only === undefined || only === i);
   if (!entries.length) return img;
-  const short = (s: string) => s.split(" (")[0];
-  add("RED OVERLAP", 0xff8999ff);
-  add("BLUE VISIBLE AREA", 0x82d2ffff);
+  const white = [237, 243, 255],
+    blue = [125, 203, 255],
+    red = [255, 151, 160],
+    muted = [179, 196, 219];
+  let y = img.height + 10;
+  const lines: { s: string; x: number; y: number; color: number[] }[] = [];
+  function add(value: string, color: number[], x = 16) {
+    let s = "";
+    for (const word of value.split(" ")) {
+      if (s && measure(font, s + " " + word) > width - x - 16) {
+        lines.push({ s, x, y, color });
+        y += 21;
+        s = "";
+      }
+      s += (s ? " " : "") + word;
+    }
+    lines.push({ s, x, y, color });
+    y += 22;
+  }
+  add("Red = overlap    /    Blue = control", muted);
   const shown = entries
     .sort(
       (a, b) =>
-        Number(!!b.p.peer) - Number(!!a.p.peer) ||
-        Number(!!b.p.rect) - Number(!!a.p.rect),
+        Number(!!b.p.rect) - Number(!!a.p.rect) ||
+        Number(!!b.p.peer) - Number(!!a.p.peer),
     )
     .slice(0, 6);
   for (const { p, i } of shown) {
-    const prefix =
+    y += 7;
+    const short = (s: string) => s.split(" (")[0];
+    const title =
       "#" +
       (i + 1) +
-      " " +
+      "  " +
       short(p.name) +
-      (p.rowIndex === undefined ? "" : " ROW " + p.rowIndex);
-    add(
-      prefix +
-        " / " +
-        (p.receiver
-          ? Math.round(p.geometricCoverage) +
-            "% OVERLAP WITH " +
-            short(p.receiver) +
-            " / " +
-            Math.round(p.sampledInterception) +
-            "% HITS BLOCKED"
-          : Math.round(p.visiblePercent) + "% VISIBLE"),
-      p.receiver ? 0xffadb7ff : 0xb7e4ffff,
-    );
+      (p.rowIndex === undefined ? "" : "  /  Row " + p.rowIndex) +
+      (p.windowIndex === undefined ? "" : "  /  Window " + p.windowIndex);
+    add(title, white);
+    if (p.receiver)
+      add(
+        Math.round(p.geometricCoverage) +
+          "% overlap with " +
+          short(p.receiver) +
+          "  /  " +
+          Math.round(p.sampledInterception) +
+          "% of sampled hits blocked",
+        red,
+        24,
+      );
+    else
+      add(
+        Math.round(p.visiblePercent) +
+          "% visible  /  " +
+          p.kind.replaceAll("-", " "),
+        blue,
+        24,
+      );
   }
-  if (entries.length > shown.length)
-    add(entries.length - shown.length + " MORE IN REPORT");
-  const output = new PNG({ width, height: img.height + rows.length * 22 + 24 });
-  output.data.fill(Buffer.from([12, 22, 39, 255]));
-  PNG.bitblt(img, output, 0, 0, img.width, img.height, 0, 0);
-  rows.forEach(({ text, color }, i) => {
-    [...text].forEach((ch, j) =>
-      letters[ch]?.forEach((column, k) => {
-        for (let b = 0; b < 7; b++)
-          if (column & (1 << b))
-            for (let dy = 0; dy < 2; dy++)
-              for (let dx = 0; dx < 2; dx++)
-                output.data.writeUInt32BE(
-                  color,
-                  4 *
-                    ((img.height + 12 + i * 22 + 2 * b + dy) * width +
-                      12 +
-                      j * 12 +
-                      2 * k +
-                      dx),
-                );
-      }),
-    );
-  });
-  return output;
+  if (shown.length < entries.length) {
+    y += 6;
+    add(entries.length - shown.length + " more in report", muted);
+  }
+  const out = new PNG({ width, height: y + 12 });
+  out.data.fill(Buffer.from([12, 22, 39, 255]));
+  PNG.bitblt(
+    img,
+    out,
+    0,
+    0,
+    img.width,
+    img.height,
+    only === undefined ? 0 : Math.floor((width - img.width) / 2),
+    0,
+  );
+  for (const l of lines) text(out, font, l.s, l.x, l.y, l.color);
+  return out;
 }
-export function windowMap(width: number, height: number, g: Geometry) {
+export function windowMap(
+  width: number,
+  height: number,
+  g: Geometry,
+  font: Font,
+) {
   const img = PNG.sync.read(
     controlMap(width, height, Object.values(g.positions)),
   );
@@ -226,12 +234,13 @@ export function windowMap(width: number, height: number, g: Geometry) {
     if (p.blocker) draw(img, p.blocker, [232, 52, 76]);
     if (p.intersection) draw(img, p.intersection, [255, 80, 36], true);
   }
-  badges(img, g);
-  return PNG.sync.write(caption(img, g));
+  badges(img, g, font);
+  return PNG.sync.write(caption(img, g, font));
 }
 export function annotate(
   dir: string,
   row: Row,
+  font: Font,
   prior: { id: string; rect?: Rect }[] = [],
 ) {
   if (!row.image) return;
@@ -246,7 +255,7 @@ export function annotate(
     if (p.blocker) draw(img, p.blocker, [232, 52, 76]);
     if (p.intersection) draw(img, p.intersection, [255, 80, 36], true);
   }
-  if (row.geometry) badges(img, row.geometry);
+  if (row.geometry) badges(img, row.geometry, font);
   for (const [i, p] of hits.slice(0, 8).entries()) {
     const r = p.rect!,
       x = Math.max(0, Math.min(img.width - 160, Math.floor(r.x) - 64)),
@@ -259,7 +268,7 @@ export function annotate(
       write(
         dir,
         row.name + "-issue-" + (i + 1) + "-closeup.png",
-        caption(crop, row.geometry!, row.geometry!.problems.indexOf(p)),
+        caption(crop, row.geometry!, font, row.geometry!.problems.indexOf(p)),
       ),
     );
   }
@@ -269,7 +278,7 @@ export function annotate(
     if (position) draw(img, position, [31, 202, 118]);
   }
   row.crops = crops;
-  const described = row.geometry ? caption(img, row.geometry) : img;
+  const described = row.geometry ? caption(img, row.geometry, font) : img;
   row.annotated = write(dir, row.name + "-annotated.png", described);
   if (!row.priorImage) return;
   const annotated = join(

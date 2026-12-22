@@ -240,6 +240,6 @@ export function affected(entries: ReturnType<typeof catalog>, ref = "HEAD") {
     unmapped: files.filter((f) => !entries.some((e) => matches(e, f))),
   };
 }
-export { scan, scanProject } from "./scan.js";
+export { scan, scanProject, type ProgressHandler } from "./scan.js";
 export { readableScan } from "./scan-report.js";
 export { compareRow } from "./diagnosis.js";

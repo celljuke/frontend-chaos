@@ -60,6 +60,7 @@ export async function watchRead(
     const visible = async (s: string) =>
       page
         .locator(s)
+        .filter({ visible: true })
         .first()
         .isVisible()
         .catch(() => undefined);

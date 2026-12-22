@@ -122,7 +122,7 @@ for(const check of checks)test(check.name+" control geometry",async({browser,pag
  await page.setViewportSize({width:check.width,height:check.height})
  const response=await page.goto(new URL(path,origin).href,{waitUntil:"domcontentloaded"})
  expect(response?.ok()).toBe(true)
- await page.locator(${JSON.stringify(input.ready ?? "body")}).first().waitFor({state:"visible"})
+ await page.locator(${JSON.stringify(input.ready ?? "body")}).filter({visible:true}).first().waitFor({state:"visible"})
  expect(new URL(page.url()).pathname).toBe(new URL(path,origin).pathname)
  await page.evaluate(readyAssets,2000)
  if(check.mode){await page.locator("body").evaluate(stress,check.mode);await page.evaluate(readyAssets,2000)}

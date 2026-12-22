@@ -14,6 +14,7 @@ import {
   save,
   json,
 } from "@frontend-chaos/reporter";
+import { scanProgress } from "./scan.js";
 import { chromium } from "playwright";
 
 export function changedRoutes() {
@@ -120,6 +121,32 @@ export async function review(cmd: string, args: string[]) {
   }
   const [root, check, num] = arg.split(":");
   const dir = root.startsWith("scan-") ? ".frontend-chaos/" + root : root;
+  if (
+    cmd === "report" &&
+    !existsSync(join(dir, "report.json")) &&
+    existsSync(join(dir, "partial.json"))
+  ) {
+    const partial = JSON.parse(file(dir, "partial.json"));
+    console.log(
+      args.includes("--json")
+        ? json(partial)
+        : "Incomplete scan · " +
+            partial.completed +
+            "/" +
+            partial.total +
+            " completed · last started " +
+            partial.check +
+            "\n" +
+            partial.rows
+              .map(
+                (r: { name: string; status: string; detail: string }) =>
+                  r.name + " · " + r.status + " · " + r.detail,
+              )
+              .join("\n"),
+    );
+    process.exitCode = 2;
+    return;
+  }
   const report = JSON.parse(file(dir, "report.json")) as Awaited<
     ReturnType<typeof scan>
   >;
@@ -187,7 +214,7 @@ export async function review(cmd: string, args: string[]) {
   if (state) config.storageState = state;
   const browser = await chromium.launch();
   try {
-    const result = await scan(browser, config, raw, dir);
+    const result = await scan(browser, config, raw, dir, scanProgress);
     console.log(readableScan(result));
     process.exitCode =
       result.status === "incomplete"

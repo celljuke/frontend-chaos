@@ -79,7 +79,16 @@ describe("MCP stdio", () => {
     assert.ok(!JSON.stringify(proposed).includes("useInfiniteQuery"));
     if (process.env.FC_PROTOCOL_ONLY !== "1") {
       plan.input.screenshot = true;
-      const scan = await call("scan", plan.input);
+      const updates = [];
+      const reply = await client.callTool(
+        { name: "chaos_scan", arguments: plan.input },
+        undefined,
+        { onprogress: (p) => updates.push(p) },
+      );
+      assert.ok(!reply.isError, reply.content[0].text);
+      const scan = JSON.parse(reply.content[0].text);
+      assert.ok(updates.some((p) => p.message?.includes(scan.dir)));
+      assert.ok(updates.at(-1).message.includes("finished"));
       const image = await client.callTool({
         name: "chaos_evidence",
         arguments: { dir: scan.dir, check: "mobile" },

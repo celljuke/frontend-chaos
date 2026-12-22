@@ -132,6 +132,7 @@ export async function login(
     if (ready)
       await page
         .locator(ready)
+        .filter({ visible: true })
         .first()
         .waitFor({ state: "visible", timeout: 5000 })
         .catch(() => {

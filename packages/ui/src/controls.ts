@@ -90,6 +90,31 @@ export function measureControls() {
       skip("disabled");
       continue;
     }
+    // Skip navigation links may have full-size boxes inside a visually hidden wrapper.
+    // A normal clipped container or an unrelated actionable child is still measured.
+    if (el.matches('a[href^="#"]') && el.getAttribute("href")!.length > 1) {
+      let hiddenWrapper = false;
+      for (
+        let p = el.parentElement;
+        p && p !== document.body;
+        p = p.parentElement
+      ) {
+        const s = getComputedStyle(p);
+        if (
+          p.offsetWidth <= 1 &&
+          p.offsetHeight <= 1 &&
+          (s.clip !== "auto" || s.clipPath !== "none") &&
+          (s.position === "absolute" || s.position === "fixed")
+        ) {
+          hiddenWrapper = true;
+          break;
+        }
+      }
+      if (hiddenWrapper) {
+        skip("focus-only candidate");
+        continue;
+      }
+    }
     const css = getComputedStyle(el);
     if (
       (original.width <= 1 &&
@@ -354,6 +379,22 @@ export function measureControls() {
         cause = "Wide sidebar competes for space";
         ancestor = side;
         fix = "Consider a collapsible drawer at this width.";
+      }
+      // A small decorative icon at the edge of a field is advisory. Never
+      // discount another actionable control or an intercepted center.
+      const decorative =
+        el.matches("input") &&
+        !bad &&
+        !center &&
+        receiver &&
+        !receiver.closest(selector) &&
+        receiver.matches('svg,svg *,[aria-hidden="true"]') &&
+        inter &&
+        inter.w * inter.h <= area * 0.1 &&
+        miss <= samples * 0.15;
+      if (decorative) {
+        skip("decorative input edge candidate");
+        continue;
       }
       const confidence = bad || center ? "high" : "medium";
       const problem: Problem = {

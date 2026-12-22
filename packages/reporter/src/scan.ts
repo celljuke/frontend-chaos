@@ -1,6 +1,7 @@
 import type { Browser, Page } from "playwright";
 import { planScan, type ScanInput } from "@frontend-chaos/core";
 import { inspect, stress, summarize } from "@frontend-chaos/playwright";
+import { renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import {
   createLocalPage,
@@ -23,7 +24,21 @@ import { annotate, controlMap } from "./annotations.js";
 import { focusAudit, virtualAudit, readyAssets } from "./probes.js";
 type Check = ReturnType<typeof planScan>["checks"][number];
 type Status = "pass" | "review" | "confirmed" | "incomplete";
+export type ScanProgress = {
+  dir: string;
+  completed: number;
+  total: number;
+  check: string;
+  attempt: number;
+};
+export type ProgressHandler = (event: ScanProgress) => void | Promise<void>;
 export type Row = {
+  readiness?: {
+    reason:
+      "missing" | "hidden" | "disappeared" | "redirect" | "invalid" | "timeout";
+    matches: number;
+    timeoutMs: number;
+  };
   height?: number;
   annotated?: string;
   pair?: string;
@@ -33,7 +48,12 @@ export type Row = {
   keyboard?: Awaited<ReturnType<typeof focusAudit>>;
   list?: Awaited<ReturnType<typeof virtualAudit>>;
   network?: ReturnType<Awaited<ReturnType<typeof watchRead>>["timeline"]>;
-  reproduction?: { attempts: number; matches: number; result: string };
+  reproduction?: {
+    differences?: string[];
+    attempts: number;
+    matches: number;
+    result: string;
+  };
   causes?: { cause: string; fix: string; count: number }[];
   changes?: {
     added: string[];
@@ -63,6 +83,8 @@ export type Row = {
   repeatImage?: string;
 };
 export type ScanReport = {
+  controlGroups?: ReturnType<typeof groupControls>;
+  stopped?: { reason: string; skipped: number };
   regression?: string;
   standalone?: string;
   transitions?: string[];
@@ -192,10 +214,54 @@ async function attempt(
         return { row };
       }
     }
-    await page
-      .locator(input.ready ?? "body")
-      .first()
-      .waitFor({ state: "visible" });
+    const markers = page.locator(input.ready ?? "body");
+    const ready = markers.filter({ visible: true }).first();
+    async function unavailable(disappeared = false) {
+      const matches = await markers.count().catch(() => -1);
+      const current = new URL(page.url());
+      const reason =
+        current.origin !== url.origin || current.pathname !== url.pathname
+          ? "redirect"
+          : matches < 0
+            ? "invalid"
+            : disappeared
+              ? "disappeared"
+              : !matches
+                ? "missing"
+                : (await ready.isVisible().catch(() => false))
+                  ? "timeout"
+                  : "hidden";
+      row.readiness = {
+        reason,
+        matches: Math.max(0, matches),
+        timeoutMs: timeout,
+      };
+      row.detail = {
+        redirect: "Page changed routes. Check the session and protected path.",
+        invalid:
+          "Ready selector could not be evaluated. Check selector syntax and page availability.",
+        disappeared:
+          "Ready marker disappeared during settling. Choose a persistent marker.",
+        missing:
+          "No ready matches within " +
+          timeout +
+          " ms. Check hydration and empty states.",
+        hidden:
+          matches +
+          " ready matches, all hidden after " +
+          timeout +
+          " ms. Choose a marker visible at " +
+          check.width +
+          "px.",
+        timeout: "Ready marker changed while waiting. Check hydration timing.",
+      }[reason];
+      return { row };
+    }
+    try {
+      await ready.waitFor({ state: "visible" });
+    } catch {
+      return await unavailable();
+    }
     if (
       !input.ready &&
       !(await page.evaluate(
@@ -218,8 +284,8 @@ async function attempt(
       row.detail = "Page changed routes. Check sign-in and the requested path.";
       return { row };
     }
-    if (input.ready && !(await page.locator(input.ready).first().isVisible()))
-      return { row };
+    if (input.ready && !(await ready.isVisible()))
+      return await unavailable(true);
     if (input.expect && !check.stress) {
       row.detail = "Expected element missing after the ready marker.";
       const target = page.locator(input.expect);
@@ -394,11 +460,49 @@ export async function scanProject(config: ProjectConfig, input: ScanInput) {
   }
   return project;
 }
+// Group only the same measured control, mechanism and receiver. Preserve the
+// exact row index so distinct neighboring controls cannot silently merge.
+export function groupControls(rows: Row[]) {
+  const groups = new Map<
+    string,
+    {
+      name: string;
+      kind: string;
+      cause: string;
+      receiver?: string;
+      checks: string[];
+      widths: number[];
+      intermittent: number;
+      example: string;
+    }
+  >();
+  for (const row of rows) {
+    for (const [index, p] of (row.geometry?.problems ?? []).entries()) {
+      const key = JSON.stringify([p.id, p.kind, p.cause, p.receiver]);
+      const g = groups.get(key) ?? {
+        name: p.name,
+        kind: p.kind,
+        cause: p.cause,
+        receiver: p.receiver,
+        checks: [] as string[],
+        widths: [] as number[],
+        intermittent: 0,
+        example: row.name + ":" + (index + 1),
+      };
+      g.checks.push(row.name);
+      if (!g.widths.includes(row.width)) g.widths.push(row.width);
+      if (row.reproduction?.result === "intermittent") g.intermittent++;
+      groups.set(key, g);
+    }
+  }
+  return [...groups.values()].sort((a, b) => b.checks.length - a.checks.length);
+}
 export async function scan(
   browser: Browser,
   config: ProjectConfig,
   raw: unknown,
   baseline?: string,
+  progress?: ProgressHandler,
 ) {
   const { input, checks, automatic } = planScan(raw);
   let breakpoints: number[] | undefined;
@@ -432,7 +536,42 @@ export async function scan(
         });
     }
   }
+  const limit = input.readyFailureLimit ?? 3;
+  let failures = 0;
+  let stopped: ScanReport["stopped"];
+  const partial = join(dir, "partial.json");
+  if (!input.path.includes("?") && !input.api?.includes("?") && !input.text)
+    save(join(dir, "plan.json"), json(input));
+  const notify = async (check: string, attempt: number) => {
+    const event = {
+      dir,
+      completed: rows.length,
+      total: checks.length,
+      check,
+      attempt,
+    };
+    if (attempt === 1) {
+      const summary = rows.map(
+        ({ name, width, status, detail, readiness, reproduction, image }) => ({
+          name,
+          width,
+          status,
+          detail,
+          readiness,
+          reproduction,
+          image,
+        }),
+      );
+      save(
+        partial + ".tmp",
+        JSON.stringify({ ...event, status: "incomplete", rows: summary }),
+      );
+      renameSync(partial + ".tmp", partial);
+    }
+    await progress?.(event);
+  };
   for (const check of checks) {
+    await notify(check.name, 1);
     const result = await attempt(
       browser,
       project,
@@ -470,9 +609,14 @@ export async function scan(
     }
     const row = result.row;
     if (result.mismatch !== undefined) {
+      await notify(check.name, 2);
       const again = await attempt(browser, project, dir, input, check, 1);
       row.repeatImage = again.row.image;
-      if (again.mismatch === result.mismatch) {
+      if (again.row.status === "incomplete") {
+        row.status = "incomplete";
+        row.readiness = again.row.readiness;
+        row.detail = "Repeat incomplete. " + again.row.detail;
+      } else if (again.mismatch === result.mismatch) {
         row.status = "confirmed";
         row.detail =
           "The declared text assertion failed identically in two fresh contexts.";
@@ -481,31 +625,60 @@ export async function scan(
           "The text mismatch did not repeat identically. Investigate timing.";
     }
     if (row.geometry) {
-      const signature = (r: Row) =>
-        JSON.stringify([
-          r.geometry?.problems.map((p) => [
-            p.id,
-            p.kind,
-            p.receiver,
-            p.centerIntercepted,
-          ]),
-          r.findings?.map((f) => [f.kind, f.selector]),
-          r.status,
-        ]);
+      // Compare evidence as sets in a consistent order. The first check supplies
+      // the baseline even when an intermediate attempt changes the page.
+      const signature = (r: Row) => ({
+        controls: JSON.stringify(
+          r.geometry?.problems
+            .map((p) =>
+              JSON.stringify([p.id, p.kind, p.receiver, p.centerIntercepted]),
+            )
+            .sort(),
+        ),
+        layout: JSON.stringify(
+          r.findings
+            ?.map((f) => JSON.stringify([f.kind, f.selector, f.count]))
+            .sort(),
+        ),
+        focus: JSON.stringify(r.keyboard?.issues),
+        list: JSON.stringify(r.list?.issues),
+        assets: JSON.stringify([
+          r.assets?.stable,
+          r.assets?.failed,
+          r.assets?.pending,
+        ]),
+        status: r.status,
+      });
+      const initial = signature(row);
+      const differences = new Set<string>();
       const repeat =
         input.repeat ??
         (row.geometry.problems.some((p) => p.confidence === "high") ? 2 : 1);
       if (repeat > 1) {
+        let attemptsMade = 1;
         let matches = 1,
           failed = false;
         for (let i = 1; i < repeat; i++) {
+          await notify(check.name, i + 1);
           const next = await attempt(browser, project, dir, input, check, i);
+          attemptsMade++;
           row.repeatImage ??= next.row.image;
-          if (next.row.status === "incomplete") failed = true;
-          else if (signature(row) === signature(next.row)) matches++;
+          if (next.row.status === "incomplete") {
+            failed = true;
+            row.readiness = next.row.readiness;
+            row.detail = "Repeat incomplete. " + next.row.detail;
+            break;
+          }
+          const observed = signature(next.row);
+          const changed = (
+            Object.keys(initial) as (keyof typeof initial)[]
+          ).filter((k) => initial[k] !== observed[k]);
+          if (!changed.length) matches++;
+          for (const k of changed) differences.add(k);
         }
         row.reproduction = {
-          attempts: repeat,
+          differences: [...differences],
+          attempts: attemptsMade,
           matches,
           result: failed
             ? "incomplete"
@@ -516,8 +689,11 @@ export async function scan(
                 : "reproduced",
         };
         if (failed) row.status = "incomplete";
-        else if (matches !== repeat) row.status = "review";
-        else if (row.geometry.problems.some((p) => p.confidence === "high"))
+        else if (matches !== repeat) {
+          row.status = "review";
+          row.detail +=
+            " Repeat varied in " + [...differences].join(", ") + ".";
+        } else if (row.geometry.problems.some((p) => p.confidence === "high"))
           row.status = "confirmed";
       }
     }
@@ -548,6 +724,18 @@ export async function scan(
     }
     if (row.image && row.geometry) annotate(dir, row, old?.geometry?.problems);
     rows.push(row);
+    save(join(dir, "check-" + row.name + ".json"), json(row));
+    failures = row.readiness ? failures + 1 : 0;
+    if (limit && failures >= limit && rows.length < checks.length) {
+      stopped = {
+        reason:
+          "Stopped after " +
+          failures +
+          " consecutive readiness failures. Check the ready marker or set readyFailureLimit to 0 for full coverage.",
+        skipped: checks.length - rows.length,
+      };
+      break;
+    }
     if (
       check === checks.at(-1) &&
       (input.depth === "deep" || input.maxProbes)
@@ -584,6 +772,8 @@ export async function scan(
         ? "review"
         : "pass";
   const report: ScanReport = {
+    stopped,
+    controlGroups: groupControls(rows),
     transitions: [...transitions],
     dir,
     rows,
@@ -619,9 +809,16 @@ export async function scan(
       geometrySpec(rows, input, project.origin, !!project.storageState, true)!,
     );
   }
-  if (!input.path.includes("?") && !input.api?.includes("?") && !input.text)
-    save(join(dir, "plan.json"), json(input));
-  save(join(dir, "report.json"), json(report));
   save(join(dir, "report.html"), renderScan(report));
+  save(join(dir, "report.json.tmp"), json(report));
+  renameSync(join(dir, "report.json.tmp"), join(dir, "report.json"));
+  unlinkSync(partial);
+  await progress?.({
+    dir,
+    completed: rows.length,
+    total: checks.length,
+    check: stopped ? "stopped" : "finished",
+    attempt: 0,
+  });
   return report;
 }

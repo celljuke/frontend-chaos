@@ -30,6 +30,7 @@ import {
 } from "@frontend-chaos/core";
 import {
   description,
+  type ProgressHandler,
   scan,
   readProject,
   verifyProject,
@@ -47,7 +48,7 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "0.10.0" },
+    { name: "frontend-chaos", version: "0.10.1" },
     {
       instructions:
         "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -150,12 +151,12 @@ export async function start() {
     name: string,
     description: string,
     inputSchema: T,
-    fn: (args: z.output<z.ZodObject<T>>) => unknown,
+    fn: (args: z.output<z.ZodObject<T>>, progress: ProgressHandler) => unknown,
   ) {
     server.registerTool(
       "chaos_" + name,
       { description, inputSchema: z.object(inputSchema) },
-      async (args: unknown) => {
+      async (args: unknown, extra) => {
         if (busy)
           return {
             isError: true,
@@ -164,12 +165,36 @@ export async function start() {
             ],
           };
         busy = true;
+        let sequence = 0;
+        const progress: ProgressHandler = async (e) => {
+          const progressToken = extra._meta?.progressToken;
+          if (progressToken === undefined) return;
+          await extra
+            .sendNotification({
+              method: "notifications/progress",
+              params: {
+                progressToken,
+                progress: ++sequence,
+                message:
+                  e.completed +
+                  "/" +
+                  e.total +
+                  " complete · " +
+                  e.check +
+                  " · " +
+                  e.dir,
+              },
+            })
+            .catch(() => {});
+        };
         try {
           return {
             content: [
               {
                 type: "text",
-                text: json(await fn(z.object(inputSchema).parse(args))),
+                text: json(
+                  await fn(z.object(inputSchema).parse(args), progress),
+                ),
               },
             ],
           };
@@ -190,7 +215,11 @@ export async function start() {
     { ...scanShape, source: z.string().max(50000).optional() },
     (args) => proposeScan(args),
   );
-  async function executeScan(args: ScanInput, prior?: string) {
+  async function executeScan(
+    args: ScanInput,
+    prior?: string,
+    progress?: ProgressHandler,
+  ) {
     if (prior !== undefined && !scans.has(prior))
       throw Error("Choose a scan from this server session.");
     const { input } = planScan(args);
@@ -199,6 +228,7 @@ export async function start() {
       project ?? { origin },
       input,
       prior,
+      progress,
     );
     const brief = [...report.rows]
       .sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
@@ -221,6 +251,9 @@ export async function start() {
     // Keep the full evidence local even for pages with hundreds of groups.
     return {
       ...report,
+      controlGroups: report.controlGroups?.slice(0, 20),
+      totalControlGroups: report.controlGroups?.length,
+      stopped: report.stopped,
       rows: report.rows.map((row) => ({
         ...row,
         geometry: row.geometry
@@ -252,7 +285,7 @@ export async function start() {
           "Prior scan dir from this server session. Repeat the identical plan.",
         ),
     },
-    ({ compare, ...args }) => executeScan(args, compare),
+    ({ compare, ...args }, progress) => executeScan(args, compare, progress),
   );
   tool(
     "fixture",
@@ -319,16 +352,17 @@ export async function start() {
     "keyboard",
     "Inspect Tab, reverse focus and potential focus traps on a local page. Only request dialog activation with explicit approval on an anonymous synthetic fixture.",
     scanShape,
-    (args) => executeScan({ ...args, keyboard: true }),
+    (args, progress) =>
+      executeScan({ ...args, keyboard: true }, undefined, progress),
   );
   for (const name of ["reproduce", "verify_fix"]) {
     tool(
       name,
       "Rerun the saved scan in fresh contexts and compare. Requires authorization for the original session and screenshots.",
       { dir: id },
-      async ({ dir }) => {
+      async ({ dir }, progress) => {
         const { input } = recent(dir);
-        return executeScan(input, dir);
+        return executeScan(input, dir, progress);
       },
     );
   }
@@ -402,7 +436,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "0.10.0",
+      version: "0.10.1",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),

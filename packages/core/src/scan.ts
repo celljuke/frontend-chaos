@@ -8,6 +8,7 @@ export const scanShape = {
     .enum(["quick", "standard", "deep", "mobile", "tablet", "desktop"])
     .optional(),
   height: z.number().int().min(240).max(2160).optional(),
+  readyFailureLimit: z.number().int().min(0).max(20).optional(),
   repeat: z.number().int().min(1).max(5).optional(),
   keyboard: z.boolean().optional(),
   activation: z

@@ -11,6 +11,21 @@ import {
 import { discover } from "./workspace.js";
 import { login, logout } from "./login.js";
 
+export const scanProgress: import("@frontend-chaos/reporter").ProgressHandler =
+  (event) => {
+    console.error(
+      "[" +
+        event.completed +
+        "/" +
+        event.total +
+        " complete] " +
+        event.check +
+        (event.attempt > 1 ? " · attempt " + event.attempt : "") +
+        " · " +
+        event.dir,
+    );
+  };
+
 export async function workflow(command: string, args: string[]) {
   if (command === "logout") {
     if (args.length) throw Error("logout takes no arguments");
@@ -64,6 +79,7 @@ export async function workflow(command: string, args: string[]) {
             "depth",
             "height",
             "max-probes",
+            "ready-failure-limit",
             "repeat",
             "max-rows",
             "fault",
@@ -148,6 +164,9 @@ export async function workflow(command: string, args: string[]) {
           flags.has("controls-only"),
         depth: opt("depth"),
         height: opt("height") ? Number(opt("height")) : undefined,
+        readyFailureLimit: opt("ready-failure-limit")
+          ? Number(opt("ready-failure-limit"))
+          : undefined,
         maxProbes: opt("max-probes") ? Number(opt("max-probes")) : undefined,
         repeat: opt("repeat") ? Number(opt("repeat")) : undefined,
         keyboard: flags.has("keyboard"),
@@ -185,7 +204,13 @@ export async function workflow(command: string, args: string[]) {
   await scanProject(config, input);
   const browser = await chromium.launch();
   try {
-    const report = await scan(browser, config, input, opt("compare"));
+    const report = await scan(
+      browser,
+      config,
+      input,
+      opt("compare"),
+      scanProgress,
+    );
     console.log(flags.has("json") ? json(report) : readableScan(report));
     process.exitCode =
       report.status === "incomplete"

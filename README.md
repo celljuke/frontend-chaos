@@ -4,7 +4,7 @@
 
 **Find unreachable controls, reproduce network failures and keep the regression test.**
 
-[Interaction testing in 0.10.0](#interaction-testing-in-0100) · [Try the local lab](http://127.0.0.1:4173/lab/actions/broken)
+[Control evidence in 0.11.0](#control-evidence-in-0110) · [Interaction testing in 0.10.0](#interaction-testing-in-0100) · [Try the local lab](http://127.0.0.1:4173/lab/actions/broken)
 
 When someone searches for Paris, then London, what happens if Paris returns last? Frontend Chaos pauses individual requests, delivers controlled responses and checks what the user sees. Run it from a terminal, a coding agent or an existing Playwright suite. No model API key or hosted service is required by the runner.
 
@@ -117,6 +117,34 @@ npx frontend-chaos report scan-ID --json
 - Control patterns group structural targets by symptom, suspected cause and receiver. Repeated rows with different DOM paths stay separate. Control agreement across attempts can differ from the whole check when layout, assets, list or keyboard evidence changes. Review the examples before counting defects.
 - Inspect suppressed counts for focus-only navigation and small decorative input icons. Verify keyboard reachability separately. Start a fresh baseline when upgrading from 0.10.0 because the measurement rules changed.
 
+## Control evidence in 0.11.0
+
+For a list that reuses DOM nodes, use a stable numeric row marker such as `data-index`. Start with a small set of widths and a synthetic dataset.
+
+```sh
+npx frontend-chaos scan /inbox --ready='[data-index]' --profiles=desktop,expand --widths=320,1024,1280 --virtualized --max-rows=50 --repeat=2 --controls-only
+```
+
+In Cursor, Claude Code or Codex, ask the agent to call `chaos_plan` and then `chaos_scan` with this input after checking the local origin.
+
+```json
+{
+  "path": "/inbox", "ready": "[data-index]",
+  "profiles": ["desktop", "expand"], "widths": [320, 1024, 1280],
+  "virtualized": true, "maxRows": 50, "repeat": 2, "controlsOnly": true
+}
+```
+
+1. **Inspect the affected row.** Open the sampled windows in the HTML report. Each attempt saves separate JSON for every visited offset, including visible row bounds, control measurements, hit tests and scroll probes. Repeated observations share a summary by structural slot, symptom, suspected cause and receiver. The raw files preserve each occurrence. Numeric row indexes distinguish recycled nodes. Changing list order can change their meaning.
+2. **Check the receiver.** A status button can lose clicks along its edge to an avatar even when its center works. Look for `peer`, the receiver rectangle and the intersection. The scanner checks interactive siblings inside clickable rows. It uses accessible labels, associated labels and role hints with an allowlist for display names. For custom controls, add semantics or `data-chaos-control="Assignee"`. Unknown text falls back to a generic control type.
+3. **Check the available space.** Horizontal probes record initial and maximum-scroll rectangles, actual offsets, horizontal visibility and center hit. A control reachable at an intermediate offset can pass even if the far end hides it. A suspected sidebar constraint includes the panel width, viewport share and remaining column width. Validate the cause in the component.
+4. **Read the verdict.** A high-confidence control failure must recur on every completed attempt for confirmation. An unrelated change in focus, assets or layout can make the overall repeat intermittent while `controlsStatus` remains confirmed. An incomplete repeat cannot confirm the control.
+5. **Inspect the image.** Red badges show geometric overlap and blue badges show visible area. Numbers refer to that image's problem list. Crowded or off-screen controls may lack badges. Use `chaos_evidence` with `variant: "window"`, a zero-based `index` and a one-based `attempt` for a sampled window map when images were enabled and the window had findings. Maps use numeric geometry. Generated Playwright tests revisit the first attempt's offsets. Review these against stable synthetic rows before CI.
+
+For network checks, supply a specific `errorMarker` and `loading` selector. After a successful delayed read or retry, the runner samples the UI at settle and again about 125 and 375 ms later. A cleared alert can pass. A persistent explicit error, generic alert, lingering loader or uncertain reading requires review. A generic alert alone cannot establish a backend failure. These samples cannot rule out later changes.
+
+Start a fresh baseline after upgrading because control identities and layout comparisons have changed.
+
 ## Interaction testing in 0.10.0
 
 A menu can receive the click meant for a neighboring button. A narrow sidebar can leave a toolbar visible in the DOM but impossible to reach. Start with a reproducible example from the local playground. Run these commands from this checkout after building, in two terminals.
@@ -136,7 +164,7 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 > Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
 
-After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 0.10.0 registers 27 tools. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 0.11.0 registers 27 tools. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
 | MCP tool | Input and purpose |
 | --- | --- |
@@ -169,7 +197,7 @@ npx frontend-chaos scan --changed --plan
 
 ### Interpret a hit
 
-The scanner measures a 7 × 7 grid, center point and intersections between eligible peer controls on pages with up to 600 peers. It adjusts scroll positions, checks clipping ancestors and restores offsets. **Geometric coverage** is the largest sampled receiver's rectangle intersecting the target as a percentage of target area. **Sampled interception** counts missed points in the visible sampling grid. Neither number measures a user's actual click history. Check partially covered controls even if the center works.
+The scanner measures a 7 × 7 grid, center point and intersections between eligible peer controls on pages with up to 600 peers. On larger pages, intersection probes focus on peers in the same marked row. It adjusts scroll positions, checks clipping ancestors and restores offsets. **Geometric coverage** is the selected receiver's rectangle intersecting the target as a percentage of target area. **Sampled interception** counts missed points in the visible sampling grid. Neither number measures a user's actual click history. Check partially covered controls even if the center works.
 
 Repeated high-confidence interception and unreachable bounds can produce a confirmed result. Disabled controls, inactive panels, intentional truncation candidates and focus-only links get separate treatment. Inspect the skipped counts, raw measurements and keyboard results before accepting a repair. Browser hit testing is limited to the current document. Shadow trees, iframes, custom canvas controls and animated overlays need targeted tests.
 
@@ -234,7 +262,7 @@ npx frontend-chaos scan --from=orders.json
 npx frontend-chaos scan --from=orders.json --compare=.frontend-chaos/scan-ID
 ```
 
-To compare images, add `--screenshot` and any required `--mask=SELECTOR` options when **creating** the plan. Keep both local directories. The report links to the previous screenshot. A baseline requires a matching 0.9 report with the same origin, session path and parsed input. Use the same test data. Matching uses profile, issue kind and structural selector. Inspect new and missing groups after DOM changes or list reordering. Confirm repairs with the original regression test. An incomplete run cannot establish a fix.
+To compare images, add `--screenshot` and any required `--mask=SELECTOR` options when **creating** the plan. Keep both local directories. The report links to the previous screenshot. A baseline requires a compatible report with the same origin, session path and parsed input. Use the same test data. Matching uses profile, issue kind and structural selector. Inspect new and missing groups after DOM changes or list reordering. Confirm repairs with the original regression test. An incomplete run cannot establish a fix.
 
 **Cursor, Claude Code and Codex.** Run `chaos_scan`, then request the MCP prompt `chaos_diagnose` with the returned `dir` in a client that supports prompts. It provides up to five groups per profile from one of the ten most recent scans in that server session. The scan tool returns up to ten groups per profile with omitted counts. The full list stays in the local JSON and HTML report. The coding agent reviews source and proposes a test. The CLI provides local rules and does not call an AI service. In clients without prompts, ask the agent directly:
 

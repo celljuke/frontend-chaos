@@ -186,9 +186,11 @@ export async function virtualAudit(
   ) => void,
 ) {
   const setup = await page.evaluateHandle(() => {
-    const item = document.querySelector(
-      "[data-index],[aria-rowindex],[data-chaos-row]",
-    );
+    const item = [
+      ...document.querySelectorAll(
+        "[data-index],[aria-rowindex],[data-chaos-row]",
+      ),
+    ].find((el) => el.getClientRects().length);
     for (let p = item?.parentElement; p; p = p.parentElement)
       if (
         /auto|scroll/.test(getComputedStyle(p).overflowY) &&
@@ -254,7 +256,7 @@ export async function virtualAudit(
         if (j && r.top > frame.rows[j - 1].bottom + 32)
           issues.add("Possible blank gap");
       });
-      const geometry = await page.evaluate(measureControls);
+      const geometry = await page.evaluate(measureControls, true);
       onWindow?.(i, frame, geometry);
       for (const msg of geometry.errors) issues.add(msg);
       if (frame.end) break;

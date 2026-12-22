@@ -73,6 +73,14 @@ export function geometrySpec(
       height: r.height ?? 800,
       mode: r.mode,
       counts: r.geometry!.counts,
+      windows: (r.windowFiles ?? [])
+        .filter((w) => w.attempt === 1)
+        .map((w) => ({
+          offset: w.offset,
+          ids: r
+            .geometry!.problems.filter((p) => p.windowIndex === w.index)
+            .map((p) => p.id),
+        })),
       targets: r
         .geometry!.problems.filter((p) => p.windowIndex === undefined)
         .map((p) => ({
@@ -95,7 +103,7 @@ export function geometrySpec(
   return `// Review route and ready selector. Use a local synthetic fixture for dynamic lists.
 import {test,expect} from "@playwright/test"
 ${functions}
-const checks${typed ? ":Array<{name:string,width:number,height:number,mode?:string,counts:Record<string,number>,targets:{id:string,kind:string}[]}>" : ""}=${JSON.stringify(cases, null, 2)}
+const checks${typed ? ":Array<{name:string,width:number,height:number,mode?:string,counts:Record<string,number>,windows:Array<{offset:number,ids:string[]}>,targets:{id:string,kind:string}[]}>" : ""}=${JSON.stringify(cases, null, 2)}
 test.use({serviceWorkers:"block",...(process.env.CHAOS_STORAGE_STATE?{storageState:process.env.CHAOS_STORAGE_STATE}:{})})
 for(const check of checks)test(check.name+" control geometry",async({browser,page:fixture,baseURL})=>{
  const override=process.env.CHAOS_ORIGIN||(process.env.BASE_URL==="/"?undefined:process.env.BASE_URL)||baseURL
@@ -132,6 +140,22 @@ for(const check of checks)test(check.name+" control geometry",async({browser,pag
  for(const [kind,n] of Object.entries(check.counts))expect(result.counts[kind]??0,kind+" disappeared").toBeGreaterThanOrEqual(n)
  for(const target of check.targets)expect(result.ids,target.kind+" moved or disappeared").toContain(target.id)
  expect(result.errors).toEqual([])
+ for(const window of check.windows){
+  await page.evaluate(async offset=>{
+   const item=[...document.querySelectorAll("[data-index],[aria-rowindex],[data-chaos-row]")].find(el=>el.getClientRects().length)
+   if(!item)throw Error("List marker missing")
+   let root=document.scrollingElement
+   for(let p=item.parentElement;p;p=p.parentElement){
+    if(/auto|scroll/.test(getComputedStyle(p).overflowY)&&p.scrollHeight>p.clientHeight){root=p;break}
+   }
+   if(!root)throw Error("List scroller missing")
+   root.scrollTo({top:offset,behavior:"instant"})
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+  },window.offset)
+  const later=await page.evaluate(measureControls)
+  for(const id of window.ids)expect(later.ids,"Virtual control moved or disappeared").toContain(id)
+  expect(later.errors,"List offset "+window.offset).toEqual([])
+ }
  }finally{if(page!==fixture)await page.close()}
 })
 `;

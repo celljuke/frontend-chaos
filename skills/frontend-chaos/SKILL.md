@@ -144,6 +144,13 @@ Review the viewport table, geometry warnings and screenshots. Only suppress an i
 
 For missing tools, check the version from chaos_catalog and run doctor. A fresh probe or a cached index alone cannot prove editor availability. Preview update --agent=cursor --dry-run. If approved, refresh the registration using update --agent=cursor --refresh-mcp and verify chaos_plan and chaos_scan in a fresh chat. Preserve custom commands and other servers.
 
+## Control evidence in 0.11.0
+
+- For a recycled list, choose a visible loaded marker, virtualized true, bounded maxRows and repeat 2. Use stable numeric row indexes. Inspect windowFiles, including later attempts. Use offset pagination for controls, horizontalChecks and windowFiles. Keep raw window JSON local. With image permission use chaos_evidence variant window, zero-based index and one-based attempt. Badge numbers refer to the matching window geometry. Red shows geometric overlap and blue shows visible area.
+- Report patterns by component and cause with example rows and widths. Separate controlsStatus from whole-check stability. Check peer rectangles inside clickable rows even when the center works. Verify maximum scroll offsets, center hit, remaining content width and sidebar share before suggesting layout repairs. Treat inferred causes as hypotheses.
+- For retries distinguish a matching successful response from UI recovery. Use a specific errorMarker when available. Inspect the settled and follow-up samples. Distinguish transient alerts from persistent errors, loading and unverified generic alerts.
+- Use fresh baselines for this version. Review exported list offsets against deterministic fixtures before accepting a fix.
+
 ## Scan progress and readiness in 0.10.1
 
 Choose a persistent ready selector that has a visible match at each width. Include an empty-state alternative only when appropriate. Three consecutive readiness failures stop the scan by default. Inspect readiness.reason, matches and skipped checks before changing readyFailureLimit. If the client times out, inspect the existing scan directory for report.json or partial.json before launching another run. Never treat unfinished checks as passed. Report grouped control patterns separately from the number of checks. Check reproduction.differences and per-control agreement when fresh contexts disagree. Start a new baseline after upgrading the measurement engine.

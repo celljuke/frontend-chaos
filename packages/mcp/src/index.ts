@@ -400,21 +400,26 @@ export async function start() {
             "annotated",
             "closeup",
             "paired-closeup",
+            "window",
             "comparison",
             "original",
             "before",
             "repeat",
           ])
           .default("annotated"),
-        index: z.number().int().min(0).max(7).default(0),
+        index: z.number().int().min(0).max(60).default(0),
+        attempt: z.number().int().min(1).max(5).default(1),
       }),
     },
-    async ({ dir, check, variant, index }) => {
+    async ({ dir, check, variant, index, attempt }) => {
       const row = recent(dir).report.rows.find((r) => r.name === check);
       const file =
         row &&
         {
           annotated: row.annotated,
+          window: row.windowFiles?.find(
+            (w) => w.attempt === attempt && w.index === index,
+          )?.map,
           original: row.image,
           comparison: row.pair,
           closeup: row.crops?.[index],

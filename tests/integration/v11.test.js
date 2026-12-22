@@ -119,6 +119,10 @@ test("later virtual windows retain full metrics and repeated failures", async (t
   expect(row.windowFiles.some((f) => f.attempt === 2)).toBe(true);
   const raw = JSON.parse(readFileSync(join(r.dir, w.file), "utf8"));
   expect(raw.geometry.problems).toHaveLength(9);
+  expect(raw.geometry.observations).toHaveLength(9);
+  const exported = readFileSync(join(r.dir, r.regression), "utf8");
+  expect(exported).toContain(row.geometry.problems[8].id);
+  expect(exported).toContain("window.offset");
   expect(raw.geometry.horizontalChecks).toHaveLength(9);
   expect(row.geometry.problems).toHaveLength(9);
   expect(row.geometry.problems[8]).toMatchObject({

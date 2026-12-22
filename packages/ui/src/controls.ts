@@ -1,5 +1,5 @@
 // Serialized into the browser, including standalone exports. Never persist page text.
-export function measureControls() {
+export function measureControls(capture: boolean | void = false) {
   const selector =
     'button,input,select,textarea,[role="button"],[role="checkbox"],[role="switch"],[role="radio"],[role="menuitem"],[role="tab"],[role="combobox"],[role="link"],[aria-haspopup]:not([aria-haspopup="false"]),[data-chaos-control],[data-radix-collection-item][tabindex],a[href],summary,[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
   const counts: Record<string, number> = {},
@@ -28,11 +28,11 @@ export function measureControls() {
       referenced ||
       el.getAttribute("aria-label") ||
       el.getAttribute("data-chaos-control") ||
+      el.getAttribute("title") ||
       hint ||
-      (el.getAttribute("title") ??
-        (el instanceof HTMLInputElement
-          ? el.labels?.[0]?.textContent
-          : el.textContent) ??
+      ((el instanceof HTMLInputElement
+        ? el.labels?.[0]?.textContent
+        : el.textContent) ??
         "");
     const safe = name.trim().replace(/\s+/g, " ");
     return /^(change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content)$/i.test(
@@ -129,6 +129,18 @@ export function measureControls() {
     !e.closest('[aria-hidden="true"],[inert]');
   const peers = elements.filter(visible);
   const bounds = new Map(peers.map((e) => [e, e.getBoundingClientRect()]));
+  const observations: {
+    id: string;
+    name: string;
+    rowIndex?: number;
+    original: Box;
+    measured: Box;
+    visiblePercent: number;
+    scrolled: boolean;
+    centerIntercepted: boolean;
+    sampledInterception: number;
+    samples: number;
+  }[] = [];
   const positions: Record<string, Box> = {};
   let scrollable = 0,
     evaluated = 0;
@@ -264,8 +276,18 @@ export function measureControls() {
         // Programmatic scrolling can move overflow:hidden containers that users cannot scroll.
         for (const { p, x, y } of scrollers) {
           const s = getComputedStyle(p);
-          if (/hidden|clip/.test(s.overflowX)) p.scrollLeft = x;
-          if (/hidden|clip/.test(s.overflowY)) p.scrollTop = y;
+          if (
+            /hidden|clip/.test(s.overflowX) ||
+            (p === document.scrollingElement &&
+              /hidden|clip/.test(getComputedStyle(document.body).overflowX))
+          )
+            p.scrollTo({ left: x, behavior: "instant" });
+          if (
+            /hidden|clip/.test(s.overflowY) ||
+            (p === document.scrollingElement &&
+              /hidden|clip/.test(getComputedStyle(document.body).overflowY))
+          )
+            p.scrollTo({ top: y, behavior: "instant" });
         }
         view = clip();
       }
@@ -445,6 +467,19 @@ export function measureControls() {
       const obstruction = receiver?.getBoundingClientRect(),
         inter = obstruction && overlap(obstruction);
       const pct = (a: number) => Math.round(1000 * a) / 10;
+      if (capture)
+        observations.push({
+          id,
+          name,
+          rowIndex,
+          original: box(original),
+          measured: box(rect),
+          scrolled,
+          visiblePercent: pct(visibleArea / area),
+          centerIntercepted: center,
+          samples,
+          sampledInterception: samples ? pct(miss / samples) : 0,
+        });
       const bad = !inside(rect);
       if (!bad && !receiver && !miss && css.pointerEvents !== "none") {
         if (outside) scrollable++;
@@ -639,6 +674,7 @@ export function measureControls() {
     scrollable,
     suppressed,
     evaluated,
+    observations,
     positions,
     horizontalChecks,
   };

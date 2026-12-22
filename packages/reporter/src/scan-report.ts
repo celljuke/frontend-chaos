@@ -2,6 +2,7 @@ import type { ScanReport, Row } from "./scan.js";
 import { escape } from "./visual.js";
 function notes(row: Row) {
   const list = [row.detail];
+  if (row.controlsStatus) list.push("controls " + row.controlsStatus);
   if (row.newClips !== undefined)
     list.push("Newly clipped elements: " + row.newClips);
   if (row.viewport)

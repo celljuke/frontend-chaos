@@ -709,6 +709,7 @@ export async function scan(
           p.id,
           p.kind,
           p.receiverPath ?? p.receiver,
+          p.confidence,
           p.centerIntercepted,
           p.cause,
         ]);

@@ -5,6 +5,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { serve } from "../../dist/apps/playground/server.js";
 describe("MCP stdio", () => {
   let server;
+  const wire = [];
   const client = new Client({ name: "test", version: "1" });
   beforeAll(async () => {
     server = await serve();
@@ -13,6 +14,13 @@ describe("MCP stdio", () => {
       args: ["src/cli.js", "mcp"],
       env: { ...process.env, CHAOS_ORIGIN: server.origin },
     });
+    // The SDK queues progress callbacks as microtasks but retires their
+    // token synchronously on a reply in the same chunk. Verify wire order.
+    transport.onmessage = (message) => {
+      if (message.method === "notifications/progress")
+        wire.push(message.params.message);
+      else if ("result" in message) wire.push("reply");
+    };
     await client.connect(transport);
   });
   afterAll(async () => {
@@ -79,6 +87,7 @@ describe("MCP stdio", () => {
     assert.ok(!JSON.stringify(proposed).includes("useInfiniteQuery"));
     if (process.env.FC_PROTOCOL_ONLY !== "1") {
       plan.input.screenshot = true;
+      wire.length = 0;
       const updates = [];
       const reply = await client.callTool(
         { name: "chaos_scan", arguments: plan.input },
@@ -87,6 +96,11 @@ describe("MCP stdio", () => {
       );
       assert.ok(!reply.isError, reply.content[0].text);
       const scan = JSON.parse(reply.content[0].text);
+      assert.equal(wire.at(-1), "reply");
+      assert.ok(
+        wire.at(-2)?.includes("finished") && wire.at(-2)?.includes(scan.dir),
+        JSON.stringify(wire),
+      );
       const digest = await call("investigate", {
         dir: scan.dir,
         summaryOnly: true,
@@ -94,7 +108,7 @@ describe("MCP stdio", () => {
       assert.equal(digest.summary.headline, scan.summary.headline);
       assert.ok(!digest.rows);
       assert.ok(updates.some((p) => p.message?.includes(scan.dir)));
-      assert.ok(updates.at(-1).message.includes("finished"));
+      assert.ok(updates.every((p, i) => p.message === wire[i]));
       const image = await client.callTool({
         name: "chaos_evidence",
         arguments: { dir: scan.dir, check: "mobile" },

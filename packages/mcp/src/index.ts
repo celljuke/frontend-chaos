@@ -187,6 +187,10 @@ export async function start() {
               },
             })
             .catch(() => {});
+          // Let stdio flush the terminal progress notification before returning
+          // the result. Clients may retire its token as soon as the reply arrives.
+          if (e.attempt === 0)
+            await new Promise<void>((resolve) => setImmediate(resolve));
         };
         try {
           return {

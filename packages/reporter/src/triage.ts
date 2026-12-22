@@ -43,6 +43,7 @@ type Defect = {
   impact: string;
   priority: number;
   exampleWidth: number;
+  exampleControl: string;
 };
 export function triage(rows: Row[], skipped = 0) {
   const grouped = new Map<string, Defect>();
@@ -116,6 +117,7 @@ export function triage(rows: Row[], skipped = 0) {
         impact: "",
         priority: 0,
         exampleWidth: row.width,
+        exampleControl: p.name,
       };
       const repeat = row.reproduction;
       const confirmed =
@@ -142,6 +144,7 @@ export function triage(rows: Row[], skipped = 0) {
       if (priority > group.priority) {
         group.priority = priority;
         group.exampleWidth = row.width;
+        group.exampleControl = p.name;
         group.title = title;
         group.fix = p.fix;
         group.impact = sidebar
@@ -182,7 +185,7 @@ export function triage(rows: Row[], skipped = 0) {
     actions: defects.slice(0, 3).map((d) => ({
       title: d.title,
       width: d.exampleWidth,
-      control: d.controls[0],
+      control: d.exampleControl,
       impact: d.impact,
       fix: d.fix,
       example: d.examples[0],

@@ -94,11 +94,14 @@ test("semantic names stay private and explain nested scrolling", async (t) => {
     viewport: { width: 1024, height: 800 },
   });
   await page.setContent(
-    '<!doctype html><body style="width:1119px;margin:0"><main style="margin-left:919px;width:200px;overflow:auto"><div data-index="7" style="width:419px;position:relative;height:50px"><button style="position:absolute;right:0;width:32px;height:32px" aria-label="Customer private" data-testid="row-menu"><svg width=10 height=10 class=lucide-ellipsis></svg></button></div></main><div style="overflow:hidden;width:80px"><button style="margin-left:140px" aria-label="Set status Set stat">Customer private</button></div>',
+    '<!doctype html><body style="width:1119px;margin:0"><main style="margin-left:919px;width:200px;overflow:auto"><div data-index="7" style="width:419px;position:relative;height:50px"><button style="position:absolute;right:0;width:32px;height:32px" aria-label="Customer private" data-testid="row-menu"><svg width=10 height=10 class=lucide-ellipsis></svg></button></div></main><div style="overflow:hidden;width:80px"><button style="margin-left:140px" aria-label="Set status Set stat">Customer private</button><div aria-haspopup="dialog" style="margin-left:140px;width:25px;height:25px"><span class="rounded-full overflow-hidden">AB</span></div><button id="row-status-trigger" style="margin-left:140px">New</button></div>',
   );
   const g = await page.evaluate(measureControls, true);
   expect(JSON.stringify(g)).not.toContain("Customer private");
   expect(g.problems.some((p) => p.name.includes("Set status"))).toBe(true);
+  expect(g.problems.map((p) => p.name)).toEqual(
+    expect.arrayContaining(["Avatar (control)", "Status (button)"]),
+  );
   const menu = g.horizontalChecks.find((c) => c.name.includes("Menu"));
   expect(menu.probe.outcome).toBe("reachable");
   expect(explainScroll(menu)).toContain("main +219px");

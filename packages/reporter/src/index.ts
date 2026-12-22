@@ -243,3 +243,5 @@ export function affected(entries: ReturnType<typeof catalog>, ref = "HEAD") {
 export { scan, scanProject, type ProgressHandler } from "./scan.js";
 export { readableScan } from "./scan-report.js";
 export { compareRow } from "./diagnosis.js";
+
+export { explainScroll } from "./triage.js";

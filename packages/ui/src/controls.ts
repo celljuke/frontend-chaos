@@ -25,17 +25,27 @@ export function measureControls(capture: boolean | void = false) {
       "change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content|select row|select all|settings|expand|collapse|remove|add|details|filter|clear|download|upload|notifications|profile|more filters|view details|reset|back|continue|confirm|copy|archive|select|toggle menu|row actions|open|resolve|resolved|in progress|closed|pending|active|inactive".split(
         "|",
       );
+    const circularTrigger =
+      el.matches('[aria-haspopup="dialog"]') &&
+      el.querySelector("span.rounded-full.overflow-hidden");
     const candidates = [
       referenced,
       el.getAttribute("aria-label"),
       el.getAttribute("data-chaos-control"),
       el.getAttribute("title"),
       el.querySelector("svg title")?.textContent,
+      circularTrigger
+        ? undefined
+        : el.matches('[id*="-status-" i]')
+          ? "Status"
+          : undefined,
       el instanceof HTMLInputElement ||
       el instanceof HTMLSelectElement ||
       el instanceof HTMLTextAreaElement
         ? el.labels?.[0]?.textContent
-        : el.textContent,
+        : circularTrigger
+          ? undefined
+          : el.textContent,
       el.getAttribute("placeholder"),
     ];
     for (const value of candidates) {
@@ -80,6 +90,7 @@ export function measureControls(capture: boolean | void = false) {
       if (has("search") || el.matches("input[type=search]")) return "Search";
       if (has("filter", "filters")) return "Filters";
       if (
+        circularTrigger ||
         has("avatar") ||
         el.querySelector('[data-slot="avatar"],[class*="avatar" i]')
       )

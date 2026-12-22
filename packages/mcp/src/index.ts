@@ -30,6 +30,7 @@ import {
 } from "@frontend-chaos/core";
 import {
   description,
+  explainScroll,
   type ProgressHandler,
   scan,
   readProject,
@@ -367,7 +368,9 @@ export async function start() {
               controlsStatus: r.controlsStatus,
               windowFiles: r.windowFiles?.slice(offset, offset + 10),
               totalWindowFiles: r.windowFiles?.length,
-              horizontalChecks: g?.horizontalChecks?.slice(offset, offset + 10),
+              horizontalChecks: g?.horizontalChecks
+                ?.slice(offset, offset + 10)
+                .map((c) => ({ ...c, explanation: explainScroll(c) })),
               totalHorizontalChecks: g?.horizontalChecks?.length,
               readiness: r.readiness,
               review: r.reproduction,

@@ -245,6 +245,15 @@ test("centering removes temporary header interception but retains overlapping pe
     peer: true,
   });
   expect(await page.locator("main").evaluate((e) => e.scrollTop)).toBe(440);
+  await page.locator("main").evaluate((e) => (e.scrollTop = 380));
+  const collision = (await page.evaluate(measureControls)).problems[0];
+  expect(collision).toMatchObject({
+    peer: true,
+    rect: { y: 68 },
+    blocker: { y: 68 },
+    scrolled: false,
+  });
+  expect(await page.locator("main").evaluate((e) => e.scrollTop)).toBe(380);
 }, 30000);
 test("icon clues map to safe words without copying hidden or user-specific text", async (t) => {
   const { browser } = await setup(t, () => "");

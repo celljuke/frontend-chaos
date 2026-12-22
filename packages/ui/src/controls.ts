@@ -648,6 +648,9 @@ export function measureControls(capture: boolean | void = false) {
         css.pointerEvents !== "none"
       ) {
         const before = rect;
+        const initialBlockers = new Set(blocked.keys());
+        const initialScroll = scrolled;
+        const initialCenter = center;
         const offsets = scrollers.map(({ p }) => p.scrollTop);
         for (const { p } of scrollers) {
           const root = p === document.scrollingElement;
@@ -682,6 +685,22 @@ export function measureControls(capture: boolean | void = false) {
           sample();
           if (!blocked.size && !miss)
             skip("interception cleared after centering");
+          else if (
+            !initialScroll &&
+            center === initialCenter &&
+            blocked.size > 0 &&
+            [...blocked.keys()].every((b) => initialBlockers.has(b))
+          ) {
+            // A persistent collision belongs on the original screenshot.
+            // Restore and resample so overlays never use centered coordinates.
+            scrollers.forEach(({ p }, i) =>
+              p.scrollTo({ top: offsets[i], behavior: "instant" }),
+            );
+            rect = el.getBoundingClientRect();
+            view = clip();
+            scrolled = rect.x !== original.x || rect.y !== original.y;
+            sample();
+          }
         } else {
           scrollers.forEach(({ p }, i) =>
             p.scrollTo({ top: offsets[i], behavior: "instant" }),

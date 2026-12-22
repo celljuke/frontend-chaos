@@ -1,5 +1,21 @@
 # Frontend Chaos · Open-source development plan
 
+## 0.10.0 · Interaction testing
+
+The release focuses on answering which controls a user can reach, which element receives the pointer and whether a repair preserves the original controls. The scan, CLI, MCP and generated specs reuse the same browser measurement function.
+
+| Area | How to verify |
+| --- | --- |
+| Geometry and scrolling | Run interaction.test.js on all three engines and responsive.test.js for clipping, wrapped navigation and a red-to-green exported test. |
+| Focus and virtualization | Use lab.test.js for keyboard dialog recovery, scrolling windows, action interception and HTTP recovery. |
+| Evidence | Inspect a masked scan and the comparison PNG. Check the controls-only map separately. |
+| Distribution | Run pnpm build and bash scripts/verify-package.sh to install the tarball in clean npm and pnpm projects. |
+| Agent tools | Run mcp.test.js and maintenance.test.js. Verify all 27 tools in a fresh editor after installing the release. |
+
+### Before publishing
+
+Use synthetic accounts to validate the actual editor and application environment. Check custom certificates, redirects, lazy assets, variable-height data, large lists and recovery behavior. Review acknowledgements for unknown controls. Confirm report masks and remove old evidence when finished. Separate hosted collaboration and managed browser capacity from the local package.
+
 ## Release 0.7.0
 
 The first run should produce an understandable local report without requiring a project-specific script. The CLI and agent share the same plan validation and evidence rules.

@@ -2,7 +2,9 @@
 
 [![Browser tests](https://github.com/celljuke/frontend-chaos/actions/workflows/test.yml/badge.svg)](https://github.com/celljuke/frontend-chaos/actions/workflows/test.yml) · [Claude Code](#claude-code-in-five-minutes) · [MCP](#mcp-tool-reference) · [CLI](#cli-reference) · [Chrome](#chrome-extension) · [SDK](#typescript-and-playwright) · [Roadmap](apps/docs/PLAN.md)
 
-**Make a stale search result happen on demand. Save a test that catches it next time.**
+**Find unreachable controls, reproduce network failures and keep the regression test.**
+
+[Interaction testing in 0.10.0](#interaction-testing-in-0100) · [Try the local lab](http://127.0.0.1:4173/lab/actions/broken)
 
 When someone searches for Paris, then London, what happens if Paris returns last? Frontend Chaos pauses individual requests, delivers controlled responses and checks what the user sees. Run it from a terminal, a coding agent or an existing Playwright suite. No model API key or hosted service is required by the runner.
 
@@ -95,9 +97,109 @@ cp -i .frontend-chaos/scan-ID/geometry.spec.mjs.txt tests/responsive.spec.mjs
 npx playwright test tests/responsive.spec.mjs
 ```
 
-For routes containing a query, set `CHAOS_PATH` to the original relative route. For a custom session file, set `CHAOS_STORAGE_STATE` to its local path. Keep session files private. Generated tests preserve viewport and stress, check for disappearing controls by type, measure accessible scroll bounds and sample three points across visible controls for occlusion. Dynamic lists may need a stable fixture. Review intentional overlays and add product-specific assertions for actual keyboard, wheel and submit behavior. Run the test before a repair and rerun the same test after it. Network and incomplete checks do not generate geometry tests.
+For routes containing a query, set `CHAOS_PATH` to the original relative route. For a custom session file, set `CHAOS_STORAGE_STATE` to its local path. Keep session files private. Generated tests preserve viewport and stress, check for disappearing controls by type, measure accessible scroll bounds and sample a grid across visible controls for occlusion. Dynamic lists may need a stable fixture. Review intentional overlays and add product-specific assertions for actual keyboard, wheel and submit behavior. Run the test before a repair and rerun the same test after it. Network and incomplete checks do not generate geometry tests.
 
 Expansion repeats complete whitespace-delimited words, including the whole label for a single token. It approximates 60% growth. A transparent native checkbox or radio proxy is ignored only when it is hidden from assistive technology and pointer input, outside the tab order and paired with a visible, matching control in the same form.
+
+
+## Interaction testing in 0.10.0
+
+A menu can receive the click meant for a neighboring button. A narrow sidebar can leave a toolbar visible in the DOM but impossible to reach. Start with a reproducible example from the local playground. Run these commands from this checkout after building, in two terminals.
+
+```sh
+pnpm run playground
+```
+
+```sh
+node src/cli.js scan /lab/actions/broken --origin=http://127.0.0.1:4173 --depth=quick --screenshots
+node src/cli.js scan /lab/actions/fixed --origin=http://127.0.0.1:4173 --depth=quick --screenshots
+```
+
+The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.1:4173/lab/actions/broken) to switch between 13 failure and repair examples. Each includes a local check, CLI command and agent prompt. Use **Run check** to exercise the interaction. A layout scan alone cannot trigger an order or prove stream completion.
+
+### Ask your coding agent
+
+> Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
+
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 0.10.0 registers 27 tools. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+
+| MCP tool | Input and purpose |
+| --- | --- |
+| `chaos_investigate`, `chaos_reachability`, `chaos_hit_test` | Pass the scan `dir`, optional `check` name and zero-based `offset` for ten control findings at a time. |
+| `chaos_breakpoints`, `chaos_network_timeline` | Pass `dir` for discovered widths, transitions or observed GET events. |
+| `chaos_keyboard` | Takes a scan plan and adds a bounded focus audit. |
+| `chaos_fixture` | Takes `count`, optional `seed` and a field map. Returns synthetic rows. |
+| `chaos_reproduce`, `chaos_verify_fix` | Pass `dir` to repeat the original plan and compare results under the same permissions. |
+| `chaos_evidence` | Pass `dir`, `check` and a variant of `annotated`, `original`, `before`, `repeat`, `comparison` or `closeup`. Close-up index starts at 0. Returns a local path and PNG content up to 4 MB. |
+
+These lookups use the last ten scans in the running server. Retrieving an image sends it to your MCP client. Review private evidence locally first. Missing variants require a matching scan or comparison. Do not rerun authenticated checks or request images without permission.
+
+### Choose the scope
+
+```sh
+npx frontend-chaos scan /inbox --depth=quick --keyboard
+npx frontend-chaos scan /inbox --depth=deep --max-probes=8 --repeat=2
+npx frontend-chaos scan /inbox --depth=mobile --controls-only
+npx frontend-chaos scan /inbox --widths=768,820 --height=390 --profiles=desktop,unicode
+npx frontend-chaos scan /inbox --virtualized --max-rows=50 --profiles=desktop
+npx frontend-chaos scan --changed --plan
+```
+
+- **quick** checks 375 and 1280. **standard** uses the default discovery matrix. **deep** adds expanded, zoomed and RTL views and up to ten midpoint probes across observed pass transitions. Set `--max-probes` from 0 to 24. Boundaries can change more than once. CSS container widths are candidate viewport probes. CSS rules in opaque sheets and transitions between passing samples can be missed.
+- **mobile** samples six widths with landscape heights from 640px. **tablet** covers 768, 820, 912 and 1024. **desktop** covers 1024, 1280, 1440, 1536 and 1920. Explicit heights accept 240–2160px.
+- `--profiles` also accepts `expand,rtl,zoom,names,numbers,images,empty,tokens,tags,unicode,dense,narrow,short,combined`. Tags clone a marked tag using `[data-chaos-tag]`, `.tag` or `[data-tag]`. Dense mode repeats the first list or table item. Use inert synthetic content. Cloned DOM is a visual stressor and has no framework bindings.
+- Virtual scanning samples marked rows with `data-index`, `aria-rowindex` or `data-chaos-row`, checks rendered windows for gaps and overlapping bounds and visits the end. The row budget is approximate because whole windows are measured. It restores the container offset. Dynamically loaded data can change during scrolling.
+- Keyboard checks sample up to 60 Tab stops and check reverse order, focus visibility and possible cycles. Focus styling is advisory. In an anonymous synthetic plan, add `"keyboard":true,"activation":{"trigger":"#open","dialog":"dialog","key":"Enter"}` to test opening with Enter or Space, closing with Escape and returning focus. Activation can run application handlers. Use isolated fixtures only.
+- `--changed` infers up to ten candidate routes from Git changes in app/pages layouts and direct references. Review unmapped paths and supply dynamic routes manually. Omit `--plan` to execute. For explicit scenario mappings keep using `suite --diff`.
+
+### Interpret a hit
+
+The scanner measures a 7 × 7 grid, center point and intersections between eligible peer controls on pages with up to 600 peers. It adjusts scroll positions, checks clipping ancestors and restores offsets. **Geometric coverage** is the largest sampled receiver's rectangle intersecting the target as a percentage of target area. **Sampled interception** counts missed points in the visible sampling grid. Neither number measures a user's actual click history. Check partially covered controls even if the center works.
+
+Repeated high-confidence interception and unreachable bounds can produce a confirmed result. Disabled controls, inactive panels, intentional truncation candidates and focus-only links get separate treatment. Inspect the skipped counts, raw measurements and keyboard results before accepting a repair. Browser hit testing is limited to the current document. Shadow trees, iframes, custom canvas controls and animated overlays need targeted tests.
+
+The offline report includes estimated causes, structural selectors, numbered measurements and PNG overlays. Blue shows the target, red the receiver, orange the intersection or clip, purple the constraint and green a previously affected control. A position measured after scrolling has no marker on the unscrolled image. Readiness waits up to two seconds for visible images, same-origin CSS backgrounds, fonts and stable sampled geometry. Check pending assets even if the controls fit.
+
+### Keep and verify the regression
+
+```sh
+npx frontend-chaos investigate scan-ID:desktop:1
+npx frontend-chaos report scan-ID
+npx frontend-chaos reproduce scan-ID
+npx frontend-chaos export scan-ID tests/inbox.spec.ts --standalone
+BASE_URL=http://localhost:3000 npx playwright test tests/inbox.spec.ts
+# After an authorized repair, rerun that identical test and compare the page.
+npx frontend-chaos verify scan-ID
+npx frontend-chaos compare scan-ID scan-NEW
+npx frontend-chaos clean --days=14
+```
+
+Use the scan directory name from your run. Reproduction reruns the original matrix. An explicit `--repeat=1` disables automatic pointer reproduction. Use 2–5 for additional fresh contexts. Text assertions have their own two-run confirmation. `verify` also returns 1 on review. Moved or missing controls require investigation. Keep the same origin, session configuration and plan. For plans with query strings or expected text, supply the original private `--from=plan.json`. Include `--origin` or `--storage-state` again when needed. Cleanup previews old scan directories. Add `--apply` to remove them, including comparison images. Sessions are separate.
+
+Both .spec.ts and .spec.mjs are supported. Standalone geometry tests need only @playwright/test. They use CHAOS_ORIGIN, BASE_URL, Playwright baseURL or localhost:3000 in that order. Use loopback HTTP(S) in CI. Without an override, the managed export can instead apply the project's local domain, CA and scoped session through frontend-chaos/project. Tests using the fixture inherit Playwright project setup, including any global login hooks. Review these first. Supply a disposable session via CHAOS_STORAGE_STATE if needed. Exported geometry checks do not recreate network failures or custom fixtures. Review structural locators and count assertions for dynamic pages. Prove the original failure and rerun unchanged after the fix.
+
+### Network states and fixtures
+
+```sh
+npx frontend-chaos scan /inbox --api=/api/messages --ready='#loaded' --slow=3000 --fault=503 --failures=1 --loading='#busy' --error-marker='#error'
+```
+
+Use `400,401,403,404,429,500,502,503,504,timeout,offline,empty,invalid,partial` as individual fault choices. The last five simulate a request abort or a synthetic payload. These target matching reads only. The recovery check requires another matching successful GET. Use a scenario for apps that display an error without retrying. Timings are observed intervals between matching requests. Loading and error markers are sampled, so brief states may be missed. A matching request can also come from polling. Use explicit scenarios for cancelled requests, held responses, mocked saves, streams and sockets.
+
+```ts
+import { fixture } from "frontend-chaos"
+const rows = fixture({
+  count: 50, seed: 42,
+  fields: { id: "id", title: "long-text", tags: "many-tags", status: "long-label" }
+})
+await page.route("**/api/messages", route => route.fulfill({json: {items: rows}}))
+```
+
+Other field generators include long-name, hash, url, number, empty, null, date and unicode. Map the generated rows to your actual response envelope in a test fixture. The library never imports private production data to infer that envelope.
+
+### Evidence privacy
+
+Screenshots require `--screenshots` or `--screenshot`. Inputs, textareas, editable content marked true and `[data-chaos-private]` are masked in scans. Add one `--mask` per required selector. Missing required masks stop capture. For numeric geometry rendered on a blank canvas use `--controls-only`. Raw screenshots may contain other page content. Plans, selectors, routes and screenshots can be sensitive. Keep the whole .frontend-chaos directory local and ignored by Git.
 
 
 ### Find and verify a layout repair
@@ -167,7 +269,7 @@ The terminal prints one line per check and the local HTML report path. Each repo
 | --- | --- | --- |
 | Pass | Checks completed with no detected mismatch | 0 |
 | Review | Layout findings or a text mismatch that did not repeat identically | 0 |
-| Confirmed | An explicit expected-text assertion failed with the same actual text in two fresh contexts | 1 |
+| Confirmed | A declared text mismatch or high-confidence control finding reproduced in fresh contexts | 1 |
 | Incomplete | Missing readiness, navigation, retry evidence or another execution failure | 2 |
 
 Incomplete takes precedence in the exit code. A layout count is evidence for review. Existing `run` and `suite` commands still enforce their original `maxIssues` and severity thresholds.

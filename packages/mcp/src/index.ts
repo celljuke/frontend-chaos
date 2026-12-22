@@ -317,7 +317,7 @@ export async function start() {
   }
   tool(
     "keyboard",
-    "Inspect Tab, reverse focus and potential focus traps on a local page. No activation.",
+    "Inspect Tab, reverse focus and potential focus traps on a local page. Only request dialog activation with explicit approval on an anonymous synthetic fixture.",
     scanShape,
     (args) => executeScan({ ...args, keyboard: true }),
   );

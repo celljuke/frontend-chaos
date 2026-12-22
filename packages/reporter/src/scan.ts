@@ -263,18 +263,13 @@ async function attempt(
       inspect,
       check.stress ? ("stress" as const) : true,
     );
+    const intentional = new Set(
+      issues
+        .filter((issue) => issue.evidence?.intentional)
+        .map((issue) => (issue.location ?? ":scope").replace(":scope", "body")),
+    );
     row.findings = diagnose(issues).sort(
-      (a, b) =>
-        Number(
-          !!issues.find(
-            (i) => i.location === a.selector && i.evidence?.intentional,
-          ),
-        ) -
-        Number(
-          !!issues.find(
-            (i) => i.location === b.selector && i.evidence?.intentional,
-          ),
-        ),
+      (a, b) => Number(intentional.has(a.selector)) - Number(intentional.has(b.selector)),
     );
     if (check.stress)
       row.newClips = new Set(

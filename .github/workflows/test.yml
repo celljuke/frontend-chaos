@@ -24,4 +24,5 @@ jobs:
           FC_ALL_BROWSERS: "1"
       - run: pnpm run demo
       - run: bash tests/smoke.sh
+      - run: bash scripts/verify-package.sh
       - run: pnpm run repeat

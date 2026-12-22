@@ -55,4 +55,10 @@ npm pack --ignore-scripts --silent --pack-destination "$work"
  ./node_modules/.bin/frontend-chaos scan / --ready='#query' --profiles=mobile --plan > scan-plan.json
  ./node_modules/.bin/frontend-chaos scan --from=scan-plan.json --json > scan-report.json
  node -e 'const r=require("./scan-report.json"); if(r.rows[0].name!=="mobile"||!require("node:fs").existsSync(r.dir+"/report.html"))process.exit(1)'
+ dir=$(node -p 'require("./scan-report.json").dir')
+ ./node_modules/.bin/frontend-chaos investigate "$dir:mobile" > investigation.json
+ node -e 'if(require("./investigation.json")[0].check!=="mobile")process.exit(1)'
+ ./node_modules/.bin/frontend-chaos export "$dir" local.spec.ts --standalone
+ test -s local.spec.ts
+ ./node_modules/.bin/frontend-chaos reproduce "$dir"
 )

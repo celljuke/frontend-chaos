@@ -147,14 +147,14 @@ test("Cursor upgrades rotate the known server alias without losing comments or d
   expect(run("update", "--agent=cursor").status).toBe(0);
   const refreshed = read(file);
   expect(refreshed).toMatch(/^\/\/ preserve/);
-  expect(refreshed).toContain("frontend-chaos-v0-11-0");
+  expect(refreshed).toContain("frontend-chaos-v0-12-0");
   expect(run("update", "--agent=cursor").stdout).not.toContain("[change]");
   expect(run("init", "--agent=cursor", "--skip-browser", "--yes").status).toBe(
     0,
   );
   expect(read(file)).toBe(refreshed);
   expect(run("update", "--agent=cursor", "--refresh-mcp").status).toBe(0);
-  expect(read(file)).toContain("frontend-chaos-v0-11-0-r1");
+  expect(read(file)).toContain("frontend-chaos-v0-12-0-r1");
   const doctor = run("doctor", "--agent=cursor", "--offline");
   expect(doctor.status, doctor.stdout).toBe(0);
   expect(doctor.stdout).toContain("chaos_plan");

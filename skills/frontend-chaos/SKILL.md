@@ -144,6 +144,12 @@ Review the viewport table, geometry warnings and screenshots. Only suppress an i
 
 For missing tools, check the version from chaos_catalog and run doctor. A fresh probe or a cached index alone cannot prove editor availability. Preview update --agent=cursor --dry-run. If approved, refresh the registration using update --agent=cursor --refresh-mcp and verify chaos_plan and chaos_scan in a fresh chat. Preserve custom commands and other servers.
 
+## Reporting in 0.12.0
+
+Start with the scan summary or call `chaos_investigate` with `dir` and `summaryOnly: true` in the same session. Use `offset` in steps of ten for more candidates. For a saved scan use `frontend-chaos report scan-ID --summary`. Lead with up to three actions, the affected control and viewport, evidence reference and next check. State incomplete coverage. Keep repeated measurements separate from the number of suspected defects.
+
+Cross-check the numbered image key against the matching window. Separate shared area from sampled pointer interception. Name the required scroll containers and offsets before calling a control unreachable. Use the before-response baseline to distinguish unchanged notices from new or changed alerts. An existing explicit error still needs review. Never attribute an alert to a fault solely because it appeared during a scan.
+
 ## Control evidence in 0.11.0
 
 - For a recycled list, choose a visible loaded marker, virtualized true, bounded maxRows and repeat 2. Use stable numeric row indexes. Inspect windowFiles, including later attempts. Use offset pagination for controls, horizontalChecks and windowFiles. Keep raw window JSON local. With image permission use chaos_evidence variant window, zero-based index and one-based attempt. Badge numbers refer to the matching window geometry. Red shows geometric overlap and blue shows visible area.

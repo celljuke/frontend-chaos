@@ -87,6 +87,12 @@ describe("MCP stdio", () => {
       );
       assert.ok(!reply.isError, reply.content[0].text);
       const scan = JSON.parse(reply.content[0].text);
+      const digest = await call("investigate", {
+        dir: scan.dir,
+        summaryOnly: true,
+      });
+      assert.equal(digest.summary.headline, scan.summary.headline);
+      assert.ok(!digest.rows);
       assert.ok(updates.some((p) => p.message?.includes(scan.dir)));
       assert.ok(updates.at(-1).message.includes("finished"));
       const image = await client.callTool({

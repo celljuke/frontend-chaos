@@ -65,6 +65,7 @@ test("overlapping peers have local coverage, stable identities and numbered maps
     reproduced: 2,
   });
   const png = PNG.sync.read(readFileSync(join(report.dir, row.annotated)));
+  expect(png.height).toBeGreaterThan(800);
   expect(png.data.indexOf(Buffer.from([152, 33, 58, 255]))).toBeGreaterThan(-1);
 }, 30000);
 test("scroll limits distinguish reachable controls, sidebar starvation and clipped tags", async (t) => {

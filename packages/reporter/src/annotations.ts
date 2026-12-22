@@ -97,6 +97,127 @@ function badges(img: PNG, geometry: Geometry) {
       }
   });
 }
+// Draw a caption outside the viewport so evidence never obscures a control.
+// Five columns per glyph, low bit at the top. Only safe control names are passed.
+const letters: Record<string, number[]> = {
+  A: [126, 9, 9, 9, 126],
+  B: [127, 73, 73, 73, 54],
+  C: [62, 65, 65, 65, 34],
+  D: [127, 65, 65, 34, 28],
+  E: [127, 73, 73, 73, 65],
+  F: [127, 9, 9, 9, 1],
+  G: [62, 65, 73, 73, 122],
+  H: [127, 8, 8, 8, 127],
+  I: [0, 65, 127, 65, 0],
+  J: [32, 64, 65, 63, 1],
+  K: [127, 8, 20, 34, 65],
+  L: [127, 64, 64, 64, 64],
+  M: [127, 2, 12, 2, 127],
+  N: [127, 4, 8, 16, 127],
+  O: [62, 65, 65, 65, 62],
+  P: [127, 9, 9, 9, 6],
+  Q: [62, 65, 81, 33, 94],
+  R: [127, 9, 25, 41, 70],
+  S: [38, 73, 73, 73, 50],
+  T: [1, 1, 127, 1, 1],
+  U: [63, 64, 64, 64, 63],
+  V: [31, 32, 64, 32, 31],
+  W: [63, 64, 56, 64, 63],
+  X: [99, 20, 8, 20, 99],
+  Y: [7, 8, 112, 8, 7],
+  Z: [97, 81, 73, 69, 67],
+  "0": [62, 81, 73, 69, 62],
+  "1": [0, 66, 127, 64, 0],
+  "2": [66, 97, 81, 73, 70],
+  "3": [34, 65, 73, 73, 54],
+  "4": [24, 20, 18, 127, 16],
+  "5": [39, 69, 69, 69, 57],
+  "6": [62, 73, 73, 73, 50],
+  "7": [1, 113, 9, 5, 3],
+  "8": [54, 73, 73, 73, 54],
+  "9": [38, 73, 73, 73, 62],
+  "%": [99, 19, 8, 100, 99],
+  "#": [20, 127, 20, 127, 20],
+  "-": [8, 8, 8, 8, 8],
+  ".": [0, 96, 96, 0, 0],
+  "/": [32, 16, 8, 4, 2],
+};
+export function caption(img: PNG, g: Geometry, only?: number) {
+  const width = Math.max(320, img.width),
+    limit = Math.floor((width - 24) / 12);
+  const rows: { text: string; color: number }[] = [];
+  const add = (value: string, color = 0xe7eefaff) => {
+    let text = "";
+    for (const word of value.toUpperCase().split(" ")) {
+      if (text.length + word.length + 1 > limit) {
+        rows.push({ text, color });
+        text = "";
+      }
+      text += (text ? " " : "") + word;
+    }
+    if (text) rows.push({ text, color });
+  };
+  const entries = g.problems
+    .map((p, i) => ({ p, i }))
+    .filter(({ i }) => only === undefined || i === only);
+  if (!entries.length) return img;
+  const short = (s: string) => s.split(" (")[0];
+  add("RED OVERLAP", 0xff8999ff);
+  add("BLUE VISIBLE AREA", 0x82d2ffff);
+  const shown = entries
+    .sort(
+      (a, b) =>
+        Number(!!b.p.peer) - Number(!!a.p.peer) ||
+        Number(!!b.p.rect) - Number(!!a.p.rect),
+    )
+    .slice(0, 6);
+  for (const { p, i } of shown) {
+    const prefix =
+      "#" +
+      (i + 1) +
+      " " +
+      short(p.name) +
+      (p.rowIndex === undefined ? "" : " ROW " + p.rowIndex);
+    add(
+      prefix +
+        " / " +
+        (p.receiver
+          ? Math.round(p.geometricCoverage) +
+            "% OVERLAP WITH " +
+            short(p.receiver) +
+            " / " +
+            Math.round(p.sampledInterception) +
+            "% HITS BLOCKED"
+          : Math.round(p.visiblePercent) + "% VISIBLE"),
+      p.receiver ? 0xffadb7ff : 0xb7e4ffff,
+    );
+  }
+  if (entries.length > shown.length)
+    add(entries.length - shown.length + " MORE IN REPORT");
+  const output = new PNG({ width, height: img.height + rows.length * 22 + 24 });
+  output.data.fill(Buffer.from([12, 22, 39, 255]));
+  PNG.bitblt(img, output, 0, 0, img.width, img.height, 0, 0);
+  rows.forEach(({ text, color }, i) => {
+    [...text].forEach((ch, j) =>
+      letters[ch]?.forEach((column, k) => {
+        for (let b = 0; b < 7; b++)
+          if (column & (1 << b))
+            for (let dy = 0; dy < 2; dy++)
+              for (let dx = 0; dx < 2; dx++)
+                output.data.writeUInt32BE(
+                  color,
+                  4 *
+                    ((img.height + 12 + i * 22 + 2 * b + dy) * width +
+                      12 +
+                      j * 12 +
+                      2 * k +
+                      dx),
+                );
+      }),
+    );
+  });
+  return output;
+}
 export function windowMap(width: number, height: number, g: Geometry) {
   const img = PNG.sync.read(
     controlMap(width, height, Object.values(g.positions)),
@@ -106,7 +227,7 @@ export function windowMap(width: number, height: number, g: Geometry) {
     if (p.intersection) draw(img, p.intersection, [255, 80, 36], true);
   }
   badges(img, g);
-  return PNG.sync.write(img);
+  return PNG.sync.write(caption(img, g));
 }
 export function annotate(
   dir: string,
@@ -135,7 +256,11 @@ export function annotate(
     const crop = new PNG({ width: w, height: h });
     PNG.bitblt(img, crop, x, y, w, h, 0, 0);
     crops.push(
-      write(dir, row.name + "-issue-" + (i + 1) + "-closeup.png", crop),
+      write(
+        dir,
+        row.name + "-issue-" + (i + 1) + "-closeup.png",
+        caption(crop, row.geometry!, row.geometry!.problems.indexOf(p)),
+      ),
     );
   }
   for (const key of row.changes?.cleared ?? []) {
@@ -144,7 +269,8 @@ export function annotate(
     if (position) draw(img, position, [31, 202, 118]);
   }
   row.crops = crops;
-  row.annotated = write(dir, row.name + "-annotated.png", img);
+  const described = row.geometry ? caption(img, row.geometry) : img;
+  row.annotated = write(dir, row.name + "-annotated.png", described);
   if (!row.priorImage) return;
   const annotated = join(
     dir,
@@ -157,14 +283,28 @@ export function annotate(
     if (!lstatSync(path).isFile()) return;
     const bytes = readFileSync(path);
     if (
-      bytes.readUInt32BE(16) !== img.width ||
-      bytes.readUInt32BE(20) !== img.height
+      bytes.readUInt32BE(16) < img.width ||
+      bytes.readUInt32BE(16) > Math.max(img.width, 320) ||
+      bytes.readUInt32BE(20) < img.height ||
+      bytes.readUInt32BE(20) > img.height + 2048
     )
       return;
     const before = PNG.sync.read(bytes);
-    const combined = new PNG({ width: img.width * 2, height: img.height });
-    PNG.bitblt(before, combined, 0, 0, img.width, img.height, 0, 0);
-    PNG.bitblt(img, combined, 0, 0, img.width, img.height, img.width, 0);
+    const combined = new PNG({
+      width: before.width + described.width,
+      height: Math.max(before.height, described.height),
+    });
+    PNG.bitblt(before, combined, 0, 0, before.width, before.height, 0, 0);
+    PNG.bitblt(
+      described,
+      combined,
+      0,
+      0,
+      described.width,
+      described.height,
+      before.width,
+      0,
+    );
     row.pair = write(dir, row.name + "-comparison.png", combined);
     row.pairedCrops = [];
     // Center each view independently so reflow cannot move a repaired target out of the crop.
@@ -185,14 +325,11 @@ export function annotate(
       function copy(source: PNG, r: Rect, offset: number) {
         const x = Math.max(
           0,
-          Math.min(source.width - width, Math.round(r.x + (r.w - width) / 2)),
+          Math.min(img.width - width, Math.round(r.x + (r.w - width) / 2)),
         );
         const y = Math.max(
           0,
-          Math.min(
-            source.height - height,
-            Math.round(r.y + (r.h - height) / 2),
-          ),
+          Math.min(img.height - height, Math.round(r.y + (r.h - height) / 2)),
         );
         PNG.bitblt(source, pair, x, y, width, height, offset, 0);
       }

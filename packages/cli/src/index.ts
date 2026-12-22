@@ -33,7 +33,7 @@ frontend-chaos update [--agent=CLIENT] [--dry-run] [--latest] [--refresh-mcp]
 frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]
 frontend-chaos run FILE [ORIGIN] [--trace] [--screenshot] | replay RUN_DIR [ORIGIN] [--screenshot]
 frontend-chaos suite DIR [ORIGIN] [--diff=HEAD] [--trace] [--summary]
-frontend-chaos compare BEFORE_DIR AFTER_DIR | report RUN_DIR | export FILE OUT.spec.mjs [--standalone]`;
+frontend-chaos compare BEFORE_DIR AFTER_DIR | report RUN_DIR [--summary] | export FILE OUT.spec.mjs [--standalone]`;
 async function main() {
   if (!command || ["help", "--help", "-h"].includes(command))
     return console.log(usage);

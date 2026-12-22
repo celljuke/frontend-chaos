@@ -179,6 +179,15 @@ export async function review(cmd: string, args: string[]) {
       );
     return console.log(readableScan(other));
   }
+  if (cmd === "report" && args.includes("--summary"))
+    return console.log(
+      json(
+        report.summary ?? {
+          status: report.status,
+          message: "Run a fresh scan for an executive summary.",
+        },
+      ),
+    );
   if (cmd === "report")
     return console.log(
       args.includes("--json") ? json(report) : readableScan(report),

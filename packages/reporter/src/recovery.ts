@@ -1,5 +1,5 @@
 import type { ScanInput } from "@frontend-chaos/core";
-import type { Page, Request, Response } from "playwright";
+import type { JSHandle, Page, Request, Response } from "playwright";
 
 // Keep query inputs in memory only. tRPC may reorder or split the retry batch.
 export function matchRead(url: URL, origin: string, input: ScanInput) {
@@ -40,12 +40,20 @@ export async function watchRead(
   const time = () => Math.round(performance.now() - start);
   const attempts: number[] = [];
   const sent = new Set<Request>();
+  // Keep baseline text and node identity inside the current document only.
+  const alerts = page
+    .locator(input.errorMarker ?? '[role="alert"]')
+    .filter({ visible: true });
+  let baseline: JSHandle<WeakMap<Element, string>> | undefined;
+  let baselineCount: number | undefined;
   const events: {
     stage: string;
     ms: number;
     status?: number;
     loading?: boolean;
     error?: boolean;
+    existing?: number;
+    newOrChanged?: number;
   }[] = [];
   async function record(stage: string, status?: number) {
     if (events.length >= 61 && stage !== "settled" && stage !== "follow-up")
@@ -56,6 +64,8 @@ export async function watchRead(
       status,
       loading: undefined as boolean | undefined,
       error: undefined as boolean | undefined,
+      existing: undefined as number | undefined,
+      newOrChanged: undefined as number | undefined,
     };
     events.push(event);
     const visible = async (s: string) =>
@@ -65,10 +75,48 @@ export async function watchRead(
         .first()
         .isVisible()
         .catch(() => undefined);
-    [event.loading, event.error] = await Promise.all([
+    const [busy, state] = await Promise.all([
       visible(input.loading ?? '[aria-busy="true"],[role="progressbar"]'),
-      visible(input.errorMarker ?? '[role="alert"]'),
+      alerts
+        .evaluateAll((nodes, prior) => {
+          const existing = prior
+            ? nodes.filter(
+                (n) =>
+                  prior.get(n) ===
+                  (n.textContent ?? "") +
+                    "\0" +
+                    (n.getAttribute("aria-label") ?? ""),
+              ).length
+            : undefined;
+          return {
+            error: nodes.length > 0,
+            existing,
+            newOrChanged:
+              existing === undefined ? undefined : nodes.length - existing,
+          };
+        }, baseline)
+        .catch(() => undefined),
     ]);
+    event.loading = busy;
+    Object.assign(event, state);
+  }
+  async function captureBaseline() {
+    try {
+      baseline = await page.evaluateHandle(
+        () => new WeakMap<Element, string>(),
+      );
+      baselineCount = await alerts.evaluateAll((nodes, prior) => {
+        for (const n of nodes)
+          prior.set(
+            n,
+            (n.textContent ?? "") + "\0" + (n.getAttribute("aria-label") ?? ""),
+          );
+        return nodes.length;
+      }, baseline);
+      await record("before-response");
+    } catch {
+      baseline = undefined;
+    }
   }
   async function settleRecovery() {
     await record("settled");
@@ -83,8 +131,20 @@ export async function watchRead(
     const last = samples.at(-1)!;
     if (last.error === undefined || last.loading === undefined)
       return "unknown";
+    if (
+      last.error &&
+      baselineCount &&
+      last.newOrChanged === 0 &&
+      last.existing
+    ) {
+      if (last.loading) return "persistent-loading";
+      if (input.errorMarker) return "existing-error";
+      return events.some((e) => e.newOrChanged)
+        ? "transient-alert-cleared"
+        : "unchanged-alert";
+    }
     if (last.error)
-      return samples.slice(-2).every((e) => e.error)
+      return samples.slice(-2).every((e) => e.error && e.newOrChanged !== 0)
         ? input.errorMarker
           ? "persistent-error"
           : "persistent-alert"
@@ -102,6 +162,8 @@ export async function watchRead(
   const amount = input.failures ?? 1;
   const timeline = () => ({
     events,
+    baselineCount,
+    marker: input.errorMarker ? "explicit" : "generic",
     attempts: attempts.length,
     retries: Math.max(0, attempts.length - 1),
     retryDelays: attempts.slice(1).map((v, i) => v - attempts[i]),
@@ -127,53 +189,60 @@ export async function watchRead(
     if (attempts.length < 1000) attempts.push(time());
     void record(attempts.length === 1 ? "pending" : "retry");
   });
-  if (fault || slowMs)
-    await page.route("**/*", async (route) => {
-      const req = route.request();
-      const item = match(req);
-      if (
-        !item ||
-        item.key !== key ||
-        sent.size >= (slowMs ? 1 : amount) ||
-        !["xhr", "fetch"].includes(req.resourceType())
-      )
-        return route.fallback();
-      failed = req;
-      sent.add(req);
-      key = item.key;
-      if (slowMs) {
-        await new Promise((resolve) => setTimeout(resolve, slowMs / 2));
-        void record("delayed");
-        await new Promise((resolve) => setTimeout(resolve, slowMs / 2));
-        if (!page.isClosed()) await route.fallback();
-        return;
-      }
-      const mode = input.fault ?? "503";
-      void record("inject-" + mode);
-      if (mode === "timeout" || mode === "offline")
-        await route.abort(
-          mode === "offline" ? "internetdisconnected" : "timedout",
-        );
-      else if (["invalid", "empty", "partial"].includes(mode))
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body:
-            mode === "invalid" ? "{" : mode === "empty" ? "[]" : '{"data":{}}',
-        });
-      else
-        await route.fulfill({
-          status: Number(mode),
-          json: { error: "Temporary test outage" },
-        });
-      if (!page.isClosed()) {
-        void record("after-injection");
-        for (const ms of [50, 250, 750])
-          setTimeout(() => {
-            if (!page.isClosed()) void record("waiting-for-retry");
-          }, ms).unref();
-      }
-    });
+  let captured = false;
+  await page.route("**/*", async (route) => {
+    const req = route.request();
+    const item = match(req);
+    if (
+      !item ||
+      item.key !== key ||
+      sent.size >= (slowMs ? 1 : amount) ||
+      !["xhr", "fetch"].includes(req.resourceType())
+    )
+      return route.fallback();
+    const first = !captured;
+    captured = true;
+    if (!fault && !slowMs) {
+      if (first) await captureBaseline();
+      return route.fallback();
+    }
+    failed = req;
+    sent.add(req);
+    if (first) await captureBaseline();
+    key = item.key;
+    if (slowMs) {
+      await new Promise((resolve) => setTimeout(resolve, slowMs / 2));
+      void record("delayed");
+      await new Promise((resolve) => setTimeout(resolve, slowMs / 2));
+      if (!page.isClosed()) await route.fallback();
+      return;
+    }
+    const mode = input.fault ?? "503";
+    void record("inject-" + mode);
+    if (mode === "timeout" || mode === "offline")
+      await route.abort(
+        mode === "offline" ? "internetdisconnected" : "timedout",
+      );
+    else if (["invalid", "empty", "partial"].includes(mode))
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body:
+          mode === "invalid" ? "{" : mode === "empty" ? "[]" : '{"data":{}}',
+      });
+    else
+      await route.fulfill({
+        status: Number(mode),
+        json: { error: "Temporary test outage" },
+      });
+    if (!page.isClosed()) {
+      void record("after-injection");
+      for (const ms of [50, 250, 750])
+        setTimeout(() => {
+          if (!page.isClosed()) void record("waiting-for-retry");
+        }, ms).unref();
+    }
+  });
   const success = page
     .waitForResponse(
       async (res: Response) => {

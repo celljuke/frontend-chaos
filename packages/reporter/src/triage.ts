@@ -1,0 +1,203 @@
+import type { Row } from "./scan.js";
+type Geometry = NonNullable<Row["geometry"]>;
+type Probe = Geometry["horizontalChecks"][number];
+export function explainScroll({ name, probe }: Probe) {
+  const containers = probe.containers ?? [];
+  const needed = containers.filter((c) => c.required);
+  const moved = containers.filter((c) => c.start !== c.used);
+  const steps = (needed.length ? needed : moved).map(
+    (c) =>
+      c.name +
+      " " +
+      (c.used - c.start > 0 ? "+" : "") +
+      Math.round(c.used - c.start) +
+      "px",
+  );
+  const action =
+    probe.outcome === "reachable"
+      ? steps.length
+        ? (needed.length ? "Reachable with " : "Reached after ") +
+          steps.join(" and ")
+        : "Reachable at original horizontal offset"
+      : (probe.outcome ?? "Check reachability") + " at best sampled position";
+  return (
+    (name ?? "Control") +
+    " · " +
+    action +
+    " · " +
+    probe.visiblePercent +
+    "% horizontally visible at maximum scroll"
+  );
+}
+
+type Defect = {
+  title: string;
+  cause: string;
+  fix: string;
+  observations: number;
+  confirmed: number;
+  checks: string[];
+  widths: number[];
+  controls: string[];
+  examples: string[];
+  impact: string;
+  priority: number;
+  exampleWidth: number;
+};
+export function triage(rows: Row[], skipped = 0) {
+  const grouped = new Map<string, Defect>();
+  const counts = { pass: 0, review: 0, confirmed: 0, incomplete: 0 };
+  const network: string[] = [];
+  let scrollExample = "",
+    mostRequired = 0,
+    intermittent = 0;
+  for (const row of rows) {
+    counts[row.status]++;
+    if (row.network && (row.recovery || row.status === "incomplete"))
+      network.push(
+        row.name +
+          " · " +
+          (row.recovery ?? row.status) +
+          " · " +
+          row.network.retries +
+          " retries",
+      );
+    if (row.reproduction?.result === "intermittent") intermittent++;
+    for (const check of row.geometry?.horizontalChecks ?? []) {
+      const required =
+        check.probe.containers?.filter((c) => c.required).length ?? 0;
+      if (required > mostRequired) {
+        mostRequired = required;
+        scrollExample = row.width + "px · " + explainScroll(check);
+      }
+    }
+    for (const [index, p] of (row.geometry?.problems ?? []).entries()) {
+      const component = p.component ?? p.id;
+      const list = component.split(" > row(*)")[0].split("@").at(-1);
+      const peer = p.peer && p.receiverPath;
+      const sidebar = p.sidebar;
+      const scope = sidebar
+        ? p.ancestor
+        : peer
+          ? [component.split("@").at(-1), p.receiverPath].sort()
+          : component.includes(" > row(*)")
+            ? list
+            : (p.ancestor ?? component);
+      const family = sidebar
+        ? "sidebar"
+        : peer
+          ? "peer"
+          : p.kind.includes("covered") || p.kind === "click-intercepted"
+            ? "interception"
+            : p.kind === "pointer-disabled"
+              ? "disabled"
+              : "visibility";
+      const key = JSON.stringify([scope, family, p.cause]);
+      const name = p.name.replace(/ · row \d+$| #\d+$/, "");
+      const title = sidebar
+        ? "Sidebar leaves too little room"
+        : peer
+          ? name + " overlaps " + p.receiver
+          : family === "interception"
+            ? "Another element receives pointer input"
+            : family === "disabled"
+              ? "Pointer input disabled"
+              : "Controls outside usable bounds";
+      const group: Defect = grouped.get(key) ?? {
+        title,
+        cause: p.cause,
+        fix: p.fix,
+        observations: 0,
+        confirmed: 0,
+        checks: [],
+        widths: [],
+        controls: [],
+        examples: [],
+        impact: "",
+        priority: 0,
+        exampleWidth: row.width,
+      };
+      const repeat = row.reproduction;
+      const confirmed =
+        !!repeat &&
+        repeat.attempts > 1 &&
+        repeat.result !== "incomplete" &&
+        repeat.controlMatches?.[index] === repeat.attempts &&
+        p.confidence === "high";
+      group.observations++;
+      if (confirmed) group.confirmed++;
+      if (!group.checks.includes(row.name)) group.checks.push(row.name);
+      if (!group.widths.includes(row.width)) group.widths.push(row.width);
+      if (!group.controls.includes(name)) group.controls.push(name);
+      const ref = row.name + ":" + (index + 1);
+      const priority =
+        (confirmed ? 10 : 0) +
+        (p.kind === "unreachable" || p.centerIntercepted
+          ? 4
+          : peer
+            ? 3
+            : p.confidence === "high"
+              ? 2
+              : 1);
+      if (priority > group.priority) {
+        group.priority = priority;
+        group.exampleWidth = row.width;
+        group.title = title;
+        group.fix = p.fix;
+        group.impact = sidebar
+          ? Math.round(sidebar.width) +
+            "px sidebar leaves " +
+            Math.round(sidebar.remaining) +
+            "px"
+          : p.receiver
+            ? Math.round(p.geometricCoverage) +
+              "% overlap, " +
+              p.sampledInterception +
+              "% sampled interception"
+            : p.visiblePercent + "% visible";
+        group.examples.unshift(ref);
+      } else if (group.examples.length < 3) group.examples.push(ref);
+      group.examples.length = Math.min(group.examples.length, 3);
+      grouped.set(key, group);
+    }
+  }
+  const defects = [...grouped.values()].sort(
+    (a, b) => b.priority - a.priority || b.observations - a.observations,
+  );
+  for (const d of defects) d.widths.sort((a, b) => a - b);
+  const confirmed = defects.filter((d) => d.confirmed).length;
+  const summary = {
+    headline:
+      rows.length +
+      " checks · " +
+      defects.length +
+      " candidate control defects · " +
+      confirmed +
+      " with repeated high-confidence evidence",
+    counts,
+    skipped,
+    intermittent,
+    network: network.slice(-4),
+    scrollExample,
+    actions: defects.slice(0, 3).map((d) => ({
+      title: d.title,
+      width: d.exampleWidth,
+      control: d.controls[0],
+      impact: d.impact,
+      fix: d.fix,
+      example: d.examples[0],
+      confirmed: d.confirmed > 0,
+    })),
+    next:
+      skipped || counts.incomplete
+        ? "Resolve incomplete checks before accepting a fix."
+        : defects.length
+          ? "Start with " +
+            defects[0].examples[0] +
+            ". Verify the suspected cause and rerun the same plan."
+          : counts.review || counts.confirmed
+            ? "Inspect layout, assertion and network evidence."
+            : "No further issues observed in the sampled checks.",
+  };
+  return { summary, defects };
+}

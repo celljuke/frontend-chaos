@@ -4,7 +4,7 @@
 
 **Find unreachable controls, reproduce network failures and keep the regression test.**
 
-[Control evidence in 0.11.0](#control-evidence-in-0110) · [Interaction testing in 0.10.0](#interaction-testing-in-0100) · [Try the local lab](http://127.0.0.1:4173/lab/actions/broken)
+[Reporting in 0.12.0](#reporting-in-0120) · [Control evidence in 0.11.0](#control-evidence-in-0110) · [Interaction testing in 0.10.0](#interaction-testing-in-0100) · [Try the local lab](http://127.0.0.1:4173/lab/actions/broken)
 
 When someone searches for Paris, then London, what happens if Paris returns last? Frontend Chaos pauses individual requests, delivers controlled responses and checks what the user sees. Run it from a terminal, a coding agent or an existing Playwright suite. No model API key or hosted service is required by the runner.
 
@@ -117,6 +117,22 @@ npx frontend-chaos report scan-ID --json
 - Control patterns group structural targets by symptom, suspected cause and receiver. Repeated rows with different DOM paths stay separate. Control agreement across attempts can differ from the whole check when layout, assets, list or keyboard evidence changes. Review the examples before counting defects.
 - Inspect suppressed counts for focus-only navigation and small decorative input icons. Verify keyboard reachability separately. Start a fresh baseline when upgrading from 0.10.0 because the measurement rules changed.
 
+## Reporting in 0.12.0
+
+Start with the short version of a completed scan. Replace `scan-ID` with the directory name printed by the scanner.
+
+```sh
+npx frontend-chaos report scan-ID --summary
+```
+
+The JSON summary gives check counts, skipped and intermittent checks, network outcomes, an example of restored reachability when available, and up to three priority actions. In Cursor, Claude Code or Codex, ask the agent to call `chaos_investigate` with `{"dir":".frontend-chaos/scan-ID","summaryOnly":true}` in the same MCP session. This includes ten candidate defects per page. Pass `offset: 10` for the next page. Run a fresh scan for evidence missing from older reports.
+
+- **Start with the affected control.** A label like “Set status (button) · row 7” uses the DOM row index. The scanner matches a fixed vocabulary against accessible labels, text and structural hints. Give an icon button a meaningful accessible name or use a recognized hint such as `data-chaos-control="assignee"`. Unknown actions get a generic name to keep arbitrary app text out of control labels.
+- **Review one suspected cause at a time.** The HTML and JSON reports group related control observations across widths and rows by component, failure type and likely cause. Repeated high-confidence evidence ranks first. Each candidate includes a suggested fix and examples. Use the detailed groups to check whether one change really addresses all observations.
+- **Read the image directly.** The numbered key below each annotated image describes up to six findings. Overlap measures shared area. Blocked hits measure sampled pointer positions. A fully overlapping control can still receive input. Raw screenshots still need masks for sensitive content.
+- **Check scrolling.** Open the horizontal probes to see which containers moved. The scanner restores each offset in turn to check whether that movement was necessary with the others held fixed. A reachable control may still require sideways scrolling.
+- **Check recovery.** Before the first matching response, the browser remembers visible alerts by node, text and accessible label attribute. The timeline records counts. An unchanged generic alert alone permits a pass after successful recovery. An unchanged explicit `errorMarker` still warrants review. A new or changed alert persisting through follow-up samples warrants review too. Replaced nodes count as new. Timing alone cannot prove that the injected fault caused a message.
+
 ## Control evidence in 0.11.0
 
 For a list that reuses DOM nodes, use a stable numeric row marker such as `data-index`. Start with a small set of widths and a synthetic dataset.
@@ -164,7 +180,7 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 > Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
 
-After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 0.11.0 registers 27 tools. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 0.12.0 registers 27 tools. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
 | MCP tool | Input and purpose |
 | --- | --- |

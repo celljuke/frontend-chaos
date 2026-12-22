@@ -48,7 +48,7 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "0.11.0" },
+    { name: "frontend-chaos", version: "0.12.0" },
     {
       instructions:
         "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -245,13 +245,15 @@ export async function start() {
         }),
       );
     if (scans.size >= 10) scans.delete(scans.keys().next().value!);
-    scans.set(report.dir, json(brief));
+    scans.set(report.dir, json({ summary: report.summary, checks: brief }));
     if (records.size >= 10) records.delete(records.keys().next().value!);
     records.set(report.dir, { input, report });
     // Keep the full evidence local even for pages with hundreds of groups.
     return {
       ...report,
       controlGroups: report.controlGroups?.slice(0, 20),
+      defects: report.defects?.slice(0, 10),
+      totalDefects: report.defects?.length,
       totalControlGroups: report.controlGroups?.length,
       stopped: report.stopped,
       rows: report.rows.map((row) => ({
@@ -316,10 +318,22 @@ export async function start() {
       {
         dir: id,
         check: id.optional(),
+        summaryOnly: z
+          .boolean()
+          .optional()
+          .describe(
+            "Return just the executive summary and ten grouped defects for investigation",
+          ),
         offset: z.number().int().min(0).default(0),
       },
-      ({ dir, check, offset }) => {
+      ({ dir, check, offset, summaryOnly }) => {
         const { report } = recent(dir);
+        if (summaryOnly)
+          return {
+            summary: report.summary,
+            total: report.defects?.length,
+            defects: report.defects?.slice(offset, offset + 10),
+          };
         if (name === "breakpoints")
           return {
             points: report.breakpoints,
@@ -462,7 +476,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "0.11.0",
+      version: "0.12.0",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),

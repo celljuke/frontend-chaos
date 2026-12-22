@@ -92,7 +92,10 @@ export type Row = {
   examples?: { kind: string; selector: string; count: number }[];
   repeatImage?: string;
 };
+import { triage } from "./triage.js";
 export type ScanReport = {
+  summary?: ReturnType<typeof triage>["summary"];
+  defects?: ReturnType<typeof triage>["defects"];
   controlGroups?: ReturnType<typeof groupControls>;
   stopped?: { reason: string; skipped: number };
   regression?: string;
@@ -585,7 +588,7 @@ export async function scan(
   let breakpoints: number[] | undefined;
   const project = await scanProject(config, input);
   const fingerprint = digest({
-    layoutVersion: 5,
+    layoutVersion: 6,
     origin: project.origin,
     session: project.storageState,
     input,
@@ -802,12 +805,18 @@ export async function scan(
     if (row.recovery) {
       if (
         row.status === "pass" &&
-        !["ready", "recovered", "transient-alert-cleared"].includes(
-          row.recovery,
-        )
+        ![
+          "ready",
+          "recovered",
+          "transient-alert-cleared",
+          "unchanged-alert",
+        ].includes(row.recovery)
       )
         row.status = "review";
-      row.detail += " UI samples · " + row.recovery + ".";
+      row.detail +=
+        row.recovery === "unchanged-alert"
+          ? " A generic alert was already visible before the response and stayed unchanged."
+          : " UI samples · " + row.recovery + ".";
     }
     const old = prior?.find((r) => r.name === row.name);
     if (prior && baseline) {
@@ -874,6 +883,7 @@ export async function scan(
         : "pass";
   const report: ScanReport = {
     stopped,
+    ...triage(rows, stopped?.skipped),
     controlGroups: groupControls(rows),
     transitions: [...transitions],
     dir,

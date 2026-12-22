@@ -19,27 +19,87 @@ export function measureControls(capture: boolean | void = false) {
       .map((id) => document.getElementById(id)?.textContent)
       .join(" ")
       .trim();
-    const hint = el.matches('[aria-haspopup="menu"]')
-      ? "Menu"
-      : el.matches("input[type=search]")
-        ? "Search"
-        : "";
-    const name =
-      referenced ||
-      el.getAttribute("aria-label") ||
-      el.getAttribute("data-chaos-control") ||
-      el.getAttribute("title") ||
-      hint ||
-      ((el instanceof HTMLInputElement
+    // Only emit a fixed vocabulary. Try other hints when the accessible
+    // label is dynamic or contains account-specific information.
+    const names =
+      "change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content|select row|select all|settings|expand|collapse|remove|add|details|filter|clear|download|upload|notifications|profile|more filters|view details|reset|back|continue|confirm|copy|archive|select|toggle menu|row actions|open|resolve|resolved|in progress|closed|pending|active|inactive".split(
+        "|",
+      );
+    const candidates = [
+      referenced,
+      el.getAttribute("aria-label"),
+      el.getAttribute("data-chaos-control"),
+      el.getAttribute("title"),
+      el.querySelector("svg title")?.textContent,
+      el instanceof HTMLInputElement ||
+      el instanceof HTMLSelectElement ||
+      el instanceof HTMLTextAreaElement
         ? el.labels?.[0]?.textContent
-        : el.textContent) ??
-        "");
-    const safe = name.trim().replace(/\s+/g, " ");
-    return /^(change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content)$/i.test(
-      safe,
-    )
-      ? safe + " (" + kind + ")"
-      : kind;
+        : el.textContent,
+      el.getAttribute("placeholder"),
+    ];
+    for (const value of candidates) {
+      if (!value || value.length > 100) continue;
+      const text = value
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .replace(/[.…:]+$/, "");
+      const matched = names.find(
+        (n) =>
+          text === n ||
+          (text.startsWith(n + " ") && n.startsWith(text.slice(n.length + 1))),
+      );
+      if (matched)
+        return (
+          matched.charAt(0).toUpperCase() + matched.slice(1) + " (" + kind + ")"
+        );
+    }
+    const hint = [
+      el.getAttribute("data-testid"),
+      el.getAttribute("name"),
+      el.id,
+      el.getAttribute("class"),
+      el.querySelector("svg")?.getAttribute("class"),
+    ]
+      .join(" ")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .toLowerCase()
+      .split(/[^a-z]+/);
+    const has = (...words: string[]) => words.some((w) => hint.includes(w));
+    const role = el.getAttribute("role") ?? "";
+    function infer() {
+      if (el.matches("a[href]")) return "Link";
+      if (has("assignee", "assign")) return "Assignee";
+      if (has("status")) return "Status";
+      if (
+        has("ellipsis", "kebab", "menu") ||
+        el.matches('[aria-haspopup="menu"]')
+      )
+        return "Menu";
+      if (has("search") || el.matches("input[type=search]")) return "Search";
+      if (has("filter", "filters")) return "Filters";
+      if (
+        has("avatar") ||
+        el.querySelector('[data-slot="avatar"],[class*="avatar" i]')
+      )
+        return "Avatar";
+      if (has("sort")) return "Sort";
+      if (el.matches("input[type=checkbox]")) return "Checkbox";
+      if (el.matches("input[type=password]")) return "Password";
+      if (el.matches("input[type=email]")) return "Email";
+      if (el.matches("button[type=submit],input[type=submit]")) return "Submit";
+      if (
+        /^(switch|checkbox|tab|radio|menuitem|combobox|slider|textbox|link)$/.test(
+          role,
+        )
+      )
+        return role;
+      if (el.matches("[aria-haspopup]")) return "Popup";
+      return el.matches("input,textarea") ? "Field" : "Action";
+    }
+    const inferred = infer();
+    return inferred + " (" + kind + ")";
   }
   function path(el: Element) {
     const parts: string[] = [];
@@ -68,6 +128,15 @@ export function measureControls(capture: boolean | void = false) {
     visiblePercent: number;
     centerHit: boolean;
     offsets: number[];
+    containers: {
+      name: string;
+      selector: string;
+      start: number;
+      maximum: number;
+      used: number;
+      required: boolean;
+    }[];
+    outcome: string;
   };
   type Problem = {
     component: string;
@@ -102,7 +171,8 @@ export function measureControls(capture: boolean | void = false) {
     stack?: string[];
   };
   const problems: Problem[] = [];
-  const horizontalChecks: { id: string; probe: Horizontal }[] = [];
+  const horizontalChecks: { id: string; name: string; probe: Horizontal }[] =
+    [];
   const rowSelector =
     '[data-index],[aria-rowindex],[data-chaos-row],[role="row"],tr,li,[role="listitem"]';
   const componentPath = (el: Element) => {
@@ -214,7 +284,19 @@ export function measureControls(capture: boolean | void = false) {
         rowIndex === undefined
           ? kind + "@" + semantic + "@" + locator
           : component + "@row" + rowIndex,
-      name = label(el) + " #" + counts[kind];
+      name =
+        label(el) +
+        (rowIndex !== undefined
+          ? " · row " + rowIndex
+          : row
+            ? " · list"
+            : el.closest("nav")
+              ? " · navigation"
+              : el.closest("header")
+                ? " · header"
+                : el.closest("form")
+                  ? " · form"
+                  : "");
     ids.push(id);
     if (
       original.right > 0 &&
@@ -319,7 +401,14 @@ export function measureControls(capture: boolean | void = false) {
             Math.max(r.width, 1)
           );
         };
-        const nearest = fraction();
+        const centerHits = () => {
+          const b = el.getBoundingClientRect();
+          return el.contains(
+            document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2),
+          );
+        };
+        const nearest = fraction(),
+          nearHit = centerHits();
         for (const { p } of movable)
           p.scrollTo({
             left:
@@ -333,18 +422,59 @@ export function measureControls(capture: boolean | void = false) {
           y = end.y + end.height / 2;
         const hit = document.elementFromPoint(x, y);
         const ratio = fraction();
+        const offsets = movable.map(({ p }) => p.scrollLeft);
+        const centerHit = !!hit && el.contains(hit);
+        if (nearest > ratio || (nearest === ratio && (nearHit || !centerHit)))
+          movable.forEach(({ p }, i) =>
+            p.scrollTo({ left: saved[i], behavior: "instant" }),
+          );
+        const usable = fraction() >= 0.999 && centerHits();
+        const containers = movable.map(({ p, x }, i) => {
+          const used = p.scrollLeft;
+          let required = false;
+          if (usable && used !== x) {
+            // Revert one ancestor at a time, holding the other offsets fixed.
+            p.scrollTo({ left: x, behavior: "instant" });
+            required = fraction() < 0.999 || !centerHits();
+            p.scrollTo({ left: used, behavior: "instant" });
+          }
+          const documentScroll = p === document.scrollingElement;
+          const name = documentScroll
+            ? "page"
+            : p.matches("main")
+              ? "main"
+              : p.matches("aside,nav")
+                ? "sidebar"
+                : p.querySelector(
+                      "[data-index],[aria-rowindex],[data-chaos-row]",
+                    )
+                  ? "list"
+                  : p.matches("section")
+                    ? "section"
+                    : "inner container";
+          return {
+            name,
+            selector: documentScroll ? "html" : path(p),
+            start: x,
+            maximum: offsets[i],
+            used,
+            required,
+          };
+        });
         horizontal = {
           before: box(original),
           maximum: box(end),
           visiblePercent: Math.round(ratio * 1000) / 10,
-          centerHit: !!hit && el.contains(hit),
-          offsets: movable.map(({ p }) => p.scrollLeft),
+          centerHit,
+          offsets,
+          containers,
+          outcome: usable
+            ? "reachable"
+            : fraction() < 0.999
+              ? "clipped"
+              : "center blocked",
         };
-        horizontalChecks.push({ id, probe: horizontal });
-        if (nearest >= ratio)
-          movable.forEach(({ p }, i) =>
-            p.scrollTo({ left: saved[i], behavior: "instant" }),
-          );
+        horizontalChecks.push({ id, name, probe: horizontal });
         view = clip();
       }
       const rect = el.getBoundingClientRect(),

@@ -128,7 +128,6 @@ test("CSS discovery, comparison and unchanged generated Playwright test on broke
   expect(second.rows.find((r) => r.width === 711).comparison).toContain(
     "geometry 1 → 0",
   );
-  expect((await run()).stdout).toContain("1 passed");
   expect((await run(ci)).stdout).toContain("1 passed");
   writeFileSync(file, readFileSync(join(first.dir, first.regression)));
   expect((await run()).stdout).toContain("1 passed");

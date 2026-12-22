@@ -129,9 +129,8 @@ export async function review(cmd: string, args: string[]) {
       throw Error("Use a .spec.mjs or .spec.ts output");
     const source = file(
       dir,
-      args.includes("--standalone")
-        ? "standalone.spec.mjs.txt"
-        : "geometry.spec.mjs.txt",
+      (args.includes("--standalone") ? "standalone" : "geometry") +
+        (output.endsWith(".ts") ? ".spec.ts.txt" : ".spec.mjs.txt"),
     );
     save(output, source);
     return console.log("Created " + output);

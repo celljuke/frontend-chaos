@@ -4,6 +4,7 @@ import "../apps/docs/build.mjs";
 cpSync("tests/fixtures/fixture.html", "dist/apps/playground/fixture.html");
 for (const asset of [
   "playground/index.html",
+  "playground/lab.html",
   "extension/manifest.json",
   "extension/popup.html",
 ]) {
@@ -27,3 +28,21 @@ await build({
   tsconfig: "tsconfig.json",
 });
 chmodSync("src/cli.js", 0o755);
+// Include the same browser functions with their original type annotations for .spec.ts.
+import { readFileSync, writeFileSync } from "node:fs";
+const typed = (module, name) => {
+  const source = readFileSync("packages/" + module + ".ts", "utf8");
+  const start = source.indexOf("export function " + name + "(");
+  const asyncStart = source.indexOf("export async function " + name + "(");
+  const offset = Math.max(start, asyncStart);
+  if (offset < 0) throw Error("Missing browser function " + name);
+  return source.slice(offset + 7, source.indexOf("\n}", offset) + 2);
+};
+writeFileSync(
+  "dist/geometry-source.txt",
+  [
+    typed("ui/src/controls", "measureControls"),
+    typed("reporter/src/probes", "readyAssets"),
+    typed("ui/src/index", "stress"),
+  ].join("\n"),
+);

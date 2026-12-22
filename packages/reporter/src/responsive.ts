@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { ScanInput } from "@frontend-chaos/core";
 import type { Row } from "./scan.js";
 import { stress } from "@frontend-chaos/playwright";
@@ -60,6 +61,7 @@ export function geometrySpec(
   origin: string,
   session: boolean,
   standalone = false,
+  typed = false,
 ) {
   const cases = rows
     .filter(
@@ -80,12 +82,18 @@ export function geometrySpec(
   const path = input.path.includes("?")
     ? "process.env.CHAOS_PATH"
     : JSON.stringify(input.path);
+  const functions = typed
+    ? readFileSync(
+        new URL("../../../geometry-source.txt", import.meta.url),
+        "utf8",
+      )
+    : [measureControls, readyAssets, stress]
+        .map((f) => "const " + f.name + "=" + f.toString())
+        .join("\n");
   return `// Review route and ready selector. Use a local synthetic fixture for dynamic lists.
 import {test,expect} from "@playwright/test"
-const measureControls=${measureControls.toString()}
-const readyAssets=${readyAssets.toString()}
-const stress=${stress.toString()}
-const checks=${JSON.stringify(cases, null, 2)}
+${functions}
+const checks${typed ? ":Array<{name:string,width:number,height:number,mode?:string,counts:Record<string,number>,targets:{selector:string,kind:string}[]}>" : ""}=${JSON.stringify(cases, null, 2)}
 test.use({serviceWorkers:"block",...(process.env.CHAOS_STORAGE_STATE?{storageState:process.env.CHAOS_STORAGE_STATE}:{})})
 for(const check of checks)test(check.name+" control geometry",async({browser,page:fixture,baseURL})=>{
  const override=process.env.CHAOS_ORIGIN||(process.env.BASE_URL==="/"?undefined:process.env.BASE_URL)||baseURL
@@ -98,7 +106,7 @@ for(const check of checks)test(check.name+" control geometry",async({browser,pag
      ? ""
      : `if(!override){
  const {readProject,createLocalPage}=await import("frontend-chaos/project")
- const config=readProject()??{origin}
+ const config=readProject()??{origin,storageState:undefined}
  if(new URL(config.origin).origin!==origin)throw Error("Project origin changed")
  ${session ? "config.storageState=process.env.CHAOS_STORAGE_STATE||" + (input.auth ? '".frontend-chaos/session/state.json"' : "config.storageState") + ';if(!config.storageState)throw Error("Set CHAOS_STORAGE_STATE")' : "delete config.storageState"}
  page=await createLocalPage(browser,config)
@@ -116,8 +124,8 @@ for(const check of checks)test(check.name+" control geometry",async({browser,pag
  expect(response?.ok()).toBe(true)
  await page.locator(${JSON.stringify(input.ready ?? "body")}).first().waitFor({state:"visible"})
  expect(new URL(page.url()).pathname).toBe(new URL(path,origin).pathname)
- await page.evaluate(readyAssets)
- if(check.mode){await page.locator("body").evaluate(stress,check.mode);await page.evaluate(readyAssets)}
+ await page.evaluate(readyAssets,2000)
+ if(check.mode){await page.locator("body").evaluate(stress,check.mode);await page.evaluate(readyAssets,2000)}
  const result=await page.evaluate(measureControls)
  for(const [kind,n] of Object.entries(check.counts))expect(result.counts[kind]??0,kind+" disappeared").toBeGreaterThanOrEqual(n)
  for(const target of check.targets)expect(result.ids,target.kind+" moved or disappeared").toContain(target.kind+"@"+target.selector)

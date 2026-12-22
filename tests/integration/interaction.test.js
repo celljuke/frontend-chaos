@@ -92,3 +92,43 @@ test("reproduces covered controls and detects a missing target during comparison
   expect(after.status).toBe("review");
   expect(after.rows[0].pair).toBeTruthy();
 }, 30000);
+
+test("typed standalone export compiles with strict Playwright types", async (t) => {
+  const { geometrySpec } =
+    await import("../../dist/packages/reporter/src/responsive.js");
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const dir = mkdtempSync("typed-export-");
+  t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const source = geometrySpec(
+    [
+      {
+        name: "test",
+        width: 1280,
+        geometry: { counts: { button: 1 }, ids: ["a"], problems: [] },
+      },
+    ],
+    { path: "/", auth: true },
+    "https://private.example",
+    true,
+    true,
+    true,
+  );
+  expect(source).not.toContain("private.example");
+  expect(source).not.toContain("frontend-chaos/project");
+  const path = join(dir, "generated.spec.ts");
+  writeFileSync(path, source);
+  execFileSync("node_modules/.bin/tsc", [
+    "--ignoreConfig",
+    "--noEmit",
+    "--module",
+    "nodenext",
+    "--types",
+    "node",
+    "--strict",
+    "--target",
+    "es2022",
+    "--skipLibCheck",
+    path,
+  ]);
+}, 30000);

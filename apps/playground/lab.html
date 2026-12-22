@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Frontend Chaos · Interaction lab</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0c111a;
+      color: #eef4ff;
+      font: 16px/1.5 system-ui;
+    }
+    main {
+      width: min(960px, 94%);
+      margin: 5vh auto;
+    }
+    nav,
+    .tools {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    a,
+    button,
+    input,
+    select {
+      font: inherit;
+      border: 1px solid #40536e;
+      border-radius: 8px;
+      background: #192436;
+      color: inherit;
+      padding: 7px 12px;
+      text-decoration: none;
+      max-width: 100%;
+    }
+    a:hover,
+    button:hover,
+    button[aria-pressed="true"],
+    a[aria-current] {
+      background: #76eed2;
+      color: #062a22;
+      cursor: pointer;
+    }
+    small,
+    output {
+      color: #76eed2;
+      font: 600 14px monospace;
+    }
+    h1 {
+      font-size: clamp(30px, 6vw, 56px);
+      letter-spacing: -0.05em;
+      margin: 0.3em 0;
+    }
+    article {
+      margin: 20px 0;
+      padding: 18px;
+      background: #131e30;
+      border: 1px solid #364863;
+      border-radius: 12px;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #stage {
+      padding: 16px;
+      overflow: hidden;
+      position: relative;
+      min-height: 110px;
+      border-radius: 8px;
+      background: #09111d;
+      margin: 20px 0;
+    }
+    .line {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .fixed .line {
+      flex-wrap: wrap;
+      overflow-wrap: anywhere;
+    }
+    .tag {
+      padding: 5px;
+      background: #304565;
+      border-radius: 4px;
+    }
+    #feed {
+      height: 160px;
+      overflow: auto;
+    }
+    #feed > div {
+      border-top: 1px solid #495970;
+      min-height: 46px;
+    }
+    dialog {
+      color: inherit;
+      background: #192436;
+    }
+  </style>
+  <main>
+    <small>FRONTEND CHAOS / INTERACTION LAB</small>
+    <h1>Find the failure</h1>
+    <nav></nav>
+    <article>
+      <div class="tools">
+        <button id="bad">Broken</button><button id="good">Fixed</button
+        ><button id="run">Run check</button>
+      </div>
+      <h2></h2>
+      <p id="guide"></p>
+      <section id="stage"></section>
+      <output aria-live="polite">Ready</output>
+    </article>
+    <h3>Try the CLI</h3>
+    <pre></pre>
+    <h3>Ask your agent</h3>
+    <p id="prompt"></p>
+    <a href="/">Open the search race demo</a>
+  </main>
+  <script>
+    const demos = {
+      search: [
+        "Search",
+        "Type two searches and return the older response last.",
+      ],
+      checkout: [
+        "Checkout",
+        "Double-submit a synthetic order. Expect one local submission.",
+      ],
+      dashboard: [
+        "Dashboard",
+        "Recover from a slow GET followed by a transient outage.",
+      ],
+      login: ["Login", "Keep the form inside its column at 640px."],
+      table: [
+        "Data table",
+        "Keep the final action inside the available space.",
+      ],
+      tags: ["Tag list", "Allow twelve tags and the action to fit."],
+      actions: [
+        "Action menu",
+        "The status button must receive its center click.",
+      ],
+      sidebar: [
+        "Sidebar",
+        "Keep filters accessible without squeezing the action off screen.",
+      ],
+      profile: ["Profile", "Wait for the avatar to decode."],
+      navigation: [
+        "Navigation",
+        "Fit all navigation actions at tablet widths.",
+      ],
+      dialog: ["Dialog", "Return focus to the opener after Escape."],
+      virtual: [
+        "Virtual list",
+        "Check variable-height rows while recycling a rendered window.",
+      ],
+      chat: ["Chat", "Detect a stream ending without a completion marker."],
+    };
+    const [, , key, variant] = location.pathname.split("/"),
+      fixed = variant === "fixed";
+    const $ = (s) => document.querySelector(s),
+      stage = $("#stage"),
+      result = $("output");
+    for (const [id, [name]] of Object.entries(demos)) {
+      const link = document.createElement("a");
+      link.textContent = name;
+      link.href = "/lab/" + id + "/" + variant;
+      if (id === key) link.setAttribute("aria-current", "page");
+      $("nav").append(link);
+    }
+    $("h2").textContent = demos[key][0];
+    $("#guide").textContent = demos[key][1];
+    $("#prompt").textContent =
+      "Test " +
+      location.pathname +
+      " with synthetic data. " +
+      demos[key][1] +
+      " Compare both variants and show masked evidence.";
+    $("pre").textContent =
+      "npx frontend-chaos scan " +
+      location.pathname +
+      " --origin=" +
+      location.origin +
+      " --ready=#stage --screenshots " +
+      (key === "dashboard"
+        ? "--api=/lab-data --slow=1000"
+        : key === "virtual"
+          ? "--virtualized"
+          : key === "dialog"
+            ? "--keyboard"
+            : "--widths=375,640,1024 --profiles=desktop");
+    $("#bad").onclick = () => (location.href = "/lab/" + key + "/broken");
+    $("#good").onclick = () => (location.href = "/lab/" + key + "/fixed");
+    $(fixed ? "#good" : "#bad").setAttribute("aria-pressed", "true");
+    stage.className = fixed ? "fixed" : "broken";
+    const show = (s) => (stage.innerHTML = s);
+    const action = '<button id="target">Change status</button>';
+    let count = 0,
+      latest = 0;
+    if (key === "search") show('<input aria-label="City"><p id="answer"></p>');
+    if (key === "checkout") {
+      show('<button id="target">Order</button>');
+      $("#target").onclick = () => {
+        if (fixed && count) return;
+        result.textContent = ++count + " submissions";
+      };
+    }
+    if (key === "dashboard") {
+      show('<p role="progressbar">Loading…</p>');
+      async function load() {
+        let res = await fetch("/lab-data");
+        if (fixed && !res.ok) res = await fetch("/lab-data");
+        show(
+          res.ok
+            ? '<p id="ready">Data loaded</p>'
+            : '<p role="alert">Unavailable</p>',
+        );
+      }
+      load();
+    }
+    if (key === "login")
+      show(
+        '<div style="width:50%;overflow:hidden"><button id="target" style="width:480px;max-width:' +
+          (fixed ? "100%" : "none") +
+          '">Sign in</button></div>',
+      );
+    if (key === "table")
+      show(
+        '<div class="line"><span style="min-width:' +
+          (fixed ? "0" : "1100px") +
+          '">Quarterly summary</span>' +
+          action +
+          "</div>",
+      );
+    if (key === "tags")
+      show(
+        '<div class="line">' +
+          Array.from(
+            { length: 12 },
+            (_, i) =>
+              '<span data-chaos-tag class="tag">enrichment-' + i + "</span>",
+          ).join("") +
+          action +
+          "</div>",
+      );
+    if (key === "actions")
+      show(
+        action +
+          '<button style="position:relative;left:' +
+          (fixed ? "8" : "-96") +
+          'px">Menu</button>',
+      );
+    if (key === "sidebar")
+      show(
+        '<div class="line"><aside style="flex:none;width:' +
+          (fixed ? "90px" : "240px") +
+          '"><button>Filters</button></aside><div style="flex:none">' +
+          action +
+          "</div></div>",
+      );
+    if (key === "profile")
+      show(
+        '<img width="64" height="64" alt="Avatar" src="' +
+          (fixed ? "/lab-avatar" : "/lab-missing") +
+          '">',
+      );
+    if (key === "navigation")
+      show(
+        '<div class="line">' +
+          '<button style="flex:none">Workspace</button>'.repeat(9) +
+          action +
+          "</div>",
+      );
+    if (key === "dialog") {
+      show(
+        '<button id="target">Open</button><dialog>Review changes<button>Close</button></dialog>',
+      );
+      $("#target").onclick = () => $("dialog").showModal();
+      $("dialog button").onclick = () => $("dialog").close();
+      $("dialog").onclose = () => $(fixed ? "#target" : "#run").focus();
+    }
+    if (key === "virtual") {
+      show('<div id="feed"><section></section></div>');
+      const feed = $("#feed"),
+        offsets = [0];
+      for (let i = 0; i < 50; i++)
+        offsets.push(offsets[i] + (fixed && i % 2 ? 74 : 46));
+      feed.firstChild.style.cssText =
+        "position:relative;height:" + offsets[50] + "px";
+      feed.onscroll = () => {
+        feed.firstChild.innerHTML = offsets
+          .slice(0, 50)
+          .map((top, i) =>
+            top < feed.scrollTop - 90 || top > feed.scrollTop + 220
+              ? ""
+              : '<div data-index="' +
+                i +
+                '" style="position:absolute;top:' +
+                top +
+                "px;height:" +
+                (i % 2 ? 74 : 46) +
+                'px;width:100%;border:1px solid #576">Item ' +
+                i +
+                " <button>Open</button></div>",
+          )
+          .join("");
+      };
+      feed.onscroll();
+    }
+    if (key === "chat") show("<p>Waiting for stream…</p>");
+    $("#run").onclick = async () => {
+      let ok = false;
+      if (key === "checkout") {
+        count = 0;
+        $("#target").click();
+        $("#target").click();
+        ok = count === 1;
+      } else if (key === "search") {
+        async function search(q) {
+          const id = ++latest;
+          $("input").value = q;
+          const r = await (await fetch("/search?q=" + q)).json();
+          if (!fixed || id === latest) $("#answer").textContent = r.result;
+        }
+        await Promise.all([search("Paris"), search("London")]);
+        ok = $("#answer").textContent === "London";
+      } else if (key === "chat") {
+        const stream = (await fetch("/lab-stream")).body.getReader();
+        let text = "";
+        while (true) {
+          const { done, value } = await stream.read();
+          if (done) break;
+          text += new TextDecoder().decode(value);
+          stage.textContent = text;
+        }
+        if (fixed && !text.endsWith("[done]"))
+          stage.textContent += " · Interrupted. Retry.";
+        ok = stage.textContent.includes("Retry");
+      } else if (key === "dashboard") {
+        const first = await fetch("/lab-outage");
+        ok = first.ok || (fixed && (await fetch("/lab-data")).ok);
+      } else if (key === "dialog") {
+        $("#target").focus();
+        $("#target").click();
+        $("dialog").close();
+        await new Promise((r) => setTimeout(r, 40));
+        ok = document.activeElement === $("#target");
+      } else if (key === "profile") ok = $("img").naturalWidth > 0;
+      else if (key === "virtual") {
+        const rows = [...document.querySelectorAll("[data-index]")];
+        ok = rows.every(
+          (el, i) =>
+            !i ||
+            el.getBoundingClientRect().top >=
+              rows[i - 1].getBoundingClientRect().bottom,
+        );
+      } else {
+        const el = $("#target"),
+          b = el.getBoundingClientRect(),
+          outer = stage.getBoundingClientRect();
+        ok =
+          b.right <= outer.right &&
+          el.contains(
+            document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2),
+          );
+      }
+      result.textContent = ok ? "Pass" : "Failure reproduced";
+    };
+  </script>
+</html>

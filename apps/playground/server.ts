@@ -4,6 +4,38 @@ export async function serve(port = 0) {
   const html = readFileSync(new URL("./index.html", import.meta.url));
   const server = createServer((req, res) => {
     const u = new URL(req.url ?? "/", "http://localhost");
+    if (
+      /^\/lab\/(search|checkout|dashboard|login|table|tags|actions|sidebar|profile|navigation|dialog|virtual|chat)\/(broken|fixed)$/.test(
+        u.pathname,
+      )
+    ) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(readFileSync(new URL("./lab.html", import.meta.url)));
+      return;
+    }
+    if (u.pathname === "/lab-data") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"ok":true}');
+      return;
+    }
+    if (u.pathname === "/lab-outage" || u.pathname === "/lab-missing") {
+      res.writeHead(u.pathname === "/lab-missing" ? 404 : 503);
+      res.end();
+      return;
+    }
+    if (u.pathname === "/lab-stream") {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.write("Partial reply");
+      setTimeout(() => res.end(), 100);
+      return;
+    }
+    if (u.pathname === "/lab-avatar") {
+      res.writeHead(200, { "content-type": "image/svg+xml" });
+      res.end(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="teal"/></svg>',
+      );
+      return;
+    }
     if (u.pathname === "/search") {
       res.writeHead(200, { "Content-Type": "application/json" });
       const q = u.searchParams.get("q");

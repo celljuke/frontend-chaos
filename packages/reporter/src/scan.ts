@@ -558,7 +558,8 @@ export async function scan(
   if (source) {
     report.regression = "geometry.spec.mjs.txt";
     save(join(dir, report.regression), source);
-    report.standalone = "standalone.spec.mjs.txt";
+    for(const standalone of [true,false])save(join(dir,(standalone?"standalone":"geometry")+".spec.ts.txt"),geometrySpec(rows,input,project.origin,!!project.storageState,standalone,true)!)
+ report.standalone = "standalone.spec.mjs.txt";
     save(
       join(dir, report.standalone),
       geometrySpec(rows, input, project.origin, !!project.storageState, true)!,

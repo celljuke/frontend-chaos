@@ -28,6 +28,7 @@ export type Row = {
   annotated?: string;
   pair?: string;
   crops?: string[];
+  pairedCrops?: string[];
   assets?: Awaited<ReturnType<typeof readyAssets>>;
   keyboard?: Awaited<ReturnType<typeof focusAudit>>;
   list?: Awaited<ReturnType<typeof virtualAudit>>;
@@ -269,7 +270,9 @@ async function attempt(
         .map((issue) => (issue.location ?? ":scope").replace(":scope", "body")),
     );
     row.findings = diagnose(issues).sort(
-      (a, b) => Number(intentional.has(a.selector)) - Number(intentional.has(b.selector)),
+      (a, b) =>
+        Number(intentional.has(a.selector)) -
+        Number(intentional.has(b.selector)),
     );
     if (check.stress)
       row.newClips = new Set(
@@ -518,8 +521,8 @@ export async function scan(
           row.status = "confirmed";
       }
     }
+    const old = prior?.find((r) => r.name === row.name);
     if (prior && baseline) {
-      const old = prior.find((r) => r.name === row.name);
       row.comparison = compareRow(row, old);
       if (
         old?.image === check.name + ".png" &&
@@ -543,7 +546,7 @@ export async function scan(
       row.detail +=
         " Loading or error marker still visible at the settled sample.";
     }
-    if (row.image && row.geometry) annotate(dir, row);
+    if (row.image && row.geometry) annotate(dir, row, old?.geometry?.problems);
     rows.push(row);
     if (
       check === checks.at(-1) &&

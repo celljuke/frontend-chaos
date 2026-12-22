@@ -44,6 +44,11 @@ for (const engine of process.env.FC_ALL_BROWSERS
         geometricCoverage: 60,
       });
       expect(hit.receiver).toContain("More actions");
+      await page
+        .locator("button")
+        .first()
+        .evaluate((el) => el.setAttribute("role", "switch"));
+      expect((await page.evaluate(measureControls)).ids).not.toContain(hit.id);
       await page.setContent(
         '<div style="width:100px;overflow:hidden"><button style="margin-left:150px">private-name</button></div>',
       );
@@ -91,6 +96,11 @@ test("reproduces covered controls and detects a missing target during comparison
   expect(after.rows[0].changes.missing.length).toBe(1);
   expect(after.status).toBe("review");
   expect(after.rows[0].pair).toBeTruthy();
+  const [pair] = after.rows[0].pairedCrops;
+  expect(readFileSync(join(after.dir, pair)).readUInt32BE(16)).toBeGreaterThan(
+    256,
+  );
+  expect(readFileSync(join(after.dir, "report.html"), "utf8")).toContain(pair);
 }, 30000);
 
 test("typed standalone export compiles with strict Playwright types", async (t) => {

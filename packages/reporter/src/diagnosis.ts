@@ -96,7 +96,20 @@ const priorRow = z.object({
     .object({
       ids: z.array(z.string()).optional(),
       problems: z
-        .array(z.object({ id: z.string(), kind: z.string() }))
+        .array(
+          z.object({
+            id: z.string(),
+            kind: z.string(),
+            rect: z
+              .object({
+                x: z.number(),
+                y: z.number(),
+                w: z.number().nonnegative(),
+                h: z.number().nonnegative(),
+              })
+              .optional(),
+          }),
+        )
         .optional(),
       errors: z.array(z.string()),
     })
@@ -155,12 +168,13 @@ export function compareRow(row: Row, old?: Prior) {
     const key = (p: { id: string; kind: string }) => p.id + " " + p.kind;
     const previous = new Set(old.geometry.problems.map(key)),
       now = new Set(row.geometry.problems.map(key)),
+      affected = new Set(row.geometry.problems.map((p) => p.id)),
       ids = new Set(row.geometry.ids);
     row.changes = {
       added: [...now].filter((k) => !previous.has(k)),
       retained: [...now].filter((k) => previous.has(k)),
       cleared: old.geometry.problems
-        .filter((p) => ids.has(p.id) && !now.has(key(p)))
+        .filter((p) => ids.has(p.id) && !affected.has(p.id))
         .map(key),
       missing: (old.geometry.ids ?? []).filter((k) => !ids.has(k)),
     };

@@ -344,6 +344,7 @@ export async function start() {
           .enum([
             "annotated",
             "closeup",
+            "paired-closeup",
             "comparison",
             "original",
             "before",
@@ -362,6 +363,7 @@ export async function start() {
           original: row.image,
           comparison: row.pair,
           closeup: row.crops?.[index],
+          "paired-closeup": row.pairedCrops?.[index],
           before: row.before,
           repeat: row.repeatImage,
         }[variant];

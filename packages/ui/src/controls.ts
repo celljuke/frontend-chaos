@@ -107,7 +107,16 @@ export function measureControls() {
       : "control";
     counts[kind] = (counts[kind] ?? 0) + 1;
     const locator = path(el),
-      id = kind + "@" + locator,
+      role = el.getAttribute("role") ?? "",
+      semantic =
+        /^(button|checkbox|switch|radio|menuitem|tab|combobox|link|textbox|searchbox|option|slider)$/.test(
+          role,
+        )
+          ? role
+          : el instanceof HTMLInputElement
+            ? el.type
+            : kind,
+      id = kind + "@" + semantic + "@" + locator,
       name = label(el) + " #" + counts[kind];
     ids.push(id);
     if (

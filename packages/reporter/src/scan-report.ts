@@ -207,6 +207,7 @@ export function renderScan(report: ScanReport) {
  }
  ${interaction(r)}
  <div class="images">${image(r.annotated, "Annotated")}${image(r.pair, "Previous and current")}</div>
+ ${r.pairedCrops?.length ? '<details open><summary>Matched controls before and after</summary><div class="images">' + r.pairedCrops.map((c, i) => image(c, "Previous and current · " + (i + 1))).join("") + "</div></details>" : ""}
  ${r.crops?.length ? '<details><summary>Control close-ups</summary><div class="images">' + r.crops.map((c, i) => image(c, "Control " + (i + 1))).join("") + "</div></details>" : ""}
  ${r.geometry?.errors.length ? "<details open><summary>Control geometry</summary><ul>" + r.geometry.errors.map((msg) => "<li>" + escape(msg) + "</li>").join("") + "</ul></details>" : ""}
  <div class="images">${image(r.priorImage, "Previous run", r)}${image(r.before, "Before stress")}${image(r.image, r.priorImage ? "Current run" : r.before ? "After stress" : "Browser evidence", r)}${image(r.repeatImage, "Reproduction")}</div>

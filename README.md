@@ -130,7 +130,7 @@ After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_
 | `chaos_keyboard` | Takes a scan plan and adds a bounded focus audit. |
 | `chaos_fixture` | Takes `count`, optional `seed` and a field map. Returns synthetic rows. |
 | `chaos_reproduce`, `chaos_verify_fix` | Pass `dir` to repeat the original plan and compare results under the same permissions. |
-| `chaos_evidence` | Pass `dir`, `check` and a variant of `annotated`, `original`, `before`, `repeat`, `comparison` or `closeup`. Close-up index starts at 0. Returns a local path and PNG content up to 4 MB. |
+| `chaos_evidence` | Pass `dir`, `check` and a variant of `annotated`, `original`, `before`, `repeat`, `comparison`, `paired-closeup` or `closeup`. Close-up index starts at 0. Returns a local path and PNG content up to 4 MB. |
 
 These lookups use the last ten scans in the running server. Retrieving an image sends it to your MCP client. Review private evidence locally first. Missing variants require a matching scan or comparison. Do not rerun authenticated checks or request images without permission.
 
@@ -174,7 +174,7 @@ npx frontend-chaos compare scan-ID scan-NEW
 npx frontend-chaos clean --days=14
 ```
 
-Use the scan directory name from your run. Reproduction reruns the original matrix. An explicit `--repeat=1` disables automatic pointer reproduction. Use 2–5 for additional fresh contexts. Text assertions have their own two-run confirmation. `verify` also returns 1 on review. Moved or missing controls require investigation. Keep the same origin, session configuration and plan. For plans with query strings or expected text, supply the original private `--from=plan.json`. Include `--origin` or `--storage-state` again when needed. Cleanup previews old scan directories. Add `--apply` to remove them, including comparison images. Sessions are separate.
+Use the scan directory name from your run. Reproduction reruns the original matrix. An explicit `--repeat=1` disables automatic pointer reproduction. Use 2–5 for additional fresh contexts. Text assertions have their own two-run confirmation. `verify` also returns 1 on review. Moved or missing controls and changes to recognized control roles require investigation. Paired close-ups center matching controls independently when both are visible before scrolling. Keep the same origin, session configuration and plan. For plans with query strings or expected text, supply the original private `--from=plan.json`. Include `--origin` or `--storage-state` again when needed. Cleanup previews old scan directories. Add `--apply` to remove them, including comparison images. Sessions are separate.
 
 Both .spec.ts and .spec.mjs are supported. Standalone geometry tests need only @playwright/test. They use CHAOS_ORIGIN, BASE_URL, Playwright baseURL or localhost:3000 in that order. Use loopback HTTP(S) in CI. Without an override, the managed export can instead apply the project's local domain, CA and scoped session through frontend-chaos/project. Tests using the fixture inherit Playwright project setup, including any global login hooks. Review these first. Supply a disposable session via CHAOS_STORAGE_STATE if needed. Exported geometry checks do not recreate network failures or custom fixtures. Review structural locators and count assertions for dynamic pages. Prove the original failure and rerun unchanged after the fix.
 

@@ -28,7 +28,11 @@ function draw(img: PNG, r: Rect, color: number[], fill = false) {
       img.data[i + 3] = 255;
     }
 }
-export function annotate(dir: string, row: Row) {
+export function annotate(
+  dir: string,
+  row: Row,
+  prior: { id: string; rect?: Rect }[] = [],
+) {
   if (!row.image) return;
   const img = PNG.sync.read(readFileSync(join(dir, row.image)));
   const hits = row.geometry?.problems.filter((p) => p.rect).slice(0, 8) ?? [];
@@ -81,6 +85,47 @@ export function annotate(dir: string, row: Row) {
     PNG.bitblt(before, combined, 0, 0, img.width, img.height, 0, 0);
     PNG.bitblt(img, combined, 0, 0, img.width, img.height, img.width, 0);
     row.pair = write(dir, row.name + "-comparison.png", combined);
+    row.pairedCrops = [];
+    // Center each view independently so reflow cannot move a repaired target out of the crop.
+    for (const { id, rect } of prior) {
+      const current = row.geometry?.positions[id];
+      if (!rect || !current) continue;
+      const width = Math.min(
+        img.width,
+        600,
+        Math.ceil(Math.max(rect.w, current.w)) + 128,
+      );
+      const height = Math.min(
+        img.height,
+        360,
+        Math.ceil(Math.max(rect.h, current.h)) + 96,
+      );
+      const pair = new PNG({ width: width * 2, height });
+      function copy(source: PNG, r: Rect, offset: number) {
+        const x = Math.max(
+          0,
+          Math.min(source.width - width, Math.round(r.x + (r.w - width) / 2)),
+        );
+        const y = Math.max(
+          0,
+          Math.min(
+            source.height - height,
+            Math.round(r.y + (r.h - height) / 2),
+          ),
+        );
+        PNG.bitblt(source, pair, x, y, width, height, offset, 0);
+      }
+      copy(before, rect, 0);
+      copy(img, current, width);
+      row.pairedCrops.push(
+        write(
+          dir,
+          row.name + "-comparison-" + row.pairedCrops.length + ".png",
+          pair,
+        ),
+      );
+      if (row.pairedCrops.length === 8) break;
+    }
   } catch {
     row.comparison += " · prior image unavailable";
   }

@@ -74,7 +74,7 @@ export function geometrySpec(
       mode: r.mode,
       counts: r.geometry!.counts,
       targets: r.geometry!.problems.map((p) => ({
-        selector: p.selector,
+        id: p.id,
         kind: p.id.split("@")[0],
       })),
     }));
@@ -93,7 +93,7 @@ export function geometrySpec(
   return `// Review route and ready selector. Use a local synthetic fixture for dynamic lists.
 import {test,expect} from "@playwright/test"
 ${functions}
-const checks${typed ? ":Array<{name:string,width:number,height:number,mode?:string,counts:Record<string,number>,targets:{selector:string,kind:string}[]}>" : ""}=${JSON.stringify(cases, null, 2)}
+const checks${typed ? ":Array<{name:string,width:number,height:number,mode?:string,counts:Record<string,number>,targets:{id:string,kind:string}[]}>" : ""}=${JSON.stringify(cases, null, 2)}
 test.use({serviceWorkers:"block",...(process.env.CHAOS_STORAGE_STATE?{storageState:process.env.CHAOS_STORAGE_STATE}:{})})
 for(const check of checks)test(check.name+" control geometry",async({browser,page:fixture,baseURL})=>{
  const override=process.env.CHAOS_ORIGIN||(process.env.BASE_URL==="/"?undefined:process.env.BASE_URL)||baseURL
@@ -128,7 +128,7 @@ for(const check of checks)test(check.name+" control geometry",async({browser,pag
  if(check.mode){await page.locator("body").evaluate(stress,check.mode);await page.evaluate(readyAssets,2000)}
  const result=await page.evaluate(measureControls)
  for(const [kind,n] of Object.entries(check.counts))expect(result.counts[kind]??0,kind+" disappeared").toBeGreaterThanOrEqual(n)
- for(const target of check.targets)expect(result.ids,target.kind+" moved or disappeared").toContain(target.kind+"@"+target.selector)
+ for(const target of check.targets)expect(result.ids,target.kind+" moved or disappeared").toContain(target.id)
  expect(result.errors).toEqual([])
  }finally{if(page!==fixture)await page.close()}
 })

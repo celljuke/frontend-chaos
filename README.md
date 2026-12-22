@@ -102,6 +102,21 @@ For routes containing a query, set `CHAOS_PATH` to the original relative route. 
 Expansion repeats complete whitespace-delimited words, including the whole label for a single token. It approximates 60% growth. A transparent native checkbox or radio proxy is ignored only when it is hidden from assistive technology and pointer input, outside the tab order and paired with a visible, matching control in the same form.
 
 
+## Scan reliability in 0.10.1
+
+A ready marker can match both desktop and mobile elements. Scans, generated geometry tests and login wait for any visible match. Choose a marker that proves data has loaded. Include a visible empty state if an empty result is valid.
+
+```sh
+npx frontend-chaos scan /inbox --ready='[data-index], [data-empty]' --depth=deep --ready-failure-limit=3
+npx frontend-chaos report scan-ID --json
+```
+
+- The default stops after three consecutive readiness failures. A successful check resets the counter. The report lists skipped checks and exits with code 2. Use `--ready-failure-limit=0` to continue through every width, or set `readyFailureLimit` in a plan to an integer from 0 to 20.
+- CLI progress goes to stderr. MCP clients that request progress receive notifications. The planned total can grow as CSS breakpoints and new widths are discovered.
+- Open `partial.json` while a scan runs or after interruption. It tracks completed checks and the current attempt. Each finished check gets a private `check-<name>.json` file. The report command reads the partial summary until the final report is available. A partial summary cannot serve as a comparison baseline.
+- Control patterns group structural targets by symptom, suspected cause and receiver. Repeated rows with different DOM paths stay separate. Control agreement across attempts can differ from the whole check when layout, assets, list or keyboard evidence changes. Review the examples before counting defects.
+- Inspect suppressed counts for focus-only navigation and small decorative input icons. Verify keyboard reachability separately. Start a fresh baseline when upgrading from 0.10.0 because the measurement rules changed.
+
 ## Interaction testing in 0.10.0
 
 A menu can receive the click meant for a neighboring button. A narrow sidebar can leave a toolbar visible in the DOM but impossible to reach. Start with a reproducible example from the local playground. Run these commands from this checkout after building, in two terminals.

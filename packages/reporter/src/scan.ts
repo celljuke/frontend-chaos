@@ -49,6 +49,7 @@ export type Row = {
   list?: Awaited<ReturnType<typeof virtualAudit>>;
   network?: ReturnType<Awaited<ReturnType<typeof watchRead>>["timeline"]>;
   reproduction?: {
+    controlMatches?: number[];
     differences?: string[];
     attempts: number;
     matches: number;
@@ -473,6 +474,7 @@ export function groupControls(rows: Row[]) {
       checks: string[];
       widths: number[];
       intermittent: number;
+      reproduced: number;
       example: string;
     }
   >();
@@ -487,11 +489,17 @@ export function groupControls(rows: Row[]) {
         checks: [] as string[],
         widths: [] as number[],
         intermittent: 0,
+        reproduced: 0,
         example: row.name + ":" + (index + 1),
       };
       g.checks.push(row.name);
       if (!g.widths.includes(row.width)) g.widths.push(row.width);
-      if (row.reproduction?.result === "intermittent") g.intermittent++;
+      const rep = row.reproduction;
+      const matched = rep?.controlMatches?.[index];
+      if (rep && rep.result !== "incomplete" && matched !== undefined) {
+        if (matched === rep.attempts) g.reproduced++;
+        else g.intermittent++;
+      }
       groups.set(key, g);
     }
   }
@@ -508,7 +516,7 @@ export async function scan(
   let breakpoints: number[] | undefined;
   const project = await scanProject(config, input);
   const fingerprint = digest({
-    layoutVersion: 3,
+    layoutVersion: 4,
     origin: project.origin,
     session: project.storageState,
     input,
@@ -550,24 +558,22 @@ export async function scan(
       check,
       attempt,
     };
-    if (attempt === 1) {
-      const summary = rows.map(
-        ({ name, width, status, detail, readiness, reproduction, image }) => ({
-          name,
-          width,
-          status,
-          detail,
-          readiness,
-          reproduction,
-          image,
-        }),
-      );
-      save(
-        partial + ".tmp",
-        JSON.stringify({ ...event, status: "incomplete", rows: summary }),
-      );
-      renameSync(partial + ".tmp", partial);
-    }
+    const summary = rows.map(
+      ({ name, width, status, detail, readiness, reproduction, image }) => ({
+        name,
+        width,
+        status,
+        detail,
+        readiness,
+        reproduction,
+        image,
+      }),
+    );
+    save(
+      partial + ".tmp",
+      JSON.stringify({ ...event, status: "incomplete", rows: summary }),
+    );
+    renameSync(partial + ".tmp", partial);
     await progress?.(event);
   };
   for (const check of checks) {
@@ -627,14 +633,18 @@ export async function scan(
     if (row.geometry) {
       // Compare evidence as sets in a consistent order. The first check supplies
       // the baseline even when an intermediate attempt changes the page.
+      const controlKey = (
+        p: NonNullable<Row["geometry"]>["problems"][number],
+      ) =>
+        JSON.stringify([
+          p.id,
+          p.kind,
+          p.receiver,
+          p.centerIntercepted,
+          p.cause,
+        ]);
       const signature = (r: Row) => ({
-        controls: JSON.stringify(
-          r.geometry?.problems
-            .map((p) =>
-              JSON.stringify([p.id, p.kind, p.receiver, p.centerIntercepted]),
-            )
-            .sort(),
-        ),
+        controls: JSON.stringify(r.geometry?.problems.map(controlKey).sort()),
         layout: JSON.stringify(
           r.findings
             ?.map((f) => JSON.stringify([f.kind, f.selector, f.count]))
@@ -655,6 +665,8 @@ export async function scan(
         input.repeat ??
         (row.geometry.problems.some((p) => p.confidence === "high") ? 2 : 1);
       if (repeat > 1) {
+        const keys = row.geometry.problems.map(controlKey);
+        const controlMatches: number[] = keys.map(() => 1);
         let attemptsMade = 1;
         let matches = 1,
           failed = false;
@@ -669,6 +681,12 @@ export async function scan(
             row.detail = "Repeat incomplete. " + next.row.detail;
             break;
           }
+          const receivers = new Set(
+            next.row.geometry?.problems.map(controlKey),
+          );
+          keys.forEach((key, index) => {
+            if (receivers.has(key)) controlMatches[index]++;
+          });
           const observed = signature(next.row);
           const changed = (
             Object.keys(initial) as (keyof typeof initial)[]
@@ -677,6 +695,7 @@ export async function scan(
           for (const k of changed) differences.add(k);
         }
         row.reproduction = {
+          controlMatches,
           differences: [...differences],
           attempts: attemptsMade,
           matches,

@@ -104,12 +104,46 @@ test("patterns preserve different targets, widths and intermittent counts", () =
         { id: "b", kind: "unreachable" },
       ],
     },
-    reproduction: { result: width === 320 ? "intermittent" : "reproduced" },
+    reproduction: {
+      attempts: 2,
+      controlMatches: width === 320 ? [1, 2] : [2, 2],
+      result: width === 320 ? "intermittent" : "reproduced",
+    },
   }));
   expect(groupControls(rows)).toHaveLength(2);
+  expect(groupControls(rows)[1]).toMatchObject({
+    reproduced: 2,
+    intermittent: 0,
+  });
   expect(groupControls(rows)[0]).toMatchObject({
     widths: [320, 375],
     intermittent: 1,
   });
   expect(() => planScan({ ...matrix, readyFailureLimit: -1 })).toThrow();
 });
+test("an interrupted scan stays readable via the CLI without a false success", async (t) => {
+  const { spawnSync } = await import("node:child_process");
+  const { browser, project } = await setup(t);
+  let dir;
+  await expect(
+    scan(browser, project, { ...matrix, ready: "button" }, undefined, (e) => {
+      dir = e.dir;
+      if (e.completed === 1) throw Error("simulate interruption");
+    }),
+  ).rejects.toThrow("simulate interruption");
+  expect(existsSync(join(dir, "report.json"))).toBe(false);
+  expect(
+    JSON.parse(readFileSync(join(dir, "check-normal-320.json"), "utf8")).status,
+  ).toBe("pass");
+  const cli = spawnSync(
+    process.execPath,
+    ["src/cli.js", "report", dir, "--json"],
+    { encoding: "utf8" },
+  );
+  expect(cli.status).toBe(2);
+  expect(JSON.parse(cli.stdout)).toMatchObject({
+    status: "incomplete",
+    completed: 1,
+    check: "normal-375",
+  });
+}, 15000);

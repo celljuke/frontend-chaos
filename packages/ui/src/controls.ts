@@ -387,6 +387,8 @@ export function measureControls() {
         !bad &&
         !center &&
         receiver &&
+        blocked.size === 1 &&
+        css.pointerEvents !== "none" &&
         !receiver.closest(selector) &&
         receiver.matches('svg,svg *,[aria-hidden="true"]') &&
         inter &&

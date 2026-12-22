@@ -144,6 +144,10 @@ Review the viewport table, geometry warnings and screenshots. Only suppress an i
 
 For missing tools, check the version from chaos_catalog and run doctor. A fresh probe or a cached index alone cannot prove editor availability. Preview update --agent=cursor --dry-run. If approved, refresh the registration using update --agent=cursor --refresh-mcp and verify chaos_plan and chaos_scan in a fresh chat. Preserve custom commands and other servers.
 
+## Scan progress and readiness in 0.10.1
+
+Choose a persistent ready selector that has a visible match at each width. Include an empty-state alternative only when appropriate. Three consecutive readiness failures stop the scan by default. Inspect readiness.reason, matches and skipped checks before changing readyFailureLimit. If the client times out, inspect the existing scan directory for report.json or partial.json before launching another run. Never treat unfinished checks as passed. Report grouped control patterns separately from the number of checks. Check reproduction.differences and per-control agreement when fresh contexts disagree. Start a new baseline after upgrading the measurement engine.
+
 ## Interaction review in 0.10.0
 
 For "can users interact with this page?", identify the route, affected controls, API read, local app configuration and an unambiguous loaded state. Check for existing specs and fixtures first. Use scan --changed --plan for Git route suggestions and verify them against shared layouts and imports. Never assume an empty list exercises row controls.

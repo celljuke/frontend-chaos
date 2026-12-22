@@ -25,7 +25,7 @@ const usage = `frontend-chaos demo | serve | init [--app=apps/web] [--write-conf
 frontend-chaos login [PATH] [--replace] [--ready=SELECTOR] | logout
 frontend-chaos scan [PATH] [--auth|--storage-state=FILE] [--ready=SELECTOR] [--profiles=desktop,mobile,expand,rtl,zoom] [--widths=auto|320,640,768,820,1024]
   [--trpc=PROCEDURE|--graphql=OPERATION|--api=PATH] [--endpoint=PATH] [--slow=MS] [--expect=SELECTOR --text=VALUE]
-  [--screenshot] [--mask=SELECTOR] [--timeout=MS] [--json] [--plan] [--from=FILE] [--compare=.frontend-chaos/scan-ID] [--origin=URL]
+  [--screenshot] [--mask=SELECTOR] [--timeout=MS] [--ready-failure-limit=N] [--json] [--plan] [--from=FILE] [--compare=.frontend-chaos/scan-ID] [--origin=URL]
 frontend-chaos scan [--changed] [--depth=quick|standard|deep|mobile|tablet|desktop] [--height=PX] [--max-probes=N] [--repeat=N] [--keyboard] [--virtualized] [--max-rows=N] [--controls-only] [--fault=503] [--failures=N] [--loading=SELECTOR] [--error-marker=SELECTOR]
 frontend-chaos investigate SCAN[:CHECK:NUMBER] | reproduce SCAN | verify SCAN | export SCAN [OUT.spec.mjs] [--standalone] | clean --days=N [--apply]
 frontend-chaos doctor [--agent=CLIENT] [--offline] [--json]

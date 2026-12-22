@@ -335,6 +335,7 @@ export async function start() {
               causes: r.causes,
               keyboard: r.keyboard,
               list: r.list,
+              readiness: r.readiness,
               review: r.reproduction,
               total: all.length,
               controls: all.slice(offset, offset + 10),

@@ -83,6 +83,8 @@ export function readableScan(report: ScanReport) {
                 " · " +
                 g.checks.length +
                 " checks · " +
+                g.reproduced +
+                " reproducible · " +
                 g.intermittent +
                 " intermittent · " +
                 report.dir +
@@ -196,7 +198,7 @@ export function renderScan(report: ScanReport) {
  pre{overflow:auto}article{overflow:auto}summary{font-weight:600}h1{letter-spacing:-.04em}details{margin-block:8px}article:target{outline:2px solid #188269} </style><header><small>FRONTEND CHAOS / LOCAL REPORT</small><h1>${report.rows.length} checks</h1>
  <p>${statuses.map((s) => report.rows.filter((r) => r.status === s).length + " " + s).join(" · ")}</p>
  ${report.stopped ? "<p><strong>" + escape(report.stopped.reason) + " " + report.stopped.skipped + " planned checks skipped.</strong></p>" : ""}
- ${report.controlGroups?.length ? "<details open><summary>" + report.controlGroups.length + " control patterns across checks</summary><p>Patterns group a structural target, symptom, suspected cause and receiver. Several can share one defect. Intermittent counts refer to the whole check.</p><ol>" + report.controlGroups.map((g) => "<li><strong>" + escape(g.name) + " · " + escape(g.kind) + "</strong> " + escape(g.cause) + " · " + g.checks.length + " checks · " + g.intermittent + " intermittent · " + g.widths.join(", ") + "px · " + escape(g.example) + "</li>").join("") + "</ol></details>" : ""}
+ ${report.controlGroups?.length ? "<details open><summary>" + report.controlGroups.length + " control patterns across checks</summary><p>Patterns group a structural target, symptom, suspected cause and receiver. Several can share one defect. Reproducible and intermittent counts refer to the control itself. Single attempts and incomplete repeats are excluded from those counts.</p><ol>" + report.controlGroups.map((g) => "<li><strong>" + escape(g.name) + " · " + escape(g.kind) + "</strong> " + escape(g.cause) + " · " + g.checks.length + " checks · " + g.reproduced + " reproducible · " + g.intermittent + " intermittent · " + g.widths.join(", ") + "px · " + escape(g.example) + "</li>").join("") + "</ol></details>" : ""}
  <p>Confirmed means a repeated text mismatch or a reproducible high-confidence control finding. Verify user intent before editing. Review layout measurements visually. Incomplete checks could not establish the outcome.</p><p>Confidence ranks review priority. New clipping ranks high unless ellipsis suggests intentional truncation. Positioned and transformed off-screen elements rank low. Numbers mark visible representatives of the first five groups.</p>
  ${report.baseline ? "<p>Compared with " + escape(report.baseline) + ". Each image numbers its own findings. Matches use structural paths and issue kinds. Verify moved elements manually.</p>" : ""}</header>
  <p><a href="report.json">Raw evidence</a> ${report.standalone ? ' · <a download="geometry.spec.mjs" href="standalone.spec.mjs.txt">Standalone Playwright test</a>' : ""}</p>

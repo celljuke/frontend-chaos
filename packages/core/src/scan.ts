@@ -4,12 +4,62 @@ const selector = z.string().trim().min(1).max(1024);
 const operation = z.string().regex(/^[a-zA-Z_]\w*(?:\.\w+)*$/);
 export const scanShape = {
   path,
+  depth: z
+    .enum(["quick", "standard", "deep", "mobile", "tablet", "desktop"])
+    .optional(),
+  height: z.number().int().min(240).max(2160).optional(),
+  repeat: z.number().int().min(1).max(5).optional(),
+  keyboard: z.boolean().optional(),
+  virtualized: z.boolean().optional(),
+  maxRows: z.number().int().min(1).max(500).optional(),
+  controlsOnly: z.boolean().optional(),
+  loading: selector.optional(),
+  errorMarker: selector.optional(),
+  fault: z
+    .enum([
+      "400",
+      "401",
+      "403",
+      "404",
+      "429",
+      "500",
+      "502",
+      "503",
+      "504",
+      "timeout",
+      "offline",
+      "empty",
+      "invalid",
+      "partial",
+    ])
+    .optional(),
+  failures: z.number().int().min(1).max(5).optional(),
+  maxProbes: z.number().int().min(0).max(24).optional(),
   ready: selector.optional(),
   auth: z.boolean().optional(),
   profiles: z
-    .array(z.enum(["desktop", "mobile", "expand", "rtl", "zoom"]))
+    .array(
+      z.enum([
+        "desktop",
+        "mobile",
+        "expand",
+        "rtl",
+        "zoom",
+        "names",
+        "numbers",
+        "images",
+        "empty",
+        "tokens",
+        "tags",
+        "unicode",
+        "dense",
+        "narrow",
+        "short",
+        "combined",
+      ]),
+    )
     .min(1)
-    .max(5)
+    .max(16)
     .optional(),
   widths: z
     .union([
@@ -32,6 +82,11 @@ export const scanSchema = z.strictObject(scanShape).superRefine((v, ctx) => {
   const error = (message: string) => ctx.addIssue({ code: "custom", message });
   if ([v.trpc, v.graphql, v.api].filter(Boolean).length > 1)
     error("Choose one of trpc, graphql or api per scan.");
+  if (
+    (v.fault || v.failures || v.loading || v.errorMarker) &&
+    !(v.trpc || v.graphql || v.api)
+  )
+    error("Network options require a read operation.");
   if (v.endpoint && !(v.graphql || v.trpc))
     error("endpoint requires trpc or graphql.");
   if (v.endpoint?.includes("?"))
@@ -60,9 +115,25 @@ export const scanSchema = z.strictObject(scanShape).superRefine((v, ctx) => {
 export type ScanInput = z.infer<typeof scanSchema>;
 export function planScan(raw: unknown) {
   const input = scanSchema.parse(raw);
+  const presets = {
+    quick: [375, 1280],
+    mobile: [320, 375, 390, 640, 667, 812],
+    tablet: [768, 820, 912, 1024],
+    desktop: [1024, 1280, 1440, 1536, 1920],
+  };
+  if (input.depth && input.depth in presets && !input.widths)
+    input.widths = presets[input.depth as keyof typeof presets];
+  if (input.depth && !input.profiles)
+    input.profiles =
+      input.depth === "deep"
+        ? ["desktop", "expand", "zoom", "rtl"]
+        : input.depth === "standard"
+          ? undefined
+          : ["desktop"];
   const profiles = input.profiles ?? ["desktop", "mobile", "expand"];
   const automatic =
-    input.widths === "auto" || (!input.profiles && !input.widths);
+    input.widths === "auto" ||
+    ((!input.profiles || input.depth === "deep") && !input.widths);
   const widths = Array.isArray(input.widths)
     ? input.widths
     : automatic
@@ -102,7 +173,13 @@ export function planScan(raw: unknown) {
         ? [{ name: "slow" as const, width: 1280, stress: undefined }]
         : []),
       ...(input.api || input.trpc || input.graphql
-        ? [{ name: "retry-503" as const, width: 1280, stress: undefined }]
+        ? [
+            {
+              name: "retry-" + (input.fault ?? "503"),
+              width: 1280,
+              stress: undefined,
+            },
+          ]
         : []),
     ],
   };

@@ -92,7 +92,15 @@ export function diagnose(issues: Issue[]) {
 }
 
 const priorRow = z.object({
-  geometry: z.object({ errors: z.array(z.string()) }).optional(),
+  geometry: z
+    .object({
+      ids: z.array(z.string()).optional(),
+      problems: z
+        .array(z.object({ id: z.string(), kind: z.string() }))
+        .optional(),
+      errors: z.array(z.string()),
+    })
+    .optional(),
   image: z.string().optional(),
   name: z.string(),
   width: z.number(),
@@ -143,6 +151,25 @@ export function compareRow(row: Row, old?: Prior) {
     [old.status, row.status].includes("incomplete")
   )
     return "Comparison unavailable for incomplete or missing checks.";
+  if (old.geometry?.problems && row.geometry) {
+    const key = (p: { id: string; kind: string }) => p.id + " " + p.kind;
+    const previous = new Set(old.geometry.problems.map(key)),
+      now = new Set(row.geometry.problems.map(key)),
+      ids = new Set(row.geometry.ids);
+    row.changes = {
+      added: [...now].filter((k) => !previous.has(k)),
+      retained: [...now].filter((k) => previous.has(k)),
+      cleared: old.geometry.problems
+        .filter((p) => ids.has(p.id) && !now.has(key(p)))
+        .map(key),
+      missing: (old.geometry.ids ?? []).filter((k) => !ids.has(k)),
+    };
+    if (row.changes.missing.length && row.status === "pass") {
+      row.status = "review";
+      row.detail =
+        "Previously measured controls moved or disappeared. Verify before accepting a repair.";
+    }
+  }
   const change =
     old.status +
     " → " +

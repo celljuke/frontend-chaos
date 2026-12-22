@@ -1,0 +1,75 @@
+import { PNG } from "pngjs";
+import { join } from "node:path";
+import { readFileSync, writeFileSync, lstatSync } from "node:fs";
+import type { Row } from "./scan.js";
+
+function write(dir: string, name: string, png: PNG) {
+  writeFileSync(join(dir, name), PNG.sync.write(png), {
+    flag: "wx",
+    mode: 0o600,
+  });
+  return name;
+}
+type Rect = { x: number; y: number; w: number; h: number };
+function draw(img: PNG, r: Rect, color: number[], fill = false) {
+  const l = Math.max(0, Math.floor(r.x)),
+    t = Math.max(0, Math.floor(r.y)),
+    b = Math.min(img.height, Math.ceil(r.y + r.h)),
+    right = Math.min(img.width, Math.ceil(r.x + r.w));
+  for (let y = t; y < b; y++)
+    for (let x = l; x < right; x++) {
+      const edge = Math.min(x - l, right - 1 - x, y - t, b - 1 - y) < 2;
+      if (!edge && !fill) continue;
+      const i = (y * img.width + x) * 4;
+      color.forEach(
+        (v, j) =>
+          (img.data[i + j] = edge ? v : Math.round((v + img.data[i + j]) / 2)),
+      );
+      img.data[i + 3] = 255;
+    }
+}
+export function annotate(dir: string, row: Row) {
+  if (!row.image) return;
+  const img = PNG.sync.read(readFileSync(join(dir, row.image)));
+  const hits = row.geometry?.problems.filter((p) => p.rect).slice(0, 8) ?? [];
+  const crops: string[] = [];
+  for (const f of row.findings?.slice(0, 5) ?? [])
+    if (f.rect) draw(img, f.rect, [255, 152, 32]);
+  for (const p of hits) {
+    draw(img, p.rect!, [35, 130, 255]);
+    if (p.blocker) draw(img, p.blocker, [232, 52, 76]);
+    if (p.intersection) draw(img, p.intersection, [255, 80, 36], true);
+  }
+  for (const [i, p] of hits.entries()) {
+    const r = p.rect!,
+      x = Math.max(0, Math.min(img.width - 160, Math.floor(r.x) - 64)),
+      y = Math.max(0, Math.min(img.height - 100, Math.floor(r.y) - 48));
+    const w = Math.min(img.width - x, Math.ceil(r.w) + 128),
+      h = Math.min(img.height - y, Math.ceil(r.h) + 96);
+    const crop = new PNG({ width: w, height: h });
+    PNG.bitblt(img, crop, x, y, w, h, 0, 0);
+    crops.push(
+      write(dir, row.name + "-issue-" + (i + 1) + "-closeup.png", crop),
+    );
+  }
+  row.crops = crops;
+  row.annotated = write(dir, row.name + "-annotated.png", img);
+  if (!row.priorImage) return;
+  const path = join(dir, row.priorImage);
+  try {
+    if (!lstatSync(path).isFile()) return;
+    const bytes = readFileSync(path);
+    if (
+      bytes.readUInt32BE(16) !== img.width ||
+      bytes.readUInt32BE(20) !== img.height
+    )
+      return;
+    const before = PNG.sync.read(bytes);
+    const combined = new PNG({ width: img.width * 2, height: img.height });
+    PNG.bitblt(before, combined, 0, 0, img.width, img.height, 0, 0);
+    PNG.bitblt(img, combined, 0, 0, img.width, img.height, img.width, 0);
+    row.pair = write(dir, row.name + "-comparison.png", combined);
+  } catch {
+    row.comparison += " · prior image unavailable";
+  }
+}

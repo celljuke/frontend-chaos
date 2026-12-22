@@ -43,6 +43,13 @@ export const profile = z.enum([
   "empty",
   "zoom",
   "chaos",
+  "tokens",
+  "tags",
+  "unicode",
+  "dense",
+  "narrow",
+  "short",
+  "combined",
 ]);
 export const feed = z.strictObject({
   url: path,
@@ -126,3 +133,4 @@ export type Reply = z.output<typeof response>;
 export type Rule = z.output<typeof rule>;
 export type Feed = z.output<typeof feed>;
 export type Profile = z.output<typeof profile>;
+export { fixture, fixtureSchema } from "./fixtures.js";

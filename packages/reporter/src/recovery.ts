@@ -36,27 +36,100 @@ export async function watchRead(
   slowMs?: number,
 ) {
   let failed: Request | undefined, key: string | undefined;
+  const start = performance.now();
+  const time = () => Math.round(performance.now() - start);
+  const attempts: number[] = [];
+  const sent = new Set<Request>();
+  const events: {
+    stage: string;
+    ms: number;
+    status?: number;
+    loading?: boolean;
+    error?: boolean;
+  }[] = [];
+  async function record(stage: string, status?: number) {
+    if (events.length >= 64) return;
+    const event = {
+      stage,
+      ms: time(),
+      status,
+      loading: undefined as boolean | undefined,
+      error: undefined as boolean | undefined,
+    };
+    events.push(event);
+    const visible = async (s: string) =>
+      page
+        .locator(s)
+        .first()
+        .isVisible()
+        .catch(() => undefined);
+    [event.loading, event.error] = await Promise.all([
+      visible(input.loading ?? '[aria-busy="true"],[role="progressbar"]'),
+      visible(input.errorMarker ?? '[role="alert"]'),
+    ]);
+  }
+  const amount = input.failures ?? 1;
+  const timeline = () => ({
+    events,
+    attempts: attempts.length,
+    retries: Math.max(0, attempts.length - 1),
+    retryDelays: attempts.slice(1).map((v, i) => v - attempts[i]),
+    elapsedMs: time(),
+    injections: sent.size,
+  });
+
   const match = (req: Request) =>
     req.method() === "GET"
       ? matchRead(new URL(req.url()), origin, input)
       : undefined;
+  page.on("request", (req) => {
+    const item = match(req);
+    if (!item || !["xhr", "fetch"].includes(req.resourceType())) return;
+    key ??= item.key;
+    if (item.key !== key) return;
+    attempts.push(time());
+    void record(attempts.length === 1 ? "pending" : "retry");
+  });
   if (fault || slowMs)
     await page.route("**/*", async (route) => {
       const req = route.request();
       const item = match(req);
-      if (!item || failed || !["xhr", "fetch"].includes(req.resourceType()))
+      if (
+        !item ||
+        item.key !== key ||
+        sent.size >= (slowMs ? 1 : amount) ||
+        !["xhr", "fetch"].includes(req.resourceType())
+      )
         return route.fallback();
       failed = req;
+      sent.add(req);
       key = item.key;
       if (slowMs) {
-        await new Promise((resolve) => setTimeout(resolve, slowMs));
+        await new Promise((resolve) => setTimeout(resolve, slowMs / 2));
+        void record("delayed");
+        await new Promise((resolve) => setTimeout(resolve, slowMs / 2));
         if (!page.isClosed()) await route.fallback();
         return;
       }
-      await route.fulfill({
-        status: 503,
-        json: { error: "Temporary test outage" },
-      });
+      const mode = input.fault ?? "503";
+      void record("inject-" + mode);
+      if (mode === "timeout" || mode === "offline")
+        await route.abort(
+          mode === "offline" ? "internetdisconnected" : "timedout",
+        );
+      else if (["invalid", "empty", "partial"].includes(mode))
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body:
+            mode === "invalid" ? "{" : mode === "empty" ? "[]" : '{"data":{}}',
+        });
+      else
+        await route.fulfill({
+          status: Number(mode),
+          json: { error: "Temporary test outage" },
+        });
+      if (!page.isClosed()) void record("after-injection");
     });
   const success = page
     .waitForResponse(
@@ -66,9 +139,10 @@ export async function watchRead(
         if (
           !item ||
           !res.ok() ||
+          item.key !== key ||
           !["xhr", "fetch"].includes(req.resourceType()) ||
           (slowMs && req !== failed) ||
-          (fault && (!failed || req === failed || key !== item.key))
+          (fault && (sent.size < amount || sent.has(req) || key !== item.key))
         )
           return false;
         if (input.api) return true;
@@ -80,5 +154,5 @@ export async function watchRead(
       { timeout: input.timeoutMs ?? 15000 },
     )
     .catch(() => null);
-  return { success, injected: () => !!failed };
+  return { success, record, timeline, injected: () => !!failed };
 }

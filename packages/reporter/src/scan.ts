@@ -19,9 +19,27 @@ import {
 } from "./responsive.js";
 import { renderScan } from "./scan-report.js";
 
+import { annotate } from "./annotations.js";
+import { focusAudit, virtualAudit, readyAssets } from "./probes.js";
 type Check = ReturnType<typeof planScan>["checks"][number];
 type Status = "pass" | "review" | "confirmed" | "incomplete";
 export type Row = {
+  height?: number;
+  annotated?: string;
+  pair?: string;
+  crops?: string[];
+  assets?: Awaited<ReturnType<typeof readyAssets>>;
+  keyboard?: Awaited<ReturnType<typeof focusAudit>>;
+  list?: Awaited<ReturnType<typeof virtualAudit>>;
+  network?: ReturnType<Awaited<ReturnType<typeof watchRead>>["timeline"]>;
+  reproduction?: { attempts: number; matches: number; result: string };
+  causes?: { cause: string; fix: string; count: number }[];
+  changes?: {
+    added: string[];
+    retained: string[];
+    cleared: string[];
+    missing: string[];
+  };
   mode?: string;
   geometry?: ReturnType<typeof measureControls>;
   name: string;
@@ -45,6 +63,8 @@ export type Row = {
 };
 export type ScanReport = {
   regression?: string;
+  standalone?: string;
+  transitions?: string[];
   breakpoints?: number[];
   fingerprint?: string;
   baseline?: string;
@@ -72,7 +92,23 @@ async function picture(
   const file = name + ".png";
   const mask = (input.mask ?? []).map((s) => page.locator(s));
   for (const locator of mask) if (!(await locator.count())) throw Error("mask");
-  await page.screenshot({ path: join(dir, file), mask, timeout: 5000 });
+  mask.push(
+    page.locator("input,textarea,[contenteditable=true],[data-chaos-private]"),
+  );
+  const style = input.controlsOnly
+    ? "*,*::before,*::after{visibility:hidden!important;background-image:none!important}button,[role=button],select,a[href]{visibility:visible!important;color:transparent!important;text-shadow:none!important;background:#263954!important;outline:2px solid #3faaff!important}"
+    : "";
+  const bytes = await page.screenshot({
+    mask,
+    style,
+    animations: "disabled",
+    caret: "hide",
+    timeout: 5000,
+  });
+  for (const locator of mask.slice(0, -1))
+    if (!(await locator.count())) throw Error("mask disappeared");
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(join(dir, file), bytes, { flag: "wx", mode: 0o600 });
   return file;
 }
 async function attempt(
@@ -81,12 +117,20 @@ async function attempt(
   dir: string,
   input: ScanInput,
   check: Check,
-  repeat = false,
+  repeat = 0,
   discover = false,
 ) {
-  const fault = check.name === "retry-503";
+  const fault = check.name.startsWith("retry-");
   const slow = check.name === "slow" ? input.slowMs : undefined;
+  const height =
+    input.height ??
+    (check.stress === "short" ||
+    (input.depth === "mobile" && check.width >= 640)
+      ? 375
+      : 800);
+  const captureName = check.name + (repeat ? "-repeat-" + repeat : "");
   const row: Row = {
+    height,
     name: check.name,
     mode: check.stress,
     width: check.width,
@@ -98,7 +142,7 @@ async function attempt(
   page.setDefaultTimeout(timeout);
   const url = new URL(input.path, project.origin);
   try {
-    await page.setViewportSize({ width: check.width, height: 800 });
+    await page.setViewportSize({ width: check.width, height });
     const read =
       input.trpc || input.graphql || input.api
         ? await watchRead(page, url.origin, input, fault, slow)
@@ -118,11 +162,13 @@ async function attempt(
       "Ready marker missing. Check hydration, the selector and the session.";
     if (read) {
       const ok = await read.success;
+      await read.record(ok ? "response" : "timeout", ok?.status());
+      row.network = read.timeline();
       if (fault) row.injected = read.injected();
       if (!ok) {
         row.detail =
           fault && row.injected
-            ? "503 sent. No matching successful retry observed within the time limit."
+            ? "Fault sent. No matching successful retry observed within the time limit."
             : "No matching successful GET observed. Check the operation, endpoint and request method.";
         return { row };
       }
@@ -143,6 +189,11 @@ async function attempt(
       return { row };
     }
     await settle(page);
+    row.assets = await page.evaluate(readyAssets, 2000);
+    if (read) {
+      await read.record("settled");
+      row.network = read.timeline();
+    }
     const current = new URL(page.url());
     if (current.origin !== url.origin || current.pathname !== url.pathname) {
       row.detail = "Page changed routes. Check sign-in and the requested path.";
@@ -157,25 +208,26 @@ async function attempt(
       const actual = (await target.innerText()).trim();
       if (actual !== input.text) {
         row.detail = "Text assertion mismatch. Reproduction required.";
-        row.image = await picture(
-          page,
-          dir,
-          check.name + (repeat ? "-repeat" : ""),
-          input,
-        );
+        row.image = await picture(page, dir, captureName, input);
         row.status = "review";
         return { row, mismatch: actual };
       }
     }
     if (fault || slow) {
       row.detail = "Could not capture recovery evidence.";
-      row.image = await picture(page, dir, check.name, input);
+      row.image = await picture(page, dir, captureName, input);
       row.status = "pass";
       row.detail = slow
         ? "The matched GET succeeded after a " +
           slow +
           " ms delay and the ready marker was visible."
-        : "Injected one HTTP 503. A matching GET succeeded and the ready marker was visible.";
+        : input.fault || input.failures
+          ? "Injected " +
+            (input.fault ?? 503) +
+            " × " +
+            (input.failures ?? 1) +
+            ". Matching retry succeeded and page ready."
+          : "Injected one HTTP 503. A matching GET succeeded and the ready marker was visible.";
       return { row };
     }
     const points = discover ? await page.evaluate(mediaWidths) : undefined;
@@ -183,10 +235,11 @@ async function attempt(
     row.detail =
       "Could not inspect the page or capture evidence. Check screenshot masks.";
     if (check.stress) {
-      row.before = await picture(page, dir, check.name + "-before", input);
+      row.before = await picture(page, dir, captureName + "-before", input);
       await page.evaluate(markClips);
       await root.evaluate(stress, check.stress);
       await settle(page);
+      row.assets = await page.evaluate(readyAssets, 2000);
     }
     const issues = await root.evaluate(
       inspect,
@@ -206,10 +259,35 @@ async function attempt(
     row.counts = {};
     for (const issue of issues)
       row.counts[issue.kind] = (row.counts[issue.kind] ?? 0) + 1;
-    row.image = await picture(page, dir, check.name, input);
+    row.image = await picture(page, dir, captureName, input);
     row.geometry = await page.evaluate(measureControls);
+    if (input.virtualized)
+      row.list = await virtualAudit(page, input.maxRows ?? 50);
+    if (input.keyboard) row.keyboard = await focusAudit(page);
+    const groups = new Map<
+      string,
+      { cause: string; fix: string; count: number }
+    >();
+    for (const { cause, fix } of row.geometry.problems) {
+      const group = groups.get(cause) ?? { cause, fix, count: 0 };
+      group.count++;
+      groups.set(cause, group);
+    }
+    row.causes = [...groups.values()].sort((a, b) => b.count - a.count);
+    const advisory = issues.filter((i) => i.evidence?.ellipsis);
+    if (advisory.length)
+      row.geometry.suppressed["intentional ellipsis candidate"] =
+        advisory.length;
     row.status =
-      issues.length || row.geometry.errors.length ? "review" : "pass";
+      issues.length > advisory.length ||
+      row.keyboard?.issues.length ||
+      row.list?.issues.length ||
+      row.assets.failed ||
+      row.assets.pending ||
+      !row.assets.stable ||
+      row.geometry.errors.length
+        ? "review"
+        : "pass";
     row.detail = issues.length
       ? issues.length +
         " measurements in " +
@@ -218,11 +296,16 @@ async function attempt(
       : row.geometry.errors.length
         ? "Review control geometry."
         : "No layout findings.";
+    if (
+      row.status === "review" &&
+      !issues.length &&
+      !row.geometry.errors.length
+    )
+      row.detail = "Review readiness, focus or list evidence.";
     return { row, points };
   } catch {
     if (navigationHint(page)) row.detail = navigationHint(page)!;
-    if (row.injected)
-      row.detail = "503 sent and matching GET succeeded. " + row.detail;
+    if (row.injected) row.detail = "Fault injected. " + row.detail;
     return { row };
   } finally {
     await page.close().catch(() => {});
@@ -289,7 +372,7 @@ export async function scan(
   let breakpoints: number[] | undefined;
   const project = await scanProject(config, input);
   const fingerprint = digest({
-    layoutVersion: 2,
+    layoutVersion: 3,
     origin: project.origin,
     session: project.storageState,
     input,
@@ -297,6 +380,8 @@ export async function scan(
   const prior = baseline ? readBaseline(baseline, fingerprint) : undefined;
   const dir = newDir("scan");
   const rows: Row[] = [];
+  let budget = input.maxProbes ?? (input.depth === "deep" ? 10 : 0);
+  const transitions = new Set<string>();
   for (const check of checks) {
     const result = await attempt(
       browser,
@@ -304,7 +389,7 @@ export async function scan(
       dir,
       input,
       check,
-      false,
+      0,
       automatic && breakpoints === undefined,
     );
     if (result.points) {
@@ -335,7 +420,7 @@ export async function scan(
     }
     const row = result.row;
     if (result.mismatch !== undefined) {
-      const again = await attempt(browser, project, dir, input, check, true);
+      const again = await attempt(browser, project, dir, input, check, 1);
       row.repeatImage = again.row.image;
       if (again.mismatch === result.mismatch) {
         row.status = "confirmed";
@@ -344,6 +429,47 @@ export async function scan(
       } else
         row.detail =
           "The text mismatch did not repeat identically. Investigate timing.";
+    }
+    if (row.geometry) {
+      const signature = (r: Row) =>
+        JSON.stringify([
+          r.geometry?.problems.map((p) => [
+            p.id,
+            p.kind,
+            p.receiver,
+            p.centerIntercepted,
+          ]),
+          r.findings?.map((f) => [f.kind, f.selector]),
+          r.status,
+        ]);
+      const repeat =
+        input.repeat ??
+        (row.geometry.problems.some((p) => p.confidence === "high") ? 2 : 1);
+      if (repeat > 1) {
+        let matches = 1,
+          failed = false;
+        for (let i = 1; i < repeat; i++) {
+          const next = await attempt(browser, project, dir, input, check, i);
+          row.repeatImage ??= next.row.image;
+          if (next.row.status === "incomplete") failed = true;
+          else if (signature(row) === signature(next.row)) matches++;
+        }
+        row.reproduction = {
+          attempts: repeat,
+          matches,
+          result: failed
+            ? "incomplete"
+            : matches !== repeat
+              ? "intermittent"
+              : row.status === "pass"
+                ? "passed"
+                : "reproduced",
+        };
+        if (failed) row.status = "incomplete";
+        else if (matches !== repeat) row.status = "review";
+        else if (row.geometry.problems.some((p) => p.confidence === "high"))
+          row.status = "confirmed";
+      }
     }
     if (prior && baseline) {
       const old = prior.find((r) => r.name === row.name);
@@ -359,7 +485,35 @@ export async function scan(
           .map(({ rect }) => ({ rect }));
       }
     }
+    if (row.image && row.geometry) annotate(dir, row);
     rows.push(row);
+    if (
+      check === checks.at(-1) &&
+      (input.depth === "deep" || input.maxProbes)
+    ) {
+      const ordered = rows
+        .filter((r) => r.geometry && !r.mode && r.status !== "incomplete")
+        .sort((a, b) => a.width - b.width);
+      for (let i = 1; i < ordered.length; i++) {
+        const a = ordered[i - 1],
+          b = ordered[i];
+        if (
+          (a.status === "pass") === (b.status === "pass") ||
+          a.height !== b.height
+        )
+          continue;
+        const w = Math.floor((a.width + b.width) / 2);
+        if (b.width - a.width === 1)
+          transitions.add(a.width + " → " + b.width + "px");
+        else if (
+          budget > 0 &&
+          !checks.some((c) => c.width === w && !c.stress)
+        ) {
+          budget--;
+          checks.push({ name: "normal-" + w, width: w, stress: undefined });
+        }
+      }
+    }
   }
   const status = rows.some((r) => r.status === "incomplete")
     ? "incomplete"
@@ -369,6 +523,7 @@ export async function scan(
         ? "review"
         : "pass";
   const report: ScanReport = {
+    transitions: [...transitions],
     dir,
     rows,
     status,
@@ -385,6 +540,11 @@ export async function scan(
   if (source) {
     report.regression = "geometry.spec.mjs.txt";
     save(join(dir, report.regression), source);
+    report.standalone = "standalone.spec.mjs.txt";
+    save(
+      join(dir, report.standalone),
+      geometrySpec(rows, input, project.origin, !!project.storageState, true)!,
+    );
   }
   save(join(dir, "report.json"), json(report));
   save(join(dir, "report.html"), renderScan(report));

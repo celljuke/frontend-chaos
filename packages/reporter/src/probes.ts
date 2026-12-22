@@ -1,0 +1,216 @@
+import type { Page } from "playwright";
+import { measureControls } from "@frontend-chaos/playwright";
+
+// Browser function also embedded in the generated regression.
+export async function readyAssets(limit = 2000) {
+  const visible = (el: Element) => {
+    const b = el.getBoundingClientRect();
+    return (
+      b.width &&
+      b.height &&
+      b.left < innerWidth &&
+      b.right > 0 &&
+      b.top < innerHeight &&
+      b.bottom > 0 &&
+      el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    );
+  };
+  const imgs = [...document.images].filter(visible);
+  const urls = new Set<string>();
+  for (const el of document.querySelectorAll("*")) {
+    if (!visible(el)) continue;
+    const bg = getComputedStyle(el).backgroundImage;
+    for (const m of bg.matchAll(/url\("([^"]+)"\)/g)) {
+      if (m[1].startsWith(location.origin + "/") || m[1].startsWith("data:"))
+        urls.add(m[1]);
+    }
+  }
+  const state = {
+    images: imgs.length,
+    backgrounds: urls.size,
+    decoded: 0,
+    failed: 0,
+    fonts: false,
+    stable: false,
+  };
+  let done = false;
+  const wait = async () => {
+    await Promise.all([
+      document.fonts.ready.then(() => {
+        state.fonts = true;
+      }),
+      ...[
+        ...imgs,
+        ...Array.from(urls, (url) => {
+          const i = new Image();
+          i.src = url;
+          return i;
+        }),
+      ].map(async (i) => {
+        try {
+          await i.decode();
+          state.decoded++;
+        } catch {
+          state.failed++;
+        }
+      }),
+    ]);
+    let prev = "",
+      steady = 0;
+    while (!done && steady < 2) {
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      const key = [
+        document.body.scrollWidth,
+        document.body.scrollHeight,
+        ...[...document.querySelectorAll("button,img,input,main")]
+          .slice(0, 100)
+          .map((el) => JSON.stringify(el.getBoundingClientRect())),
+      ].join(",");
+      steady = key === prev ? steady + 1 : 0;
+      prev = key;
+    }
+    state.stable = steady >= 2;
+  };
+  let timer: number | undefined;
+  await Promise.race([
+    wait(),
+    new Promise<void>((r) => {
+      timer = window.setTimeout(r, limit);
+    }),
+  ]);
+  clearTimeout(timer);
+  done = true;
+  return {
+    ...state,
+    pending: state.images + state.backgrounds - state.decoded - state.failed,
+  };
+}
+
+export async function focusAudit(page: Page) {
+  const order: string[] = [],
+    issues: string[] = [];
+  const count = await page
+    .locator("button,input,select,textarea,a[href],[tabindex]")
+    .count();
+  for (let i = 0; i < Math.min(60, count + 2); i++) {
+    await page.keyboard.press("Tab");
+    const step = await page.evaluate(() => {
+      const e = document.activeElement;
+      if (!e || e === document.body) return null;
+      const r = e.getBoundingClientRect(),
+        style = getComputedStyle(e),
+        hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return {
+        id:
+          e.localName +
+          " #" +
+          ([...document.querySelectorAll(e.localName)].indexOf(e) + 1),
+        obscured: !hit || !e.contains(hit),
+        indicator: style.outlineStyle !== "none" || style.boxShadow !== "none",
+        dialog: !!e.closest('dialog,[role="dialog"]'),
+      };
+    });
+    if (!step) break;
+    if (order.includes(step.id)) {
+      if (!step.dialog) issues.push("Possible focus cycle at " + step.id);
+      break;
+    }
+    order.push(step.id);
+    if (step.obscured) issues.push("Focus obscured at " + step.id);
+    if (!step.indicator) issues.push("Check focus styling at " + step.id);
+  }
+  if (order.length > 1) {
+    await page.keyboard.press("Shift+Tab");
+    const reverse = await page.evaluate(() => {
+      const e = document.activeElement!;
+      return (
+        e.localName +
+        " #" +
+        ([...document.querySelectorAll(e.localName)].indexOf(e) + 1)
+      );
+    });
+    if (reverse !== order.at(-2)) issues.push("Review reverse focus order");
+  }
+  return { order, issues };
+}
+export async function virtualAudit(page: Page, max: number) {
+  const setup = await page.evaluateHandle(() => {
+    const item = document.querySelector(
+      "[data-index],[aria-rowindex],[data-chaos-row]",
+    );
+    for (let p = item?.parentElement; p; p = p.parentElement)
+      if (
+        /auto|scroll/.test(getComputedStyle(p).overflowY) &&
+        p.scrollHeight > p.clientHeight
+      )
+        return p;
+    return item ? document.scrollingElement : null;
+  });
+  const root = setup.asElement();
+  if (!root)
+    return { rows: 0, windows: 0, issues: ["No rendered row markers found"] };
+  const top = await root.evaluate((e) => e.scrollTop);
+  const seen = new Set<number>(),
+    issues = new Set<string>();
+  let windows = 0;
+  try {
+    for (let i = 0; i <= Math.min(max, 60); i++) {
+      const frame = await root.evaluate(
+        async (e, n) => {
+          e.scrollTo({
+            top: n < 0 ? e.scrollHeight : Math.floor(n * e.clientHeight * 0.8),
+            behavior: "instant",
+          });
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          );
+          const start =
+            e === document.scrollingElement ? 0 : e.getBoundingClientRect().top;
+          const rows = [
+            ...e.querySelectorAll(
+              "[data-index],[aria-rowindex],[data-chaos-row]",
+            ),
+          ]
+            .map((r, j) => {
+              const b = r.getBoundingClientRect();
+              return {
+                index: Number(
+                  r.getAttribute("data-index") ??
+                    r.getAttribute("aria-rowindex") ??
+                    j,
+                ),
+                top: b.top - start,
+                bottom: b.bottom - start,
+              };
+            })
+            .filter((r) => r.bottom > 0 && r.top < e.clientHeight)
+            .sort((a, b) => a.top - b.top);
+          return {
+            rows,
+            end: e.scrollTop + e.clientHeight >= e.scrollHeight - 1,
+          };
+        },
+        i === Math.min(max, 60) || seen.size >= max ? -1 : i,
+      );
+      windows++;
+      if (!frame.rows.length) issues.add("Empty rendered window");
+      frame.rows.forEach((r, j) => {
+        seen.add(r.index);
+        if (j && r.top < frame.rows[j - 1].bottom - 1)
+          issues.add("Overlapping rows");
+        if (j && r.top > frame.rows[j - 1].bottom + 32)
+          issues.add("Possible blank gap");
+      });
+      const geometry = await page.evaluate(measureControls);
+      for (const msg of geometry.errors.slice(0, 5)) issues.add(msg);
+      if (frame.end) break;
+    }
+  } finally {
+    await root.evaluate(
+      (el, y) => el.scrollTo({ top: y, behavior: "instant" }),
+      top,
+    );
+    await setup.dispose();
+  }
+  return { rows: seen.size, windows, issues: [...issues].slice(0, 30) };
+}

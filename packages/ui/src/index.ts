@@ -27,7 +27,33 @@ export function stress(input: Element | string, mode: string) {
     typeof input === "string" ? document.querySelector(input) : input;
   if (!root) throw Error("Missing target");
   const modes =
-    mode === "chaos" ? ["expand", "rtl", "images", "zoom", "numbers"] : [mode];
+    mode === "combined"
+      ? ["expand", "unicode", "zoom", "rtl"]
+      : mode === "chaos"
+        ? ["expand", "rtl", "images", "zoom", "numbers"]
+        : [mode];
+  if (root instanceof HTMLElement) {
+    if (mode === "narrow") root.style.maxWidth = "320px";
+    if (mode === "short") {
+      root.style.maxHeight = "360px";
+      root.style.overflowY = "auto";
+    }
+  }
+  if (mode === "tags" || mode === "dense") {
+    const candidates =
+      mode === "tags"
+        ? "[data-chaos-tag],.tag,[data-tag]"
+        : '[data-chaos-row],li,tr,[role="row"]';
+    const node = root.querySelector(candidates);
+    if (node && !node.querySelector("script,iframe,object,embed,form")) {
+      for (let i = 0; i < (mode === "dense" ? 40 : 12); i++) {
+        const copy = node.cloneNode(true) as Element;
+        for (const child of [copy, ...copy.querySelectorAll("*")])
+          child.removeAttribute("id");
+        node.after(copy);
+      }
+    }
+  }
   const scope = [root, ...root.querySelectorAll("*")];
   if (modes.includes("rtl")) root.setAttribute("dir", "rtl");
   if (modes.includes("images"))
@@ -65,6 +91,8 @@ export function stress(input: Element | string, mode: string) {
       }
       if (modes.includes("numbers"))
         n.data = n.data.replace(/\d[\d,.]*/g, "999,999,999.99");
+      if (modes.includes("tokens")) n.data = "0123456789abcdef".repeat(8);
+      if (modes.includes("unicode")) n.data += " 東京 • القاهرة • İzmir 🧭";
       if (modes.includes("names")) n.data = "Alexandria".repeat(8);
       if (modes.includes("empty")) n.data = "";
     }
@@ -403,3 +431,4 @@ export function summarize(issues: Issue[]) {
       : {}),
   };
 }
+export { measureControls } from "./controls.js";

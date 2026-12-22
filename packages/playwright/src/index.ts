@@ -50,3 +50,5 @@ export async function startSession(
     check: (e: z.input<typeof assertion>) => session.check(assertion.parse(e)),
   };
 }
+export { fixture } from "@frontend-chaos/core";
+export { measureControls } from "@frontend-chaos/ui";

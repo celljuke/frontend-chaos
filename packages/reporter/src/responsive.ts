@@ -73,10 +73,12 @@ export function geometrySpec(
       height: r.height ?? 800,
       mode: r.mode,
       counts: r.geometry!.counts,
-      targets: r.geometry!.problems.map((p) => ({
-        id: p.id,
-        kind: p.id.split("@")[0],
-      })),
+      targets: r
+        .geometry!.problems.filter((p) => p.windowIndex === undefined)
+        .map((p) => ({
+          id: p.id,
+          kind: p.id.split("@")[0],
+        })),
     }));
   if (!cases.length) return;
   const path = input.path.includes("?")

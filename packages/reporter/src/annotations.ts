@@ -28,6 +28,86 @@ function draw(img: PNG, r: Rect, color: number[], fill = false) {
       img.data[i + 3] = 255;
     }
 }
+// Five rows of three bits per glyph. Numeric badges never copy application labels.
+const glyphs: Record<string, number[]> = {
+  "0": [7, 5, 5, 5, 7],
+  "1": [2, 6, 2, 2, 7],
+  "2": [7, 1, 7, 4, 7],
+  "3": [7, 1, 7, 1, 7],
+  "4": [5, 5, 7, 1, 1],
+  "5": [7, 4, 7, 1, 7],
+  "6": [7, 4, 7, 5, 7],
+  "7": [7, 1, 2, 2, 2],
+  "8": [7, 5, 7, 5, 7],
+  "9": [7, 5, 7, 1, 7],
+  "%": [5, 1, 2, 4, 5],
+  "#": [5, 7, 5, 7, 5],
+  " ": [0, 0, 0, 0, 0],
+};
+type Geometry = NonNullable<Row["geometry"]>;
+function badges(img: PNG, geometry: Geometry) {
+  const used: Rect[] = [];
+  geometry.problems.forEach((p, i) => {
+    const r = p.rect;
+    if (
+      !r ||
+      r.x >= img.width ||
+      r.y >= img.height ||
+      r.x + r.w <= 0 ||
+      r.y + r.h <= 0
+    )
+      return;
+    const text =
+      "#" +
+      (i + 1) +
+      " " +
+      Math.round(p.receiver ? p.geometricCoverage : p.visiblePercent) +
+      "%";
+    const w = 8 * text.length + 6,
+      h = 16;
+    const x = Math.max(0, Math.min(img.width - w, Math.round(r.x)));
+    const y = [r.y - h - 2, r.y + r.h + 2, r.y, r.y - h * 2 - 2]
+      .map((v) => Math.round(v))
+      .find(
+        (v) =>
+          v >= 0 &&
+          v + h <= img.height &&
+          !used.some(
+            (b) => b.x < x + w && x < b.x + b.w && b.y < v + h && v < b.y + b.h,
+          ),
+      );
+    if (y === undefined) return;
+    used.push({ x, y, w, h });
+    for (let dy = 0; dy < h; dy++)
+      for (let dx = 0; dx < w; dx++) {
+        const px = dx - 4,
+          py = dy - 3;
+        const lit =
+          px >= 0 &&
+          py >= 0 &&
+          py < 10 &&
+          px < text.length * 8 &&
+          glyphs[text[Math.floor(px / 8)]][Math.floor(py / 2)] &
+            (4 >> Math.floor((px % 8) / 2));
+        const offset = ((dy + y) * img.width + x + dx) * 4;
+        img.data.writeUInt32BE(
+          lit ? 0xffffffff : p.receiver ? 0x98213aff : 0x10497aff,
+          offset,
+        );
+      }
+  });
+}
+export function windowMap(width: number, height: number, g: Geometry) {
+  const img = PNG.sync.read(
+    controlMap(width, height, Object.values(g.positions)),
+  );
+  for (const p of g.problems) {
+    if (p.blocker) draw(img, p.blocker, [232, 52, 76]);
+    if (p.intersection) draw(img, p.intersection, [255, 80, 36], true);
+  }
+  badges(img, g);
+  return PNG.sync.write(img);
+}
 export function annotate(
   dir: string,
   row: Row,
@@ -35,7 +115,7 @@ export function annotate(
 ) {
   if (!row.image) return;
   const img = PNG.sync.read(readFileSync(join(dir, row.image)));
-  const hits = row.geometry?.problems.filter((p) => p.rect).slice(0, 8) ?? [];
+  const hits = row.geometry?.problems.filter((p) => p.rect) ?? [];
   const crops: string[] = [];
   for (const f of row.findings?.slice(0, 5) ?? [])
     if (f.rect) draw(img, f.rect, [255, 152, 32]);
@@ -45,7 +125,8 @@ export function annotate(
     if (p.blocker) draw(img, p.blocker, [232, 52, 76]);
     if (p.intersection) draw(img, p.intersection, [255, 80, 36], true);
   }
-  for (const [i, p] of hits.entries()) {
+  if (row.geometry) badges(img, row.geometry);
+  for (const [i, p] of hits.slice(0, 8).entries()) {
     const r = p.rect!,
       x = Math.max(0, Math.min(img.width - 160, Math.floor(r.x) - 64)),
       y = Math.max(0, Math.min(img.height - 100, Math.floor(r.y) - 48));

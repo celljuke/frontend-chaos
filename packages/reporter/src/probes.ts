@@ -172,7 +172,19 @@ export async function focusAudit(
   }
   return { order, issues };
 }
-export async function virtualAudit(page: Page, max: number) {
+export async function virtualAudit(
+  page: Page,
+  max: number,
+  onWindow?: (
+    index: number,
+    frame: {
+      offset: number;
+      rows: { index: number; top: number; bottom: number }[];
+      end: boolean;
+    },
+    geometry: ReturnType<typeof measureControls>,
+  ) => void,
+) {
   const setup = await page.evaluateHandle(() => {
     const item = document.querySelector(
       "[data-index],[aria-rowindex],[data-chaos-row]",
@@ -216,6 +228,7 @@ export async function virtualAudit(page: Page, max: number) {
                 index: Number(
                   r.getAttribute("data-index") ??
                     r.getAttribute("aria-rowindex") ??
+                    r.getAttribute("data-chaos-row") ??
                     j,
                 ),
                 top: b.top - start,
@@ -226,6 +239,7 @@ export async function virtualAudit(page: Page, max: number) {
             .sort((a, b) => a.top - b.top);
           return {
             rows,
+            offset: e.scrollTop,
             end: e.scrollTop + e.clientHeight >= e.scrollHeight - 1,
           };
         },
@@ -241,7 +255,8 @@ export async function virtualAudit(page: Page, max: number) {
           issues.add("Possible blank gap");
       });
       const geometry = await page.evaluate(measureControls);
-      for (const msg of geometry.errors.slice(0, 5)) issues.add(msg);
+      onWindow?.(i, frame, geometry);
+      for (const msg of geometry.errors) issues.add(msg);
       if (frame.end) break;
     }
   } finally {
@@ -249,7 +264,13 @@ export async function virtualAudit(page: Page, max: number) {
       (el, y) => el.scrollTo({ top: y, behavior: "instant" }),
       top,
     );
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
     await setup.dispose();
   }
-  return { rows: seen.size, windows, issues: [...issues].slice(0, 30) };
+  return { rows: seen.size, windows, issues: [...issues] };
 }

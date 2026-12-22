@@ -48,7 +48,8 @@ export async function watchRead(
     error?: boolean;
   }[] = [];
   async function record(stage: string, status?: number) {
-    if (events.length >= 64) return;
+    if (events.length >= 61 && stage !== "settled" && stage !== "follow-up")
+      return;
     const event = {
       stage,
       ms: time(),
@@ -68,6 +69,35 @@ export async function watchRead(
       visible(input.loading ?? '[aria-busy="true"],[role="progressbar"]'),
       visible(input.errorMarker ?? '[role="alert"]'),
     ]);
+  }
+  async function settleRecovery() {
+    await record("settled");
+    const samples = events.filter((e) => e.stage === "settled");
+    if (fault || slowMs || samples.some((e) => e.error || e.loading)) {
+      for (const delay of [125, 250]) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        await record("follow-up");
+      }
+      samples.push(...events.filter((e) => e.stage === "follow-up"));
+    }
+    const last = samples.at(-1)!;
+    if (last.error === undefined || last.loading === undefined)
+      return "unknown";
+    if (last.error)
+      return samples.slice(-2).every((e) => e.error)
+        ? input.errorMarker
+          ? "persistent-error"
+          : "persistent-alert"
+        : "late-alert";
+    if (last.loading)
+      return samples.slice(-2).every((e) => e.loading)
+        ? "persistent-loading"
+        : "late-loading";
+    return events.some((e) => e.error)
+      ? "transient-alert-cleared"
+      : fault
+        ? "recovered"
+        : "ready";
   }
   const amount = input.failures ?? 1;
   const timeline = () => ({
@@ -167,5 +197,11 @@ export async function watchRead(
       { timeout: input.timeoutMs ?? 15000 },
     )
     .catch(() => null);
-  return { success, record, timeline, injected: () => !!failed };
+  return {
+    success,
+    record,
+    timeline,
+    settleRecovery,
+    injected: () => !!failed,
+  };
 }

@@ -20,7 +20,7 @@ import {
 } from "./responsive.js";
 import { renderScan } from "./scan-report.js";
 
-import { annotate, controlMap } from "./annotations.js";
+import { annotate, controlMap, windowMap } from "./annotations.js";
 import { focusAudit, virtualAudit, readyAssets } from "./probes.js";
 type Check = ReturnType<typeof planScan>["checks"][number];
 type Status = "pass" | "review" | "confirmed" | "incomplete";
@@ -33,6 +33,15 @@ export type ScanProgress = {
 };
 export type ProgressHandler = (event: ScanProgress) => void | Promise<void>;
 export type Row = {
+  controlsStatus?: Status;
+  windowFiles?: {
+    file: string;
+    offset: number;
+    index: number;
+    attempt: number;
+    map?: string;
+  }[];
+  recovery?: string;
   readiness?: {
     reason:
       "missing" | "hidden" | "disappeared" | "redirect" | "invalid" | "timeout";
@@ -277,7 +286,7 @@ async function attempt(
     await settle(page);
     row.assets = await page.evaluate(readyAssets, 2000);
     if (read) {
-      await read.record("settled");
+      row.recovery = await read.settleRecovery();
       row.network = read.timeline();
     }
     const current = new URL(page.url());
@@ -356,8 +365,59 @@ async function attempt(
       row.counts[issue.kind] = (row.counts[issue.kind] ?? 0) + 1;
     row.image = await picture(page, dir, captureName, input);
     row.geometry = await page.evaluate(measureControls);
-    if (input.virtualized)
-      row.list = await virtualAudit(page, input.maxRows ?? 50);
+    if (input.virtualized) {
+      const g = row.geometry;
+      const ids = new Set(g.ids);
+      const key = (p: (typeof g.problems)[number]) =>
+        JSON.stringify([
+          p.id,
+          p.kind,
+          p.receiverPath,
+          p.cause,
+          p.centerIntercepted,
+        ]);
+      const seen = new Set(g.problems.map(key));
+      const files: NonNullable<Row["windowFiles"]> = [];
+      row.windowFiles = files;
+      row.list = await virtualAudit(
+        page,
+        input.maxRows ?? 50,
+        (index, frame, geometry) => {
+          const stem = captureName + "-window-" + index;
+          const file = stem + ".json";
+          save(join(dir, file), JSON.stringify({ frame, geometry }));
+          const map =
+            row.image && geometry.problems.length ? stem + ".png" : undefined;
+          if (map)
+            save(
+              join(dir, map),
+              windowMap(row.width, row.height ?? 800, geometry),
+            );
+          files.push({
+            file,
+            map,
+            offset: frame.offset,
+            index,
+            attempt: repeat + 1,
+          });
+          for (const id of geometry.ids) ids.add(id);
+          geometry.problems.forEach((p, i) => {
+            if (seen.has(key(p))) return;
+            seen.add(key(p));
+            g.problems.push({
+              ...p,
+              windowIndex: index,
+              rect: undefined,
+              blocker: undefined,
+              intersection: undefined,
+              constraint: undefined,
+            });
+            g.errors.push("Window " + index + " · " + geometry.errors[i]);
+          });
+        },
+      );
+      g.ids = [...ids];
+    }
     if (input.keyboard) row.keyboard = await focusAudit(page, input.activation);
     const groups = new Map<
       string,
@@ -461,8 +521,7 @@ export async function scanProject(config: ProjectConfig, input: ScanInput) {
   }
   return project;
 }
-// Group only the same measured control, mechanism and receiver. Preserve the
-// exact row index so distinct neighboring controls cannot silently merge.
+// Aggregate by structural slot while retaining individual row evidence.
 export function groupControls(rows: Row[]) {
   const groups = new Map<
     string,
@@ -473,6 +532,8 @@ export function groupControls(rows: Row[]) {
       receiver?: string;
       checks: string[];
       widths: number[];
+      component: string;
+      observations: number;
       intermittent: number;
       reproduced: number;
       example: string;
@@ -480,8 +541,15 @@ export function groupControls(rows: Row[]) {
   >();
   for (const row of rows) {
     for (const [index, p] of (row.geometry?.problems ?? []).entries()) {
-      const key = JSON.stringify([p.id, p.kind, p.cause, p.receiver]);
+      const key = JSON.stringify([
+        p.component ?? p.id,
+        p.kind,
+        p.cause,
+        p.receiverPath ?? p.receiver,
+      ]);
       const g = groups.get(key) ?? {
+        component: p.component ?? p.id,
+        observations: 0,
         name: p.name,
         kind: p.kind,
         cause: p.cause,
@@ -492,7 +560,8 @@ export function groupControls(rows: Row[]) {
         reproduced: 0,
         example: row.name + ":" + (index + 1),
       };
-      g.checks.push(row.name);
+      g.observations++;
+      if (!g.checks.includes(row.name)) g.checks.push(row.name);
       if (!g.widths.includes(row.width)) g.widths.push(row.width);
       const rep = row.reproduction;
       const matched = rep?.controlMatches?.[index];
@@ -516,7 +585,7 @@ export async function scan(
   let breakpoints: number[] | undefined;
   const project = await scanProject(config, input);
   const fingerprint = digest({
-    layoutVersion: 4,
+    layoutVersion: 5,
     origin: project.origin,
     session: project.storageState,
     input,
@@ -639,7 +708,7 @@ export async function scan(
         JSON.stringify([
           p.id,
           p.kind,
-          p.receiver,
+          p.receiverPath ?? p.receiver,
           p.centerIntercepted,
           p.cause,
         ]);
@@ -659,6 +728,7 @@ export async function scan(
         ]),
         status: r.status,
       });
+      row.controlsStatus = row.geometry.problems.length ? "review" : "pass";
       const initial = signature(row);
       const differences = new Set<string>();
       const repeat =
@@ -675,6 +745,8 @@ export async function scan(
           const next = await attempt(browser, project, dir, input, check, i);
           attemptsMade++;
           row.repeatImage ??= next.row.image;
+          if (next.row.windowFiles)
+            (row.windowFiles ??= []).push(...next.row.windowFiles);
           if (next.row.status === "incomplete") {
             failed = true;
             row.readiness = next.row.readiness;
@@ -707,14 +779,34 @@ export async function scan(
                 ? "passed"
                 : "reproduced",
         };
-        if (failed) row.status = "incomplete";
+        if (failed) row.controlsStatus = row.status = "incomplete";
         else if (matches !== repeat) {
           row.status = "review";
           row.detail +=
             " Repeat varied in " + [...differences].join(", ") + ".";
-        } else if (row.geometry.problems.some((p) => p.confidence === "high"))
-          row.status = "confirmed";
+        }
+        if (
+          !failed &&
+          row.geometry.problems.some(
+            (p, i) =>
+              p.confidence === "high" && controlMatches[i] === attemptsMade,
+          )
+        ) {
+          row.status = row.controlsStatus = "confirmed";
+          row.detail +=
+            " High-confidence control failure repeated across all attempts.";
+        }
       }
+    }
+    if (row.recovery) {
+      if (
+        row.status === "pass" &&
+        !["ready", "recovered", "transient-alert-cleared"].includes(
+          row.recovery,
+        )
+      )
+        row.status = "review";
+      row.detail += " UI samples · " + row.recovery + ".";
     }
     const old = prior?.find((r) => r.name === row.name);
     if (prior && baseline) {
@@ -729,17 +821,6 @@ export async function scan(
           ?.slice(0, 5)
           .map(({ rect }) => ({ rect }));
       }
-    }
-    if (
-      row.network &&
-      row.status === "pass" &&
-      row.network.events.some(
-        (e) => e.stage === "settled" && (e.loading || e.error),
-      )
-    ) {
-      row.status = "review";
-      row.detail +=
-        " Loading or error marker still visible at the settled sample.";
     }
     if (row.image && row.geometry) annotate(dir, row, old?.geometry?.problems);
     rows.push(row);
@@ -829,7 +910,7 @@ export async function scan(
     );
   }
   save(join(dir, "report.html"), renderScan(report));
-  save(join(dir, "report.json.tmp"), json(report));
+  save(join(dir, "report.json.tmp"), JSON.stringify(report));
   renameSync(join(dir, "report.json.tmp"), join(dir, "report.json"));
   unlinkSync(partial);
   await progress?.({

@@ -1,7 +1,7 @@
 // Serialized into the browser, including standalone exports. Never persist page text.
 export function measureControls() {
   const selector =
-    'button,input,select,textarea,[role="button"],[role="checkbox"],[role="switch"],[role="radio"],[role="menuitem"],[role="tab"],[role="combobox"],a[href],summary,[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
+    'button,input,select,textarea,[role="button"],[role="checkbox"],[role="switch"],[role="radio"],[role="menuitem"],[role="tab"],[role="combobox"],[role="link"],[aria-haspopup]:not([aria-haspopup="false"]),[data-chaos-control],[data-radix-collection-item][tabindex],a[href],summary,[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
   const counts: Record<string, number> = {},
     errors: string[] = [],
     suppressed: Record<string, number> = {},
@@ -13,15 +13,29 @@ export function measureControls() {
     const kind = el.matches("button,input,textarea,select,a,summary")
       ? el.localName
       : "control";
+    const referenced = el
+      .getAttribute("aria-labelledby")
+      ?.split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(" ")
+      .trim();
+    const hint = el.matches('[aria-haspopup="menu"]')
+      ? "Menu"
+      : el.matches("input[type=search]")
+        ? "Search"
+        : "";
     const name =
-      el.getAttribute("aria-label") ??
-      el.getAttribute("title") ??
-      (el instanceof HTMLInputElement
-        ? el.labels?.[0]?.textContent
-        : el.textContent) ??
-      "";
+      referenced ||
+      el.getAttribute("aria-label") ||
+      el.getAttribute("data-chaos-control") ||
+      hint ||
+      (el.getAttribute("title") ??
+        (el instanceof HTMLInputElement
+          ? el.labels?.[0]?.textContent
+          : el.textContent) ??
+        "");
     const safe = name.trim().replace(/\s+/g, " ");
-    return /^(change status|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content)$/i.test(
+    return /^(change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content)$/i.test(
       safe,
     )
       ? safe + " (" + kind + ")"
@@ -48,7 +62,24 @@ export function measureControls() {
     h: r.height,
   });
   type Box = ReturnType<typeof box>;
+  type Horizontal = {
+    before: Box;
+    maximum: Box;
+    visiblePercent: number;
+    centerHit: boolean;
+    offsets: number[];
+  };
   type Problem = {
+    component: string;
+    rowIndex?: number;
+    windowIndex?: number;
+    measured: Box;
+    horizontal?: Horizontal;
+    sidebar?: { width: number; remaining: number; share: number };
+    peer?: boolean;
+    receiverPath?: string;
+    measuredBlocker?: Box;
+    measuredIntersection?: Box;
     id: string;
     name: string;
     selector: string;
@@ -71,6 +102,27 @@ export function measureControls() {
     stack?: string[];
   };
   const problems: Problem[] = [];
+  const horizontalChecks: { id: string; probe: Horizontal }[] = [];
+  const rowSelector =
+    '[data-index],[aria-rowindex],[data-chaos-row],[role="row"],tr,li,[role="listitem"]';
+  const componentPath = (el: Element) => {
+    const row =
+      el.closest("[data-index],[aria-rowindex],[data-chaos-row]") ??
+      el.closest(rowSelector);
+    if (!row) return path(el);
+    return (
+      path(row.parentElement ?? row) +
+      " > row(*)" +
+      path(el).slice(path(row).length)
+    );
+  };
+  function indexOfRow(row: Element | null) {
+    const value =
+      row?.getAttribute("data-index") ??
+      row?.getAttribute("aria-rowindex") ??
+      row?.getAttribute("data-chaos-row");
+    return value && /^\d{1,8}$/.test(value) ? Number(value) : undefined;
+  }
   const elements = [...document.querySelectorAll(selector)];
   const visible = (e: Element) =>
     e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
@@ -131,6 +183,10 @@ export function measureControls() {
       ? el.localName
       : "control";
     counts[kind] = (counts[kind] ?? 0) + 1;
+    const row =
+      el.closest("[data-index],[aria-rowindex],[data-chaos-row]") ??
+      el.closest(rowSelector);
+    const rowIndex = indexOfRow(row);
     const locator = path(el),
       role = el.getAttribute("role") ?? "",
       semantic =
@@ -141,7 +197,11 @@ export function measureControls() {
           : el instanceof HTMLInputElement
             ? el.type
             : kind,
-      id = kind + "@" + semantic + "@" + locator,
+      component = kind + "@" + semantic + "@" + componentPath(el),
+      id =
+        rowIndex === undefined
+          ? kind + "@" + semantic + "@" + locator
+          : component + "@row" + rowIndex,
       name = label(el) + " #" + counts[kind];
     ids.push(id);
     if (
@@ -209,6 +269,62 @@ export function measureControls() {
         }
         view = clip();
       }
+      // Probe the actual horizontal limits without changing hidden overflow.
+      // Return to the best user-reachable position before pointer sampling.
+      let horizontal: Horizontal | undefined;
+      if (
+        original.left < 0 ||
+        original.right > innerWidth ||
+        original.left < view.l ||
+        original.right > view.r
+      ) {
+        const movable = scrollers.filter(
+          ({ p }) =>
+            p.scrollWidth > p.clientWidth &&
+            (/auto|scroll/.test(getComputedStyle(p).overflowX) ||
+              (p === document.scrollingElement &&
+                !/hidden|clip/.test(getComputedStyle(p).overflowX) &&
+                !/hidden|clip/.test(
+                  getComputedStyle(document.body).overflowX,
+                ))),
+        );
+        const saved = movable.map(({ p }) => p.scrollLeft);
+        const fraction = () => {
+          const r = el.getBoundingClientRect(),
+            v = clip();
+          return (
+            Math.max(0, Math.min(r.right, v.r) - Math.max(r.left, v.l)) /
+            Math.max(r.width, 1)
+          );
+        };
+        const nearest = fraction();
+        for (const { p } of movable)
+          p.scrollTo({
+            left:
+              getComputedStyle(p).direction === "rtl"
+                ? -p.scrollWidth
+                : p.scrollWidth,
+            behavior: "instant",
+          });
+        const end = el.getBoundingClientRect(),
+          x = end.x + end.width / 2,
+          y = end.y + end.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        const ratio = fraction();
+        horizontal = {
+          before: box(original),
+          maximum: box(end),
+          visiblePercent: Math.round(ratio * 1000) / 10,
+          centerHit: !!hit && el.contains(hit),
+          offsets: movable.map(({ p }) => p.scrollLeft),
+        };
+        horizontalChecks.push({ id, probe: horizontal });
+        if (nearest >= ratio)
+          movable.forEach(({ p }, i) =>
+            p.scrollTo({ left: saved[i], behavior: "instant" }),
+          );
+        view = clip();
+      }
       const rect = el.getBoundingClientRect(),
         scrolled = scrollers.some(
           ({ p, x, y }) => p.scrollLeft !== x || p.scrollTop !== y,
@@ -268,7 +384,17 @@ export function measureControls() {
           return false;
         if (grid) miss++;
         if (target) {
-          const receiver = target.closest(selector) ?? target;
+          // A link wrapping the entire row is not the size of its child avatar.
+          const action = target.closest(selector);
+          const inner = target.closest(
+            'button,[role="button"],[aria-haspopup],[data-chaos-control],[tabindex],[aria-label],[data-radix-collection-item]',
+          );
+          const receiver =
+            action && !action.contains(el)
+              ? action
+              : inner && !inner.contains(el)
+                ? inner
+                : target;
           blocked.set(receiver, (blocked.get(receiver) ?? 0) + 1);
         }
         return true;
@@ -293,8 +419,11 @@ export function measureControls() {
           h: Math.max(0, Math.min(a.bottom, rect.bottom) - y),
         };
       }
-      if (visibleArea && peers.length <= 600)
-        for (const peer of peers) {
+      const localPeers = row
+        ? [...row.querySelectorAll(selector)].filter((p) => bounds.has(p))
+        : [];
+      if (visibleArea)
+        for (const peer of peers.length <= 600 ? peers : localPeers) {
           if (el.contains(peer) || peer.contains(el)) continue;
           const part = overlap(
             scrolled ? peer.getBoundingClientRect() : bounds.get(peer)!,
@@ -302,7 +431,17 @@ export function measureControls() {
           if (part.w > 1 && part.h > 1)
             hit(part.x + part.w / 2, part.y + part.h / 2, false);
         }
-      const receiver = [...blocked].sort((a, b) => b[1] - a[1])[0]?.[0];
+      const sibling = (e: Element) =>
+        !e.contains(el) &&
+        !el.contains(e) &&
+        (row
+          ? row === e.closest(rowSelector)
+          : !!el.closest('a[href],[role="link"]')?.contains(e)) &&
+        e.matches(selector + ", [tabindex], [data-radix-collection-item]");
+      const receiver = [...blocked].sort(
+        (a, b) => Number(sibling(b[0])) - Number(sibling(a[0])) || b[1] - a[1],
+      )[0]?.[0];
+      const peer = !!receiver && sibling(receiver);
       const obstruction = receiver?.getBoundingClientRect(),
         inter = obstruction && overlap(obstruction);
       const pct = (a: number) => Math.round(1000 * a) / 10;
@@ -368,17 +507,53 @@ export function measureControls() {
         cause = "Pointer events disabled";
         fix = "Verify disabled semantics or a visible proxy.";
       }
-      const side = document.querySelector('aside,[role="complementary"]');
-      if (
-        bad &&
-        side &&
-        !side.contains(el) &&
-        side.getBoundingClientRect().width > innerWidth * 0.4 &&
-        visible(side)
-      ) {
-        cause = "Wide sidebar competes for space";
-        ancestor = side;
-        fix = "Consider a collapsible drawer at this width.";
+      let sidebar: Problem["sidebar"];
+      if (bad && (rect.left < view.l || rect.right > view.r)) {
+        for (const parent of parents) {
+          const host = parent.parentElement;
+          if (!host || parent.clientWidth < 1) continue;
+          const content = parent.getBoundingClientRect();
+          const side = [...host.children].find((s) => {
+            if (
+              s === parent ||
+              !visible(s) ||
+              !(
+                getComputedStyle(host).display.includes("grid") ||
+                getComputedStyle(s).flexShrink === "0" ||
+                s.matches(
+                  'aside,nav,[role="complementary"],[data-sidebar],[data-chaos-sidebar],[class*="sidebar" i],[class*="shrink-0"],[class*="flex-none"],[class*="drawer" i]',
+                )
+              )
+            )
+              return false;
+            const b = s.getBoundingClientRect();
+            return (
+              b.width >= innerWidth * 0.25 &&
+              b.height >= Math.min(120, innerHeight / 3) &&
+              (b.right <= content.left + 1 || content.right <= b.left + 1) &&
+              Math.min(b.bottom, content.bottom) >
+                Math.max(b.top, content.top) &&
+              content.width < innerWidth * 0.65
+            );
+          });
+          if (!side) continue;
+          const w = side.getBoundingClientRect().width;
+          sidebar = {
+            width: w,
+            remaining: content.width,
+            share: pct(w / innerWidth),
+          };
+          ancestor = parent;
+          cause = "Sidebar constrains content";
+          fix =
+            "Check the available content width and collapse the sidebar into a drawer.";
+          break;
+        }
+      }
+      if (peer && !bad) {
+        cause = "Overlapping row controls";
+        fix =
+          "Reserve separate space for each action and allow the content column to shrink.";
       }
       // A small decorative icon at the edge of a field is advisory. Never
       // discount another actionable control or an intercepted center.
@@ -398,8 +573,17 @@ export function measureControls() {
         skip("decorative input edge candidate");
         continue;
       }
-      const confidence = bad || center ? "high" : "medium";
+      const confidence = bad || center || peer ? "high" : "medium";
       const problem: Problem = {
+        component,
+        rowIndex,
+        peer,
+        sidebar,
+        horizontal,
+        measured: box(rect),
+        receiverPath: receiver && componentPath(receiver),
+        measuredBlocker: obstruction && box(obstruction),
+        measuredIntersection: inter,
         id,
         name,
         selector: locator,
@@ -456,5 +640,6 @@ export function measureControls() {
     suppressed,
     evaluated,
     positions,
+    horizontalChecks,
   };
 }

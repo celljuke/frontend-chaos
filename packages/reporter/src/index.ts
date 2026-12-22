@@ -38,7 +38,7 @@ import { z } from "zod/v4";
 export const json = (x: unknown) => JSON.stringify(x, null, 2) + "\n";
 export const load = (file: string) =>
   parseScenario(JSON.parse(readFileSync(file, "utf8")));
-export const save = (file: string, data: string) =>
+export const save = (file: string, data: string | Uint8Array) =>
   writeFileSync(file, data, { flag: "wx", mode: 0o600 });
 export const description = () => z.toJSONSchema(schema, { io: "input" });
 export const digest = (x: unknown) =>

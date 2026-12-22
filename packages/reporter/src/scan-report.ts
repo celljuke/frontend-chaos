@@ -198,7 +198,7 @@ export function renderScan(report: ScanReport) {
  pre{overflow:auto}article{overflow:auto}summary{font-weight:600}h1{letter-spacing:-.04em}details{margin-block:8px}article:target{outline:2px solid #188269} </style><header><small>FRONTEND CHAOS / LOCAL REPORT</small><h1>${report.rows.length} checks</h1>
  <p>${statuses.map((s) => report.rows.filter((r) => r.status === s).length + " " + s).join(" · ")}</p>
  ${report.stopped ? "<p><strong>" + escape(report.stopped.reason) + " " + report.stopped.skipped + " planned checks skipped.</strong></p>" : ""}
- ${report.controlGroups?.length ? "<details open><summary>" + report.controlGroups.length + " control patterns across checks</summary><p>Patterns group a structural target, symptom, suspected cause and receiver. Several can share one defect. Reproducible and intermittent counts refer to the control itself. Single attempts and incomplete repeats are excluded from those counts.</p><ol>" + report.controlGroups.map((g) => "<li><strong>" + escape(g.name) + " · " + escape(g.kind) + "</strong> " + escape(g.cause) + " · " + g.checks.length + " checks · " + g.reproduced + " reproducible · " + g.intermittent + " intermittent · " + g.widths.join(", ") + "px · " + escape(g.example) + "</li>").join("") + "</ol></details>" : ""}
+ ${report.controlGroups?.length ? "<details open><summary>" + report.controlGroups.length + " control patterns across checks</summary><p>Patterns group a structural target, symptom, suspected cause and receiver. Several can share one defect. Reproducible and intermittent counts refer to the control itself. Single attempts and incomplete repeats are excluded from those counts.</p><ol>" + report.controlGroups.map((g) => "<li><strong>" + escape(g.name) + " · " + escape(g.kind) + "</strong> " + escape(g.cause) + " · " + g.observations + " observations in " + g.checks.length + " checks · " + g.reproduced + " reproducible · " + g.intermittent + " intermittent · " + g.widths.join(", ") + "px · " + escape(g.example) + "</li>").join("") + "</ol></details>" : ""}
  <p>Confirmed means a repeated text mismatch or a reproducible high-confidence control finding. Verify user intent before editing. Review layout measurements visually. Incomplete checks could not establish the outcome.</p><p>Confidence ranks review priority. New clipping ranks high unless ellipsis suggests intentional truncation. Positioned and transformed off-screen elements rank low. Numbers mark visible representatives of the first five groups.</p>
  ${report.baseline ? "<p>Compared with " + escape(report.baseline) + ". Each image numbers its own findings. Matches use structural paths and issue kinds. Verify moved elements manually.</p>" : ""}</header>
  <p><a href="report.json">Raw evidence</a> ${report.standalone ? ' · <a download="geometry.spec.mjs" href="standalone.spec.mjs.txt">Standalone Playwright test</a>' : ""}</p>
@@ -257,6 +257,37 @@ function interaction(row: Row) {
   const g = row.geometry,
     n = row.network;
   const panels: string[] = [];
+  if (row.controlsStatus)
+    panels.push("<p>Control verdict · " + escape(row.controlsStatus) + "</p>");
+  if (row.windowFiles?.length)
+    panels.push(
+      "<details><summary>Sampled list windows · numbers match each window JSON</summary>" +
+        row.windowFiles
+          .map(
+            (w) =>
+              "<p>Attempt " +
+              w.attempt +
+              " · Window " +
+              w.index +
+              " · " +
+              w.offset +
+              'px <a href="' +
+              escape(w.file) +
+              '">Geometry</a>' +
+              (w.map
+                ? ' · <a href="' + escape(w.map) + '">Annotated map</a>'
+                : "") +
+              "</p>",
+          )
+          .join("") +
+        "</details>",
+    );
+  if (g?.horizontalChecks?.length)
+    panels.push(
+      "<details><summary>Maximum horizontal scroll probes</summary><pre>" +
+        escape(JSON.stringify(g.horizontalChecks, null, 2)) +
+        "</pre></details>",
+    );
   if (row.reproduction)
     panels.push(
       "<p><b>" +
@@ -313,11 +344,12 @@ function interaction(row: Row) {
       );
     if (g.problems.length)
       panels.push(
-        "<h3>Pointer evidence</h3><p>Blue target · Red blocker · Orange intersection or clipping · Purple container · Green formerly affected target. Scroll probes may have no in-frame marker.</p>",
+        "<h3>Pointer evidence</h3><p>Blue target · Red blocker · Orange intersection or clipping · Purple container · Green formerly affected target. Red badges show overlap percentage. Blue badges show visible percentage. Numbers match findings below. Scroll probes may have no in-frame marker.</p>",
       );
     for (const [i, p] of g.problems.entries())
       panels.push(`<details class="finding" ${i === 0 ? "open" : ""}><summary>${i + 1}. ${escape(p.name)} · ${escape(p.kind)} · ${escape(p.confidence)} confidence</summary>
  <p>Visible ${p.visiblePercent}% · Geometric overlap ${p.geometricCoverage}% · Intercepted ${p.sampledInterception}% of ${p.samples} grid points · Center ${p.centerIntercepted ? "intercepted" : "no interception observed"}</p>
+ <p>${p.rowIndex !== undefined ? "Row " + p.rowIndex : ""} ${p.windowIndex !== undefined ? "Window " + p.windowIndex : ""} ${p.horizontal ? "At maximum scroll · " + p.horizontal.visiblePercent + "% horizontally visible · center hit " + p.horizontal.centerHit : ""} ${p.sidebar ? "Sidebar " + p.sidebar.width + "px leaves " + p.sidebar.remaining + "px" : ""}</p>
  <p>Receiver · ${escape(p.receiver ?? "No receiver identified")}</p><code>${escape(p.selector)}</code><p>Inspect ${escape(p.ancestor)}. ${escape(p.fix)}</p>
  <p>Agent prompt · Reproduce ${escape(p.kind)} at ${row.width}px. Verify the center and edge hit targets, add a failing regression and compare the original scan after repair.</p></details>`);
   }

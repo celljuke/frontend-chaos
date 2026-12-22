@@ -11,6 +11,7 @@ export const history: Record<string, string[]> = {
     "02b024ed1d7fd4bc3fbe423c5d3650870d2eed4ed98760462312ebd4ed1c71b5",
     "04124893db76e9a2bd687bc2886c4ac6737ddf91fd466fd1af400b303c9a794a",
     "da37b19f82aff768492393135e718286e99c5eeb8967efb4987f27eef3ad504f",
+    "e9e81594d34b29ad177ecb6905ea8e749de2f51ac5925fab0d1fc91e0864cc57",
   ],
   "examples/mobile-labels.json": [
     "7518c9eb39af784fa4898a8f91b5e1fbfff5a9dcfa8b07e1a4a60227bdcba358",

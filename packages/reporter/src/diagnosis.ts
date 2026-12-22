@@ -146,7 +146,7 @@ export function readBaseline(dir: string, fingerprint: string) {
   for (const item of [".frontend-chaos", dir, path])
     if (lstatSync(item).isSymbolicLink())
       throw Error("Refusing linked scan evidence.");
-  if (!lstatSync(path).isFile() || lstatSync(path).size > 16000000)
+  if (!lstatSync(path).isFile() || lstatSync(path).size > 96000000)
     throw Error("Invalid scan report.");
   const result = baseline.safeParse(JSON.parse(readFileSync(path, "utf8")));
   if (!result.success || result.data.fingerprint !== fingerprint)

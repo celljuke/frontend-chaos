@@ -48,7 +48,7 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "0.10.1" },
+    { name: "frontend-chaos", version: "0.11.0" },
     {
       instructions:
         "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -256,6 +256,13 @@ export async function start() {
       stopped: report.stopped,
       rows: report.rows.map((row) => ({
         ...row,
+        list: row.list && {
+          ...row.list,
+          issues: row.list.issues.slice(0, 10),
+          totalIssues: row.list.issues.length,
+        },
+        totalWindowFiles: row.windowFiles?.length,
+        windowFiles: row.windowFiles?.slice(0, 3),
         geometry: row.geometry
           ? {
               counts: row.geometry.counts,
@@ -324,7 +331,11 @@ export async function start() {
           .map((r) => {
             const g = r.geometry;
             if (name === "network_timeline")
-              return { check: r.name, network: r.network };
+              return {
+                check: r.name,
+                network: r.network,
+                recovery: r.recovery,
+              };
             const all =
               g?.problems.filter(
                 (p) => name !== "hit_test" || p.receiver || p.centerIntercepted,
@@ -334,7 +345,16 @@ export async function start() {
               status: r.status,
               causes: r.causes,
               keyboard: r.keyboard,
-              list: r.list,
+              list: r.list && {
+                ...r.list,
+                issues: r.list.issues.slice(offset, offset + 10),
+                totalIssues: r.list.issues.length,
+              },
+              controlsStatus: r.controlsStatus,
+              windowFiles: r.windowFiles?.slice(offset, offset + 10),
+              totalWindowFiles: r.windowFiles?.length,
+              horizontalChecks: g?.horizontalChecks?.slice(offset, offset + 10),
+              totalHorizontalChecks: g?.horizontalChecks?.length,
               readiness: r.readiness,
               review: r.reproduction,
               total: all.length,
@@ -437,7 +457,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "0.10.1",
+      version: "0.11.0",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),

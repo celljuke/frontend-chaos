@@ -164,6 +164,22 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
       return rule;
     };
     switch (s.op) {
+      case "releaseTogether": {
+        if (
+          new Set(s.ids).size !== s.ids.length ||
+          s.ids.some((id) => {
+            const r = lookup(id);
+            return !r.held || r.done || r.releasing || r.cancelled;
+          })
+        )
+          throw Error("Concurrent release needs distinct held requests");
+        const outcomes = await Promise.allSettled(
+          s.ids.map((id) => step({ op: "release", id })),
+        );
+        const failure = outcomes.find((o) => o.status === "rejected");
+        if (failure) throw failure.reason;
+        break;
+      }
       case "upload":
         await page.locator(s.selector).setInputFiles(
           {
@@ -240,6 +256,12 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
           }
         } else if ([204, 205, 304].includes(reply.status))
           await r.route.fulfill({ status: reply.status });
+        else if (reply.kind === "invalid-json")
+          await r.route.fulfill({
+            status: reply.status,
+            body: '{"incomplete":',
+            contentType: "application/json",
+          });
         else await r.route.fulfill({ status: reply.status, json: reply.body });
         r.done = true;
         break;
@@ -265,7 +287,15 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
         throw Error("Unknown operation");
     }
     events.push(
-      s.op + " " + ("id" in s ? s.id : "selector" in s ? s.selector : s.width),
+      s.op +
+        " " +
+        ("id" in s
+          ? s.id
+          : "selector" in s
+            ? s.selector
+            : "ids" in s
+              ? s.ids.join(",")
+              : s.width),
     );
     record(s.op, "id" in s ? s.id : undefined);
   }
@@ -325,7 +355,9 @@ export async function executePlan(
           ? step.id
           : "selector" in step
             ? step.selector
-            : step.width);
+            : "ids" in step
+              ? step.ids.join(",")
+              : step.width);
       await session.step(step);
     }
     stage = "assert";

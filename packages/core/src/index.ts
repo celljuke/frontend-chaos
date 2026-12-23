@@ -24,6 +24,10 @@ export const response = z.discriminatedUnion("kind", [
     error: z.enum(["failed", "timedout", "internetdisconnected"]),
   }),
   z.strictObject({ kind: z.literal("pass") }),
+  z.strictObject({
+    kind: z.literal("invalid-json"),
+    status: z.number().int().min(200).max(599).default(200),
+  }),
 ]);
 export const rule = z.strictObject({
   id,
@@ -63,6 +67,10 @@ export const action = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("hold"), id }),
   z.strictObject({ op: z.literal("cancelled"), id }),
   z.strictObject({ op: z.literal("release"), id }),
+  z.strictObject({
+    op: z.literal("releaseTogether"),
+    ids: z.array(id).min(2).max(16),
+  }),
   z.strictObject({ op: z.literal("wait"), ...selector, text: z.string() }),
   z.strictObject({ op: z.literal("stress"), ...selector, profile }),
   z.strictObject({
@@ -113,6 +121,14 @@ export function parseScenario(input: unknown) {
     if (r.method !== "GET" && r.response.kind === "pass")
       throw Error("Only GET can pass through");
   for (const s of plan.steps) {
+    if (s.op === "releaseTogether") {
+      for (const request of s.ids) {
+        if (ids.get(request) !== "held")
+          throw Error("Concurrent release needs distinct held requests");
+        ids.set(request, "released");
+      }
+      continue;
+    }
     if (!("id" in s)) continue;
     if (ids.get(s.id) !== (s.op === "hold" ? "new" : "held"))
       throw Error("Invalid hold/release order: " + s.id);
@@ -134,3 +150,4 @@ export type Rule = z.output<typeof rule>;
 export type Feed = z.output<typeof feed>;
 export type Profile = z.output<typeof profile>;
 export { fixture, fixtureSchema } from "./fixtures.js";
+export { schedule, faultSchema } from "./schedules.js";

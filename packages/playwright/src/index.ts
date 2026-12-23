@@ -52,3 +52,4 @@ export async function startSession(
 }
 export { fixture } from "@frontend-chaos/core";
 export { measureControls } from "@frontend-chaos/ui";
+export { schedule } from "@frontend-chaos/core";

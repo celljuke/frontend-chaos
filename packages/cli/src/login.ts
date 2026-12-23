@@ -216,7 +216,6 @@ export async function verifyLogin(
         );
       } finally {
         await probe.close();
-        if (!page.isClosed()) await page.bringToFront();
       }
     }
     throw Error(
@@ -252,9 +251,17 @@ export async function login(
       origin +
       " in a temporary browser. Use a disposable account. Only same-origin GET, HEAD and POST are allowed.",
   );
-  const browser = await chromium.launch({ headless: false });
+  // Keep guest and verification pages out of the user's sign-in window.
+  const verifier = check ? await chromium.launch() : undefined;
+  let browser: Browser | undefined;
   try {
-    if (check) await checkAnonymous(browser, config, check);
+    if (check && verifier) {
+      console.log(
+        "Checking that the protected marker is hidden before sign-in...",
+      );
+      await checkAnonymous(verifier, config, check);
+    }
+    browser = await chromium.launch({ headless: false });
     const page = await createLoginPage(browser, config);
     const response = await page
       .goto(origin + start, { waitUntil: "domcontentloaded", timeout: 30000 })
@@ -265,7 +272,8 @@ export async function login(
         );
       });
     if (!response?.ok()) throw Error("Sign-in page did not load successfully.");
-    if (check) return await verifyLogin(browser, page, config, check, replace);
+    if (check && verifier)
+      return await verifyLogin(verifier, page, config, check, replace);
     console.log(
       "For automatic verification next time add --verify=/protected-path --ready=SELECTOR.",
     );
@@ -307,6 +315,6 @@ export async function login(
       "Session saved locally. Run frontend-chaos scan /protected-path --auth --ready='YOUR_SELECTOR'.",
     );
   } finally {
-    await browser.close();
+    await Promise.all([browser?.close(), verifier?.close()]);
   }
 }

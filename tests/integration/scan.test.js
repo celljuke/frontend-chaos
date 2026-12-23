@@ -338,6 +338,8 @@ test("automatic login only accepts a local protected target and marker", () => {
 });
 test("automatic login verifies a stalled sign-in and preserves state on failure", async (t) => {
   const { browser, origin } = await app(t);
+  const interactive = await chromium.launch();
+  t.onTestFinished(() => interactive.close());
   const { cwd } = fixture(t);
   const old = process.cwd();
   try {
@@ -347,7 +349,7 @@ test("automatic login verifies a stalled sign-in and preserves state on failure"
       checkAnonymous(browser, { origin }, { ...check, target: "/" }),
     ).rejects.toThrow(/before sign-in/);
     await checkAnonymous(browser, { origin }, check);
-    const page = await createLoginPage(browser, { origin });
+    const page = await createLoginPage(interactive, { origin });
     await page.goto(origin + "/signin");
     const saving = verifyLogin(browser, page, { origin }, check, true, 15000);
     await page.evaluate(async () => {
@@ -370,7 +372,7 @@ test("automatic login verifies a stalled sign-in and preserves state on failure"
     );
     expect(report.rows[0].detail).toContain("may have expired");
     expect(report.rows[0].detail).not.toContain("sensitive");
-    const failed = await createLoginPage(browser, { origin });
+    const failed = await createLoginPage(interactive, { origin });
     await failed.goto(origin + "/signin");
     await failed.evaluate(() => {
       localStorage.setItem("guest", "yes");

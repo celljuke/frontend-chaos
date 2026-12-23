@@ -35,6 +35,7 @@ describe("MCP stdio", () => {
   test("discovery, validation and export", async () => {
     const tools = (await client.listTools()).tools;
     for (const name of [
+      "login",
       "explore",
       "verify_exploration",
       "investigate",

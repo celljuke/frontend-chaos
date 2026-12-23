@@ -1,3 +1,4 @@
+import { agentLogin, loginSchema, loginRequired, needsLogin } from "./login.js";
 import { campaign } from "@frontend-chaos/reporter";
 import { explore } from "@frontend-chaos/core";
 import { readFileSync, lstatSync } from "node:fs";
@@ -54,13 +55,44 @@ export async function start() {
     { name: "frontend-chaos", version: "1.0.0" },
     {
       instructions:
-        "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
+        "For authorized protected tasks, use chaos_login on login_required. Tell the user to sign in only in the browser, wait with action wait until verified, then retry the same request once. Never request credentials. Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
     },
   );
   const project = readProject();
   const origin = project
     ? (await verifyProject(project)).origin
     : localOrigin(process.env.CHAOS_ORIGIN ?? "http://127.0.0.1:4173");
+  const login = agentLogin(project ?? { origin });
+  server.registerTool(
+    "chaos_login",
+    {
+      description:
+        "Open a local sign-in browser for an authorized disposable account. Start with path (sign-in), verify (protected path), ready (protected selector), replace true only to refresh. No credentials. Use action wait repeatedly (up to 10s each), status or cancel. After verified retry the original tool once.",
+      inputSchema: loginSchema,
+    },
+    async (args) => {
+      try {
+        return {
+          content: [
+            { type: "text" as const, text: json(await login.call(args)) },
+          ],
+        };
+      } catch (error) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text" as const,
+              text:
+                error instanceof Error && error.message.includes("--replace")
+                  ? "Session exists. Set replace to true to refresh with authorization."
+                  : "Check local paths, protected ready marker and session directory.",
+            },
+          ],
+        };
+      }
+    },
+  );
   const examples = catalog(
     fileURLToPath(
       new URL("../../../../skills/frontend-chaos/scenarios", import.meta.url),
@@ -231,6 +263,8 @@ export async function start() {
     if (prior !== undefined && !/^\.frontend-chaos\/scan-[\w-]+$/.test(prior))
       throw Error("Choose a saved local scan directory.");
     const { input } = planScan(args);
+    if (input.auth && (await needsLogin(project ?? { origin })))
+      return loginRequired("missing-or-invalid");
     const report = await scan(
       await ensure(),
       project ?? { origin },
@@ -259,6 +293,14 @@ export async function start() {
     // Keep the full evidence local even for pages with hundreds of groups.
     return {
       ...report,
+      ...(input.auth &&
+      report.rows.some(
+        (row) =>
+          row.status === "incomplete" &&
+          /requested sign-in|Page returned HTTP 401\./.test(row.detail),
+      )
+        ? { authentication: loginRequired("sign-in-required") }
+        : {}),
       controlGroups: report.controlGroups?.slice(0, 20),
       defects: report.defects?.slice(0, 10),
       totalDefects: report.defects?.length,
@@ -522,6 +564,8 @@ export async function start() {
           })),
           total: plan.cases.length * plan.repeat,
         };
+      if (plan.auth && (await needsLogin(project ?? { origin })))
+        return loginRequired("missing-or-invalid");
       const result = await campaign(await ensure(), origin, matrix, {
         project,
         progress,
@@ -540,6 +584,8 @@ export async function start() {
       const matrix = campaigns.get(baseline);
       if (!matrix)
         throw Error("Unknown exploration. Use the CLI across sessions.");
+      if (explore(matrix).auth && (await needsLogin(project ?? { origin })))
+        return loginRequired("missing-or-invalid");
       return campaign(await ensure(), origin, matrix, {
         project,
         progress,
@@ -691,6 +737,7 @@ export async function start() {
   await server.connect(transport);
   const close = transport.onclose;
   transport.onclose = () => {
+    void login.cancel();
     close?.();
     browser?.close().catch(() => {});
   };

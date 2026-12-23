@@ -18,7 +18,7 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: echo "127.0.0.1 app.frontend-chaos.test" | sudo tee -a /etc/hosts
-      - run: pnpm test
+      - run: xvfb-run -a pnpm test
         env:
           FC_TEST_HOST: app.frontend-chaos.test
           FC_ALL_BROWSERS: "1"

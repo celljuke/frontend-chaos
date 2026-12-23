@@ -1,3 +1,5 @@
+export * from "./login.js";
+export { checkPath } from "./check-path.js";
 import { privateElements } from "./privacy.js";
 import {
   createLocalPage,

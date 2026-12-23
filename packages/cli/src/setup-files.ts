@@ -1,10 +1,5 @@
-import {
-  cpSync,
-  existsSync,
-  lstatSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { checkPath } from "@frontend-chaos/reporter";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import {
   parseTree,
@@ -24,18 +19,7 @@ export const clients = {
 export type Client = keyof typeof clients;
 export const all = Object.keys(clients) as Client[];
 
-// Only accept paths constructed here from fixed project-relative names.
-export function checkPath(file: string) {
-  let p = "";
-  const parts = file.split(/[\\/]/);
-  for (const [index, part] of parts.entries()) {
-    p += (p ? sep : "") + part;
-    const stat = lstatSync(p, { throwIfNoEntry: false });
-    if (stat?.isSymbolicLink()) throw Error("Refusing to follow symlink " + p);
-    if (stat && index < parts.length - 1 && !stat.isDirectory())
-      throw Error("Expected directory " + p);
-  }
-}
+export { checkPath };
 export function skillTargets(client: Client) {
   const paths = [join(clients[client].dir, "skills", "frontend-chaos")];
   if (client === "claude") paths.push(join(".claude", "skills", "chaos"));

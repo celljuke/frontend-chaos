@@ -256,7 +256,7 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 > Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
 
-After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.0.0 registers 29 tools, including `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.0.0 registers 30 tools, including `chaos_login`, `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
 | MCP tool | Input and purpose |
 | --- | --- |
@@ -366,7 +366,15 @@ To compare images, add `--screenshot` and any required `--mask=SELECTOR` options
 
 Add `--virtualized --screenshot --window-screenshots` to capture every sampled window, including windows without findings. In MCP set `virtualized`, `screenshot` and `windowScreenshots` to true. Use `chaos_evidence` with variant `window-capture`, a one-based attempt and a zero-based index. The `window` variant remains a geometry map. Each capture uses the same masks as the main screenshot. Add masks for names and other private labels. Use `--controls-only` for geometry without app pixels.
 
-### Test a signed-in page
+### Test a signed-in page from chat
+
+> Test my protected inbox with my disposable account. Open sign-in if needed and continue when the inbox loads.
+
+The agent can start `chaos_login` with `{"path":"/sign-in","verify":"/inbox","ready":"[data-testid=inbox-loaded]"}`. The MCP server needs a local desktop. Enter credentials only in the browser. Verification runs in a separate read-only browser even if the sign-in page stalls. No terminal confirmation is required.
+
+The agent calls `chaos_login` with `{"action":"wait"}` until verified, then retries the original authorized request once. Each wait returns within ten seconds. Use `status` for an immediate update or `cancel` to stop. Refresh a saved session with `replace: true`. The tool remembers the verified target and selector for that origin and sign-in path. The login window closes after verification or a five-minute timeout. Use a marker that also appears for an empty account.
+
+### CLI alternative
 
 Use a disposable account on a trusted local app. Keep the dev server running. The examples use a sign-in route and an inbox that renders a specific marker after loading. Substitute your own paths and selectors.
 
@@ -379,7 +387,7 @@ npx frontend-chaos scan /inbox --auth --ready='[data-testid="inbox-loaded"]'
 2. Add `--auth` only to scans that should use this session. The dedicated login file is bound to the configured origin, including its port. It lives in `.frontend-chaos/session/state.json`, with a local Git ignore rule and owner-only permissions on POSIX. Treat it as a credential. A saved cookie alone cannot prove a successful login.
 3. Run `npx frontend-chaos login /sign-in --replace` to refresh. The verified path and marker are remembered locally for the same origin and sign-in path without a query. Use a query-free verification path. Use `--manual` to open the protected route yourself and type `save`. Without a stored check or `--verify`, login uses manual mode. Run `npx frontend-chaos logout` to remove the local login file. This leaves server sessions and separately supplied Playwright files unchanged.
 
-Login permits same-origin POST form submissions in addition to GET and HEAD. Redirects, third-party sign-in and other origins are blocked. If your flow requires them, use a test state prepared separately in Playwright and pass `--storage-state=.frontend-chaos/auth.json` with a ready marker. The scan itself never forwards POST. A project `storageState` setting applies to ordinary scans. Explicit `--auth` selects the login file instead. Interactive login has no MCP tool.
+Login permits same-origin POST form submissions in addition to GET and HEAD. Redirects, third-party sign-in and other origins are blocked. If your flow requires them, use a test state prepared separately in Playwright and pass `--storage-state=.frontend-chaos/auth.json` with a ready marker. The scan itself never forwards POST. A project `storageState` setting applies to ordinary scans. Explicit `--auth` selects the login file instead.
 
 ### Test slow responses and retries
 
@@ -616,6 +624,7 @@ codex mcp list
 | Tool                   | Arguments and behavior                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ |
 | chaos_plan | Path, optional sanitized source, ready selector, profiles, checks and network options. Generates scan input without execution |
+| chaos_login | Open local sign-in, verify a protected marker, wait, check status or cancel. Credentials stay in the browser. |
 | chaos_scan | Validated scan input. Runs checks and returns local evidence paths and grouped results |
 | chaos_suggest          | source, a sanitized code excerpt. Returns risk hints without reading files                             |
 | chaos_catalog          | No arguments. Origin, example names and input JSON Schema                                              |

@@ -58,9 +58,9 @@ function latest() {
 }
 function newer(candidate: string, current: string) {
   const a = candidate.split(".").map(Number),
-    b = current.split(".").map(Number);
+    b = current.split("-")[0].split(".").map(Number);
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
-  return false;
+  return current.includes("-rc.");
 }
 async function probe(entry: unknown, installed: string) {
   if (!record(entry) || entry.disabled === true || entry.enabled === false)

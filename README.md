@@ -15,6 +15,58 @@ When someone searches for Paris, then London, what happens if Paris returns last
 
 Use a trusted, local development app with synthetic data. The CLI and MCP create fresh Chromium pages. They block off-origin HTTP requests, redirects, unmatched writes, unmocked WebSockets and service workers. Local GET requests still run. This can affect authentication, external resources, live reload and streaming. These checks are not a security sandbox. Do not point them at production or a local proxy to real customer systems.
 
+## Resilience campaigns in 1.0.0-rc.1
+
+A campaign starts with one trusted scenario. It runs the original and each variant in a fresh page at least twice, saves evidence locally, and exports standalone Playwright specs for reproducible assertion failures. The coding agent edits application code. Frontend Chaos verifies the repair with the same scenario, fixtures and assertions.
+
+Try the [search experiment](examples/resilience.json) from this checkout with the playground running in another terminal (`pnpm playground`). The unguarded search should fail. The example waits for the newer response before releasing the stale one.
+
+```sh
+node src/cli.js explore examples/resilience.json --plan
+node src/cli.js explore examples/resilience.json http://127.0.0.1:4173
+# After repairing the application, substitute the original campaign directory.
+node src/cli.js explore examples/resilience.json http://127.0.0.1:4173 --baseline=.frontend-chaos/explore-ID
+```
+
+For a layout campaign, save the following JSON as `layout.json`, adapt the selectors, and run `npx frontend-chaos explore layout.json` in a configured project.
+
+```json
+{
+  "scenario": {
+    "name": "toolbar",
+    "path": "/",
+    "steps": [{ "op": "wait", "selector": "h1", "text": "Projects" }],
+    "expect": {
+      "selector": "main",
+      "minControls": 2,
+      "required": ["#save", "#edit"],
+      "maxControlIssues": 0
+    }
+  },
+  "widths": [320, 639, 640, 641, 1024, 1280],
+  "profiles": ["normal", "expand", "rtl", "zoom"],
+  "repeat": 2,
+  "screenshot": false
+}
+```
+
+Use a unique CSS selector for the control scope and relative selectors for required descendants. Missing or inactive required controls make verification incomplete. Use a ready step that proves the relevant content loaded. Widths apply as the first step after navigation. Profiles run after the supplied steps. For CSS breakpoint discovery, virtualization, keyboard checks and authenticated pages, run `scan` first. Feed relevant widths into the matrix. Campaigns use ordinary scenario pages without automatic login.
+
+### Experiment options
+
+- A layout assertion (`maxIssues` or `maxControlIssues`) with no other variants explores five widths and four profiles by default. The original case is always retained. Explicit matrices cannot override a scenario viewport.
+- `faults` takes entries such as `{"kind":"retry","id":"get","status":503,"failures":2}`, `{"kind":"delay","id":"get","ms":800}`, `{"kind":"http","id":"get","status":429}`, `{"kind":"abort","id":"get","error":"timedout"}` or `{"kind":"invalid-json","id":"get"}`. Retry inserts up to five failed responses before a successful JSON fixture. The app must issue the matching GETs.
+- `{"kind":"race","ids":["a","b"],"order":"reverse"}` varies adjacent release steps for previously held requests. Choose forward, reverse or concurrent. Concurrent release starts all timers together. Browser render order can still vary. Use explicit waits between releases for a precise UI ordering guarantee.
+- `mutations` takes entries such as `{"kind":"remove","id":"get","path":["items",0,"name"]}`. Paths use string object keys and numeric array indices. Other kinds include null, empty, wrong-type, unicode, long, duplicate, reverse, extreme and replace (with a JSON value). `autoPayloads: true` tries up to twelve mutations on supplied fixture bodies. Never put private data in a fixture.
+- Faults and payload mutations are independent of the width/profile matrix. The runner rejects oversized plans before execution. The default limit is 32 cases, extendable to 64, each with 2–4 repeats. An unchanged oracle must make sense for every variant. An intentional error message needs its own scenario.
+- Use `chaos_explore` with `matrix` to preview in MCP. Add `execute: true` to run. Pass its directory as `baseline` to `chaos_verify_exploration` in the same server session. SDK helpers `explore`, `mutate` and `schedule` generate plans for `runScenario`.
+
+### Evidence and CI
+
+Inspect `campaign.json`, each trial's report, and comparison HTML. A verified repair requires a stable failure before, all passes after, and no ambiguous baseline checks. An already green baseline cannot prove a fix. CLI exit codes are 0 for success, 1 for stable failures and 2 for incomplete, intermittent, unverified or invalid checks. Run the generated spec against both revisions before adopting it in CI. Set a loopback CHAOS_ORIGIN, BASE_URL or Playwright baseURL. Review synthetic fixtures and copy only the selected spec into your suite.
+
+Campaign screenshots require opt-in. Screenshot masks include form fields, common avatar images, header images, contact links and explicit private markers. Add selectors to the scenario's mask for app-specific data. Inspect images before sharing. Masking does not sanitize traces, JSON, exported fixture data or arbitrary text. Suppression totals count observations across sampled windows, including possible repeated controls.
+
 ## Quick start
 
 In a trusted frontend project with a package.json and Node 22.13 or newer, run
@@ -186,7 +238,7 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 > Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
 
-After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 0.12.1 registers 27 tools. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.0.0-rc.1 registers 29 tools, including `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
 | MCP tool | Input and purpose |
 | --- | --- |

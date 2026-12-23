@@ -126,7 +126,13 @@ export async function execute(
     trace = false,
     screenshot = false,
     project,
-  }: { trace?: boolean; screenshot?: boolean; project?: ProjectConfig } = {},
+    captureOnFailure = true,
+  }: {
+    captureOnFailure?: boolean;
+    trace?: boolean;
+    screenshot?: boolean;
+    project?: ProjectConfig;
+  } = {},
 ) {
   const plan = parseScenario(input);
   if (project?.storageState && trace)
@@ -156,7 +162,7 @@ export async function execute(
       fingerprint: digest(plan),
       seed: plan.seed,
     };
-    if (screenshot || result.status !== "pass")
+    if (screenshot || (captureOnFailure && result.status !== "pass"))
       await evidence(page, dir, plan.mask).then(
         () => (report.screenshot = true),
         () => (report.screenshot = false),

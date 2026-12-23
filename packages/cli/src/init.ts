@@ -88,7 +88,10 @@ export function addDependency(manager: string, version: string) {
           "--ignore-scripts",
           pkg,
         ];
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !["npm", "pnpm"].includes(manager))
+  if (
+    !/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(version) ||
+    !["npm", "pnpm"].includes(manager)
+  )
     throw Error(
       "Install " + pkg + " using your package manager, then rerun init.",
     );
@@ -170,7 +173,8 @@ export async function initialize(root: string, args: string[]) {
   const { origin } = await verifyProject(config);
   const writeConfig =
     !current &&
-    (args.includes("--write-config") || !!option("origin") ||
+    (args.includes("--write-config") ||
+      !!option("origin") ||
       app.dir !== "." ||
       !!config.caFile ||
       config.nextDebug !== undefined ||

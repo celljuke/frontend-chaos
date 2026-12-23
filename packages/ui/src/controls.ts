@@ -1,5 +1,7 @@
 // Serialized into the browser, including standalone exports. Never persist page text.
-export function measureControls(capture: boolean | void = false) {
+export function measureControls(
+  capture: boolean | void | { scope: string } = false,
+) {
   const selector =
     'button,input,select,textarea,[role="button"],[role="checkbox"],[role="switch"],[role="radio"],[role="menuitem"],[role="tab"],[role="combobox"],[role="link"],[aria-haspopup]:not([aria-haspopup="false"]),[data-chaos-control],[data-radix-collection-item][tabindex],a[href],summary,[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
   const counts: Record<string, number> = {},
@@ -292,7 +294,13 @@ export function measureControls(capture: boolean | void = false) {
   const positions: Record<string, Box> = {};
   let scrollable = 0,
     evaluated = 0;
+  const root =
+    typeof capture === "object"
+      ? document.querySelector(capture.scope)
+      : document;
+  if (!root) throw Error("Control scope not found");
   for (const el of elements) {
+    if (!root.contains(el)) continue;
     const original = bounds.get(el);
     if (!original || !original.width || !original.height) {
       skip("hidden or inactive");

@@ -88,3 +88,16 @@ test("matrix is bounded, deterministic, and preserves assertions", () => {
     }).cases,
   ).toHaveLength(21);
 });
+
+import { classify } from "../dist/packages/reporter/src/campaign.js";
+test("changed failure signatures and errors never count as stable failures", () => {
+  const failure = {
+    status: "fail",
+    actual: 1,
+    issues: [{ kind: "covered", location: "toolbar" }],
+  };
+  expect(classify([failure, failure])).toBe("fail");
+  expect(classify([failure, { ...failure, actual: 2 }])).toBe("intermittent");
+  expect(classify([failure, { status: "pass" }])).toBe("intermittent");
+  expect(classify([failure, { status: "error" }])).toBe("incomplete");
+});

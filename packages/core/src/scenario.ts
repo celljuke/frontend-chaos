@@ -88,6 +88,12 @@ export const action = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("press"), ...selector, key: str }),
 ]);
 export const assertion = z.union([
+  z.strictObject({
+    ...selector,
+    maxControlIssues: count.max(100),
+    minControls: count.min(1),
+    required: z.array(str).max(32).default([]),
+  }),
   z.strictObject({ ...selector, text: z.string() }),
   z.strictObject({
     ...selector,

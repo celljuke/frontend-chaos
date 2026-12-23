@@ -57,6 +57,17 @@ describe("MCP stdio", () => {
       1,
     );
     assert.equal((await call("catalog")).origin, server.origin);
+    const preview = await call("explore", {
+      matrix: {
+        scenario: {
+          name: "layout",
+          path: "/",
+          expect: { selector: "body", minControls: 1, maxControlIssues: 0 },
+        },
+      },
+    });
+    assert.equal(preview.total, 42);
+    assert.equal(preview.dir, undefined);
     assert.ok(
       (await client.listPrompts()).prompts.some(
         (p) => p.name === "chaos_diagnose",

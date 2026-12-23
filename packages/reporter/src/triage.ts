@@ -205,8 +205,6 @@ export function triage(rows: Row[], skipped = 0) {
     if (seen.has(d.title)) repeatedTitles.add(d.title);
     seen.add(d.title);
   }
-  for (const d of defects)
-    if (repeatedTitles.has(d.title)) d.title += " · " + d.cause;
   const confirmed = defects.filter((d) => d.confirmed).length;
   // Prefer different causes within each evidence tier, then fill spare slots.
   const actions: Defect[] = [];
@@ -261,5 +259,7 @@ export function triage(rows: Row[], skipped = 0) {
             ? "Inspect layout, assertion and network evidence."
             : "No further issues observed in the sampled checks.",
   };
+  for (const d of defects)
+    if (repeatedTitles.has(d.title)) d.title += " · " + d.cause;
   return { summary, defects };
 }

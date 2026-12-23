@@ -1,0 +1,32 @@
+{
+  "scenario": {
+    "name": "search-order",
+    "path": "/",
+    "requests": [
+      {
+        "id": "first",
+        "url": "/search?q=Paris",
+        "response": { "kind": "json", "body": { "result": "Paris" } }
+      },
+      {
+        "id": "last",
+        "url": "/search?q=London",
+        "response": { "kind": "json", "body": { "result": "London" } }
+      }
+    ],
+    "steps": [
+      { "op": "fill", "selector": "#query", "value": "Paris" },
+      { "op": "hold", "id": "first" },
+      { "op": "fill", "selector": "#query", "value": "London" },
+      { "op": "hold", "id": "last" },
+      { "op": "release", "id": "last" },
+      { "op": "wait", "selector": "#fixed", "text": "London" },
+      { "op": "release", "id": "first" },
+      { "op": "wait", "selector": "#status", "text": "Settled" }
+    ],
+    "expect": { "selector": "#broken", "text": "London" }
+  },
+  "faults": [{ "kind": "delay", "id": "first", "ms": 250 }],
+  "mutations": [{ "kind": "unicode", "id": "first", "path": ["result"] }],
+  "repeat": 2
+}

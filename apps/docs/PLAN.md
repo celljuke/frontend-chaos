@@ -1,5 +1,16 @@
 # Frontend Chaos · Open-source development plan
 
+## Resilience roadmap to 1.0
+
+| Stage | Acceptance check |
+| --- | --- |
+| 0.13 | Review suppression counts, privacy masks, badge placement, control names and repeat variation on synthetic layouts. |
+| 0.14 | Exercise concurrent release, ordered races and bounded retries on matching requests. |
+| 0.15 | Verify nested JSON mutations leave source fixtures unchanged and reject unsafe paths. |
+| 0.16 | Preview reproducible, bounded matrices and run each variant in a fresh page. |
+| 0.17 | Confirm baseline failures, rerun after the agent edits the app and review standalone specs. A removed required control must fail verification. |
+| 1.0 RC | Run browser, package, setup, demo and repeat checks. Verify 29 tools in a real editor, test a representative app, audit masks and review exported tests before stable release. |
+
 ## 0.10.0 · Interaction testing
 
 The release focuses on answering which controls a user can reach, which element receives the pointer and whether a repair preserves the original controls. The scan, CLI, MCP and generated specs reuse the same browser measurement function.

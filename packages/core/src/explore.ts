@@ -107,13 +107,14 @@ export function explore(input: unknown) {
   if (
     cfg.widths ||
     cfg.profiles ||
-    ("maxIssues" in base.expect && cases.length === 1)
+    (("maxIssues" in base.expect || "maxControlIssues" in base.expect) &&
+      cases.length === 1)
   ) {
     if (base.steps.some((s) => s.op === "viewport"))
       throw Error("Choose matrix widths or a scenario viewport");
     const profiles =
       cfg.profiles ??
-      ("maxIssues" in base.expect
+      ("maxIssues" in base.expect || "maxControlIssues" in base.expect
         ? (["normal", "expand", "rtl", "zoom"] as const)
         : (["normal"] as const));
     for (const width of cfg.widths ?? [320, 375, 768, 1024, 1280])

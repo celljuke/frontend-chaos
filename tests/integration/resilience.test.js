@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { test, expect } from "vitest";
 import { triage } from "../../dist/packages/reporter/src/triage.js";
 import { chromium } from "playwright";
@@ -109,4 +111,70 @@ test("fault matrix reproduces, rejects weaker assertions, and verifies the repai
   expect(readFileSync(after.results[3].regression, "utf8")).toBe(
     readFileSync(before.results[3].regression, "utf8"),
   );
+});
+
+test("scoped control verification rejects removing an intercepted action", async (t) => {
+  let state = "overlap";
+  const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(
+      '<main><button id="save" style="width:90px;height:32px">Save</button>' +
+        (state === "removed"
+          ? ""
+          : '<button id="edit" style="width:90px;height:32px;position:absolute;top:8px;left:' +
+            (state === "overlap" ? 8 : 120) +
+            'px">Edit</button>') +
+        "</main>",
+    );
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.onTestFinished(() => server.close());
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const browser = await chromium.launch();
+  t.onTestFinished(() => browser.close());
+  const matrix = {
+    scenario: {
+      name: "buttons",
+      path: "/",
+      expect: {
+        selector: "main",
+        maxControlIssues: 0,
+        minControls: 1,
+        required: ["#save", "#edit"],
+      },
+    },
+    widths: [320],
+    profiles: ["normal"],
+  };
+  const before = await campaign(browser, origin, matrix);
+  expect(before.status).toBe("fail");
+  const run = () =>
+    promisify(execFile)(
+      process.execPath,
+      [
+        "node_modules/@playwright/test/cli.js",
+        "test",
+        "buttons-case-0.spec.mjs",
+        "--config",
+        before.dir,
+        "--workers=1",
+        "--reporter=line",
+        "--output",
+        before.dir + "/out",
+      ],
+      { env: { ...process.env, CHAOS_ORIGIN: "", BASE_URL: origin } },
+    );
+  const red = await run().catch((e) => e);
+  expect(red.code, red.stdout + red.stderr).toBe(1);
+  expect(red.stdout).toContain("covered");
+  state = "removed";
+  const removed = await campaign(browser, origin, matrix, {
+    baseline: before.dir,
+  });
+  expect(removed).toMatchObject({ status: "incomplete", verified: false });
+  state = "fixed";
+  await run();
+  expect(
+    await campaign(browser, origin, matrix, { baseline: before.dir }),
+  ).toMatchObject({ status: "pass", verified: true });
 });

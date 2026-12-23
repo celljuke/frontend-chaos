@@ -120,7 +120,11 @@ export async function campaign(
         attempt,
       });
       trials.push(
-        await execute(browser, origin, scenario, { project, screenshot }),
+        await execute(browser, origin, scenario, {
+          project,
+          screenshot,
+          captureOnFailure: false,
+        }),
       );
     }
     const status = classify(trials);

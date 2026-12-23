@@ -6,7 +6,13 @@ import type {
   Rule,
   Plan,
 } from "@frontend-chaos/core";
-import { stress, inspect, summarize, type Issue } from "@frontend-chaos/ui";
+import {
+  measureControls,
+  stress,
+  inspect,
+  summarize,
+  type Issue,
+} from "@frontend-chaos/ui";
 import {
   localOrigin,
   managedOrigins,
@@ -308,7 +314,49 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     } else {
       const target = page.locator(expect.selector);
       await target.waitFor({ state: "visible", timeout });
-      if ("maxIssues" in expect) {
+      if ("maxControlIssues" in expect) {
+        const geometry = await page.evaluate(measureControls, {
+          scope: expect.selector,
+        });
+        if (geometry.evaluated < expect.minControls)
+          throw Error(
+            "Expected at least " +
+              expect.minControls +
+              " active controls, measured " +
+              geometry.evaluated,
+          );
+        for (const required of expect.required) {
+          const visible = await target
+            .locator(required)
+            .evaluateAll((nodes) =>
+              nodes.some(
+                (n) =>
+                  n.checkVisibility({
+                    checkOpacity: true,
+                    checkVisibilityCSS: true,
+                  }) &&
+                  n.getBoundingClientRect().width > 0 &&
+                  n.getBoundingClientRect().height > 0 &&
+                  !n.closest(
+                    "[aria-hidden=true],[inert],:disabled,[aria-disabled=true]",
+                  ),
+              ),
+            );
+          if (!visible)
+            throw Error("Required control missing or inactive: " + required);
+        }
+        for (const p of geometry.problems)
+          issues.push({
+            kind: p.kind,
+            location: p.id,
+            severity: p.confidence === "high" ? "error" : "warning",
+            group: p.cause,
+            target: p.name,
+          });
+        expected = expect.maxControlIssues;
+        actual = issues.length;
+        pass = actual <= expected;
+      } else if ("maxIssues" in expect) {
         const hits = await target.evaluate(inspect, null, { timeout });
         issues.push(...hits);
         expected = expect.maxIssues;

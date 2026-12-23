@@ -22,7 +22,7 @@ export function measureControls(capture: boolean | void = false) {
     // Only emit a fixed vocabulary. Try other hints when the accessible
     // label is dynamic or contains account-specific information.
     const names =
-      "change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content|select row|select all|settings|expand|collapse|remove|add|details|filter|clear|download|upload|notifications|profile|more filters|view details|reset|back|continue|confirm|copy|archive|select|toggle menu|row actions|open|resolve|resolved|in progress|closed|pending|active|inactive|open filters|toggle filters|add filter|clear filters|sort by|more|toggle navigation|open navigation|open sidebar|close sidebar|select language|language|change language|select item|select all rows|show password|hide password|open settings|toggle theme|more options menu".split(
+      "change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content|select row|select all|settings|expand|collapse|remove|add|details|filter|clear|download|upload|notifications|profile|more filters|view details|reset|back|continue|confirm|copy|archive|select|toggle menu|row actions|open|resolve|resolved|in progress|closed|pending|active|inactive|open filters|toggle filters|add filter|clear filters|sort by|more|toggle navigation|open navigation|open sidebar|close sidebar|select language|language|change language|select item|select all rows|show password|hide password|open settings|toggle theme|jql|theme|select theme|switch theme|search filters|create filter|create case|create alert|language selector|more options menu".split(
         "|",
       );
     const circularTrigger =
@@ -100,6 +100,22 @@ export function measureControls(capture: boolean | void = false) {
         el.closest(rowSelector)
       )
         return "Select row";
+      if (has("theme", "moon", "sun")) return "Theme";
+      if (
+        has("jql") ||
+        (role === "combobox" &&
+          el.parentElement?.querySelector(
+            '[data-mode="jql"],[data-slot="jql"]',
+          ))
+      )
+        return "JQL";
+      if (
+        has("flag") ||
+        el.querySelector(
+          '[data-country],[class*="flag-icon"],[class*="lucide-globe"]',
+        )
+      )
+        return "Language";
       if (has("languages", "language", "locale", "globe")) return "Language";
       if (has("sidebar") || (has("panel") && has("left", "right")))
         return "Toggle sidebar";
@@ -145,7 +161,19 @@ export function measureControls(capture: boolean | void = false) {
         )
       )
         return role;
-      if (el.matches("[aria-haspopup]")) return "Popup";
+      if (
+        el.closest('[role="search"]') ||
+        el.parentElement?.querySelector(
+          'input[type="search"],input[role="searchbox"]',
+        )
+      )
+        return "Search field action";
+      if (el.matches("[aria-haspopup]")) {
+        if (el.closest('aside,[role="complementary"]')) return "Sidebar popup";
+        if (el.closest('header,[role="banner"]')) return "Header popup";
+        if (el.closest(rowSelector)) return "Row popup";
+        return "Popup";
+      }
       return el.matches("input,textarea") ? "Field" : "Action";
     }
     const inferred = infer();
@@ -499,9 +527,20 @@ export function measureControls(capture: boolean | void = false) {
                       "[data-index],[aria-rowindex],[data-chaos-row]",
                     )
                   ? "list"
-                  : p.matches("section")
-                    ? "section"
-                    : "inner container";
+                  : p.closest('[role="toolbar"]') ||
+                      p.querySelector('[role="toolbar"]')
+                    ? "toolbar"
+                    : p.querySelector(
+                          'input[type="search"],[role="searchbox"],[role="search"],input[placeholder*="search" i]',
+                        )
+                      ? "search toolbar"
+                      : p.closest("header")
+                        ? "header"
+                        : p.closest("aside")
+                          ? "sidebar"
+                          : p.matches("section")
+                            ? "section"
+                            : "inner container";
           return {
             name,
             selector: documentScroll ? "html" : path(p),
@@ -855,7 +894,16 @@ export function measureControls(capture: boolean | void = false) {
         blocked.size === 1 &&
         css.pointerEvents !== "none" &&
         !receiver.closest(selector) &&
-        receiver.matches('svg,svg *,[aria-hidden="true"]') &&
+        !receiver.closest(
+          '[onclick],[role="link"],[tabindex],[contenteditable=true]',
+        ) &&
+        (receiver.matches('svg,svg *,[aria-hidden="true"]') ||
+          (receiver.parentElement === el.parentElement &&
+            !receiver.textContent?.trim() &&
+            !receiver.querySelector(selector) &&
+            !!receiver.querySelector(
+              'svg[aria-hidden=true],svg[class*="search" i]',
+            ))) &&
         inter &&
         inter.w * inter.h <= area * 0.1 &&
         miss <= samples * 0.15;

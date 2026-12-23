@@ -49,6 +49,8 @@ export function triage(rows: Row[], skipped = 0) {
   const grouped = new Map<string, Defect>();
   const counts = { pass: 0, review: 0, confirmed: 0, incomplete: 0 };
   const network: string[] = [];
+  const suppressed: Record<string, number> = {};
+  const variations: string[] = [];
   let scrollExample = "",
     mostRequired = 0,
     intermittent = 0;
@@ -69,7 +71,25 @@ export function triage(rows: Row[], skipped = 0) {
           .join(" · "),
       );
     }
-    if (row.reproduction?.result === "intermittent") intermittent++;
+    for (const [reason, n] of Object.entries(row.geometry?.suppressed ?? {}))
+      suppressed[reason] = (suppressed[reason] ?? 0) + n;
+    if (row.reproduction?.result === "intermittent") {
+      intermittent++;
+      const { differences, attempts, matches, controlMatches } =
+        row.reproduction;
+      variations.push(
+        row.name +
+          " · " +
+          matches +
+          "/" +
+          attempts +
+          " identical · changed " +
+          differences?.join(", ") +
+          (controlMatches?.length && controlMatches.every((n) => n === attempts)
+            ? " · control findings retained"
+            : ""),
+      );
+    }
     for (const check of row.geometry?.horizontalChecks ?? []) {
       const required =
         check.probe.containers?.filter((c) => c.required).length ?? 0;
@@ -178,7 +198,15 @@ export function triage(rows: Row[], skipped = 0) {
   const defects = [...grouped.values()].sort(
     (a, b) => b.priority - a.priority || b.observations - a.observations,
   );
-  for (const d of defects) d.widths.sort((a, b) => a - b);
+  const repeatedTitles = new Set<string>();
+  const seen = new Set<string>();
+  for (const d of defects) {
+    d.widths.sort((a, b) => a - b);
+    if (seen.has(d.title)) repeatedTitles.add(d.title);
+    seen.add(d.title);
+  }
+  for (const d of defects)
+    if (repeatedTitles.has(d.title)) d.title += " · " + d.cause;
   const confirmed = defects.filter((d) => d.confirmed).length;
   // Prefer different causes within each evidence tier, then fill spare slots.
   const actions: Defect[] = [];
@@ -208,6 +236,8 @@ export function triage(rows: Row[], skipped = 0) {
     counts,
     skipped,
     intermittent,
+    variations,
+    suppressed,
     network,
     scrollExample,
     actions: actions.slice(0, 3).map((d) => ({

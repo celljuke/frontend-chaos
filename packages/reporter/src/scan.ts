@@ -1,3 +1,4 @@
+import { privateElements } from "./privacy.js";
 import type { Browser, Page } from "playwright";
 import { planScan, type ScanInput } from "@frontend-chaos/core";
 import { inspect, stress, summarize } from "@frontend-chaos/playwright";
@@ -133,9 +134,7 @@ async function picture(
   const file = name + ".png";
   const mask = (input.mask ?? []).map((s) => page.locator(s));
   for (const locator of mask) if (!(await locator.count())) throw Error("mask");
-  mask.push(
-    page.locator("input,textarea,[contenteditable=true],[data-chaos-private]"),
-  );
+  mask.push(page.locator(privateElements));
   const bytes = input.controlsOnly
     ? await page
         .evaluate(() => ({
@@ -409,6 +408,9 @@ async function attempt(
             index,
             attempt: repeat + 1,
           });
+          if (index > 0)
+            for (const [reason, count] of Object.entries(geometry.suppressed))
+              g.suppressed[reason] = (g.suppressed[reason] ?? 0) + count;
           for (const id of geometry.ids) ids.add(id);
           geometry.problems.forEach((p, i) => {
             if (seen.has(key(p))) return;

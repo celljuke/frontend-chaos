@@ -116,18 +116,42 @@ function badges(img: PNG, geometry: Geometry, font: Font) {
     const label = "#" + (i + 1);
     const w = measure(font, label) + 14,
       h = 24;
-    const x = Math.max(0, Math.min(img.width - w, Math.round(r.x)));
-    const y = [r.y - h - 3, r.y + r.h + 3, r.y - 2 * h - 5, r.y + r.h + h + 5]
-      .map(Math.round)
-      .find(
-        (v) =>
-          v >= 0 &&
-          v + h <= img.height &&
-          !used.some(
-            (b) => b.x < x + w && x < b.x + b.w && b.y < v + h && v < b.y + b.h,
-          ),
-      );
-    if (y === undefined) return;
+    const candidates = [
+      r.y - h - 4,
+      r.y + r.h + 4,
+      r.y - 2 * h - 8,
+      r.y + r.h + h + 8,
+    ];
+    const positions = candidates.flatMap((top) =>
+      [r.x, r.x + r.w - w, r.x - w - 4, r.x + r.w + 4].map((left) => ({
+        x: Math.max(0, Math.min(img.width - w, Math.round(left))),
+        y: Math.round(top),
+      })),
+    );
+    const position = positions.find(
+      ({ x, y }) =>
+        w <= img.width &&
+        y >= 0 &&
+        y + h <= img.height &&
+        !used.some(
+          (b) =>
+            b.x < x + w + 4 &&
+            x < b.x + b.w + 4 &&
+            b.y < y + h + 4 &&
+            y < b.y + b.h + 4,
+        ) &&
+        !geometry.problems.some(
+          ({ rect: b }) =>
+            b &&
+            b.w * b.h < (img.width * img.height) / 8 &&
+            b.x < x + w &&
+            x < b.x + b.w &&
+            b.y < y + h &&
+            y < b.y + b.h,
+        ),
+    );
+    if (!position) return;
+    const { x, y } = position;
     used.push({ x, y, w, h });
     for (let dy = 0; dy < h; dy++)
       for (let dx = 0; dx < w; dx++)

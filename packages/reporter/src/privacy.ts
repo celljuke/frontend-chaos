@@ -1,0 +1,21 @@
+// Draw masks on the screenshot without changing page geometry. Never inspect or log values.
+export const privateElements = [
+  "input",
+  "textarea",
+  "[contenteditable=true]",
+  "[data-chaos-private]",
+  "[autocomplete]",
+  "[data-slot*=avatar i]",
+  "[class*=avatar i] img",
+  "img[class*=avatar i]",
+  "header img",
+  '[role="banner"] img',
+  '[data-tour="user-actions"] img',
+  "img[alt*=profile i]",
+  "img[alt*=avatar i]",
+  "img[src*=avatar i]",
+  'a[href^="mailto:" i]',
+  'a[href^="tel:" i]',
+  "[data-sensitive]",
+  "[data-private]",
+].join(",");

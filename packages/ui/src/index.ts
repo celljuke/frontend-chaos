@@ -197,6 +197,13 @@ export function inspect(
           ? "focus-only link"
           : bit &&
               getComputedStyle(el).textOverflow === "ellipsis" &&
+              !el.matches(
+                'button,input,select,textarea,[role="button"],[contenteditable=true]',
+              ) &&
+              !el.querySelector(
+                'button,input,select,textarea,a[href],[tabindex],[role="button"]',
+              ) &&
+              getComputedStyle(el).whiteSpace === "nowrap" &&
               kind === "clipped"
             ? "intentional ellipsis candidate"
             : bit &&

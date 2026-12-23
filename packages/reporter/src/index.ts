@@ -1,3 +1,4 @@
+import { privateElements } from "./privacy.js";
 import {
   createLocalPage,
   navigationHint,
@@ -82,11 +83,16 @@ export async function pageFor(
   return page;
 }
 export async function evidence(page: Page, dir: string, mask: string[]) {
-  await page.screenshot({
-    path: join(dir, "screen.png"),
-    mask: mask.map((s) => page.locator(s)),
+  const explicit = mask.map((s) => page.locator(s));
+  for (const loc of explicit)
+    if (!(await loc.count())) throw Error("Missing screenshot mask");
+  const bytes = await page.screenshot({
+    mask: [...explicit, page.locator(privateElements)],
     timeout: 3000,
   });
+  for (const loc of explicit)
+    if (!(await loc.count())) throw Error("Screenshot mask disappeared");
+  save(join(dir, "screen.png"), bytes);
 }
 type SavedReport = Report & {
   schemaVersion: number;

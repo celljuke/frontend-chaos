@@ -166,7 +166,8 @@ test("scoped control verification rejects removing an intercepted action", async
     );
   const red = await run().catch((e) => e);
   expect(red.code, red.stdout + red.stderr).toBe(1);
-  expect(red.stdout).toContain("covered");
+  expect(red.stdout).toContain("click-intercepted");
+  expect(red.stdout).toContain("Save (button)");
   state = "removed";
   const removed = await campaign(browser, origin, matrix, {
     baseline: before.dir,

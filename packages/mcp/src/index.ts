@@ -1,3 +1,5 @@
+import { campaign } from "@frontend-chaos/reporter";
+import { explore } from "@frontend-chaos/core";
 import { readFileSync, lstatSync } from "node:fs";
 import type { ScanInput } from "@frontend-chaos/core";
 import {
@@ -496,6 +498,47 @@ export async function start() {
       const entry = examples.find((e) => e.plan.name === name);
       if (!entry) throw Error("Unknown example");
       return entry.plan;
+    },
+  );
+  const campaigns = new Map<string, unknown>();
+  tool(
+    "explore",
+    "Plan a scenario stress matrix offline by default. Set execute to true to run repeated local trials and generate standalone regression tests for stable failures.",
+    { matrix: object, execute: z.boolean().default(false) },
+    async ({ matrix, execute }, progress) => {
+      const plan = explore(matrix);
+      if (!execute)
+        return {
+          repeat: plan.repeat,
+          cases: plan.cases.map(({ scenario, label }) => ({
+            name: scenario.name,
+            label,
+          })),
+          total: plan.cases.length * plan.repeat,
+        };
+      const result = await campaign(await ensure(), origin, matrix, {
+        project,
+        progress,
+      });
+      if (campaigns.size >= 10)
+        campaigns.delete(campaigns.keys().next().value!);
+      campaigns.set(result.dir, matrix);
+      return result;
+    },
+  );
+  tool(
+    "verify_exploration",
+    "After the coding agent repairs the app, rerun an identical matrix from this session and compare repeat evidence.",
+    { baseline: id },
+    async ({ baseline }, progress) => {
+      const matrix = campaigns.get(baseline);
+      if (!matrix)
+        throw Error("Unknown exploration. Use the CLI across sessions.");
+      return campaign(await ensure(), origin, matrix, {
+        project,
+        progress,
+        baseline,
+      });
     },
   );
   tool(

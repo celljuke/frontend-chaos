@@ -203,8 +203,8 @@ test.use({serviceWorkers:'block'})
 const scenario=JSON.parse(String.raw\`${json(plan)
     .replaceAll("\`", "\\u0060")
     .replaceAll("$" + "{", "\\u0024{")}\`)
-test(scenario.name,async ({page})=>{
- const report=await executePlan(page,process.env.CHAOS_ORIGIN || 'http://127.0.0.1:4173',scenario)
+test(scenario.name,async ({page,baseURL})=>{
+ const report=await executePlan(page,process.env.CHAOS_ORIGIN || process.env.BASE_URL || baseURL || 'http://127.0.0.1:4173',scenario)
  expect(report.status,JSON.stringify(report)).toBe('pass')
 })
 `;
@@ -251,3 +251,5 @@ export { readableScan } from "./scan-report.js";
 export { compareRow } from "./diagnosis.js";
 
 export { explainScroll } from "./triage.js";
+
+export { campaign } from "./campaign.js";

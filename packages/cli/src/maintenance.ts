@@ -103,6 +103,8 @@ async function probe(entry: unknown, installed: string) {
       throw Error("MCP version mismatch. Reinstall the package.");
     const { tools } = await client.listTools({}, timeout);
     const required = [
+      "chaos_explore",
+      "chaos_verify_exploration",
       "chaos_investigate",
       "chaos_reachability",
       "chaos_keyboard",

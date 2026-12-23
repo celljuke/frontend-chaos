@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { campaign } from "@frontend-chaos/reporter";
+import { explore } from "@frontend-chaos/core";
 import { readFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +30,7 @@ frontend-chaos scan [PATH] [--auth|--storage-state=FILE] [--ready=SELECTOR] [--p
   [--screenshot] [--mask=SELECTOR] [--timeout=MS] [--ready-failure-limit=N] [--json] [--plan] [--from=FILE] [--compare=.frontend-chaos/scan-ID] [--origin=URL]
 frontend-chaos scan [--changed] [--depth=quick|standard|deep|mobile|tablet|desktop] [--height=PX] [--max-probes=N] [--repeat=N] [--keyboard] [--virtualized] [--max-rows=N] [--controls-only] [--fault=503] [--failures=N] [--loading=SELECTOR] [--error-marker=SELECTOR]
 frontend-chaos investigate SCAN[:CHECK:NUMBER] | reproduce SCAN | verify SCAN | export SCAN [OUT.spec.mjs] [--standalone] | clean --days=N [--apply]
+frontend-chaos explore MATRIX.json [ORIGIN] [--plan] [--baseline=.frontend-chaos/explore-ID]
 frontend-chaos doctor [--agent=CLIENT] [--offline] [--json]
 frontend-chaos update [--agent=CLIENT] [--dry-run] [--latest] [--refresh-mcp]
 frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]
@@ -85,7 +88,10 @@ async function main() {
     save(extra, spec(load(arg), args.includes("--standalone")));
     return console.log("Created " + extra);
   }
-  if (!["demo", "run", "replay", "suite"].includes(command)) throw Error(usage);
+  if (command === "explore" && args.includes("--plan"))
+    return console.log(json(explore(JSON.parse(readFileSync(arg, "utf8")))));
+  if (!["explore", "demo", "run", "replay", "suite"].includes(command))
+    throw Error(usage);
   const project = command === "demo" ? undefined : readProject();
   const configured = project
     ? (await verifyProject(project)).origin
@@ -97,6 +103,21 @@ async function main() {
   const browser = await chromium.launch();
   let server;
   try {
+    if (command === "explore") {
+      const result = await campaign(
+        browser,
+        configured ?? extra,
+        JSON.parse(readFileSync(arg, "utf8")),
+        {
+          project,
+          baseline: args.find((a) => a.startsWith("--baseline="))?.slice(11),
+        },
+      );
+      console.log(json(result));
+      process.exitCode =
+        result.status === "pass" ? 0 : result.status === "fail" ? 1 : 2;
+      return;
+    }
     const demo = command === "demo";
     const replay = command === "replay" ? replayData(arg) : null;
     if (demo) server = await serve();

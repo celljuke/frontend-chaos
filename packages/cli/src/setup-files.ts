@@ -126,7 +126,7 @@ export function serverKey(client: Client, servers?: Record<string, unknown>) {
     (key) =>
       key === "frontend-chaos" ||
       (client === "cursor" &&
-        /^frontend-chaos-v\d+(?:-\d+)*(?:-r\d+)?$/.test(key)),
+        /^frontend-chaos-v\d+(?:-\d+)*(?:-rc-\d+)?(?:-r\d+)?$/.test(key)),
   );
   if (keys.length > 1)
     throw Error(
@@ -152,12 +152,14 @@ export function cursorRefresh(version: string, force: boolean) {
   )
     throw Error("Custom Cursor MCP entry preserved. Refresh it manually.");
   const base = "frontend-chaos-v" + version.replaceAll(".", "-");
-  if (!/^frontend-chaos-v\d+-\d+-\d+$/.test(base))
+  if (!/^frontend-chaos-v\d+-\d+-\d+(?:-rc-\d+)?$/.test(base))
     throw Error("Expected a release version");
-  const current = key === base || key.startsWith(base + "-r");
+  const current =
+    key === base ||
+    (key.startsWith(base + "-r") && /^\d+$/.test(key.slice(base.length + 2)));
   if (current && !force) return;
   const next = current
-    ? base + "-r" + (Number(key.split("-r")[1] ?? 0) + 1)
+    ? base + "-r" + (Number(key.slice(base.length + 2)) + 1)
     : base;
   const tree = parseTree(before);
   const value = tree && findNodeAtLocation(tree, ["mcpServers", key]);

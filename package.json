@@ -1,6 +1,6 @@
 {
   "name": "frontend-chaos",
-  "version": "0.12.1",
+  "version": "1.0.0-rc.1",
   "description": "Reproduce stale responses and network failures in local browser tests.",
   "type": "module",
   "license": "MIT",

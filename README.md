@@ -119,7 +119,7 @@ The wizard uses project markers and home-directory folder names. If none match, 
 | Client | Project skill | Project MCP file |
 | --- | --- | --- |
 | Claude Code | `.claude/skills/frontend-chaos` and `.claude/skills/chaos` | `.mcp.json` |
-| Cursor | `.cursor/skills/frontend-chaos` | `.cursor/mcp.json` |
+| Cursor | `.cursor/skills/frontend-chaos` and `.cursor/skills/chaos` | `.cursor/mcp.json` |
 | Codex | `.agents/skills/frontend-chaos` | `.codex/config.toml` |
 
 Restart the editor, trust the project if appropriate and approve the server when prompted. Launch from the project root so the relative CLI path resolves. Setup preserves existing skills, starter files and named MCP entries. When there is no project config, edit the server's `CHAOS_ORIGIN` in the file above. Review the changes before committing. Keep private configuration out of Git.
@@ -256,7 +256,7 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 > Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
 
-After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.0.0 registers 30 tools, including `chaos_login`, `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.1.0 registers 30 tools, including `chaos_login`, `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
 | MCP tool | Input and purpose |
 | --- | --- |
@@ -432,9 +432,28 @@ Use an independent readiness marker. Text is checked on ordinary and network run
 
 ### Ask Cursor, Claude Code or Codex
 
-After setup and an editor restart, use the following prompt. For Claude Code you can prefix it with `/chaos`.
+After setup, restart the editor and try a short request.
 
-> Use Frontend Chaos to test my inbox. Inspect the changed UI and identify a marker that only appears after inbox data renders. Call chaos_plan with the route, marker and GET operation. Show me the planned checks. Use chaos_scan to test the saved disposable session, mobile layout, long labels, a slow response and retry after one 503. Keep screenshots off. Separate confirmed mismatches from potential issues. Leave my application code unchanged.
+> Test the alerts page.
+
+In Cursor and Claude Code you can also type `/chaos alerts` or `/chaos check checkout on mobile`. The agent looks up the route and ready marker, plans the checks and reports what actually ran. For an authorized protected page the agent can open sign-in and continue after browser verification. If the route or permission is unclear, expect a focused question.
+
+### Cursor modes in 1.1.0
+
+Full Cursor setup installs `.cursor/rules/frontend-chaos.mdc`. Choose a mode with `init` or `update`. A subsequent update keeps the selected mode.
+
+| Mode | When to use it |
+| --- | --- |
+| `natural` (default) | Ask for browser checks in ordinary language. The rule guides tool selection. The model still decides which tools to call. |
+| `explicit` | Tell the agent to wait for `/chaos` or an explicit Frontend Chaos request. |
+| `automatic` | Use natural requests and ask the agent to verify after relevant frontend edits. |
+
+```sh
+pnpm exec frontend-chaos update --agent=cursor --cursor-mode=automatic --dry-run
+pnpm exec frontend-chaos update --agent=cursor --cursor-mode=automatic
+```
+
+Automatic mode adds `afterFileEdit` and `stop` entries in `.cursor/hooks.json`. It requests one follow-up for a completed generation with matching file edits. This is a prompt, not a blocking gate. Shell-only edits may be missed. An empty marker under `.frontend-chaos/cursor` records the hashed conversation and generation IDs. The hook stores no source text or file path. Switching to natural or explicit removes the managed hook entries. Review customized files flagged by the CLI. Restart Cursor after changing modes.
 
 Your coding agent supplies the reasoning and the local tools validate and execute its plan. `chaos_plan` can infer a single unambiguous data-testid, tRPC read or named GraphQL query from an optional sanitized excerpt. Verify each inference. Pass only the returned `input` object to `chaos_scan`. For a CLI-only agent, use `scan --plan` and `scan --from`. No script is needed.
 
@@ -500,7 +519,7 @@ npx frontend-chaos doctor
 ### What doctor checks
 
 - Compares the running CLI and local package versions. Checks npm for a newer release and looks for the Playwright Chromium executable. Browser presence alone does not verify launch or system dependencies.
-- Compares installed instructions, references, examples and scenarios with the bundled files. Checks Claude Code's separate `/chaos` shortcut too.
+- Compares installed instructions, references, examples and scenarios with the bundled files. Checks the separate `/chaos` shortcut for Claude Code and Cursor.
 - Reads project MCP configurations for Claude Code, Cursor and Codex. For the standard local Node command, starts a temporary stdio server and verifies its identity, version, tools and catalog origin. Custom launch commands are never run. The probe uses the configured loopback origin and does not forward arbitrary configuration environment variables.
 - A successful probe describes a new server process. Check your editor's active tool list after restarting. Doctor does not connect to the editor or your app, or run scenarios.
 

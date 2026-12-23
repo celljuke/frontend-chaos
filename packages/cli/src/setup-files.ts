@@ -22,7 +22,8 @@ export const all = Object.keys(clients) as Client[];
 export { checkPath };
 export function skillTargets(client: Client) {
   const paths = [join(clients[client].dir, "skills", "frontend-chaos")];
-  if (client === "claude") paths.push(join(".claude", "skills", "chaos"));
+  if (client === "claude" || client === "cursor")
+    paths.push(join(clients[client].dir, "skills", "chaos"));
   return paths;
 }
 export function installSkill(root: string, target: string, strict: boolean) {

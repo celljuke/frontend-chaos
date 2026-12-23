@@ -52,9 +52,20 @@ test("doctor detects old copies, preview preserves them and update is idempotent
   const { run, write, read, at } = fixture(t);
   const current = read(skill),
     shortcut = read(alias);
-  const legacy = current.split("\n## Repair without")[0];
+  // Reconstruct the published 1.0 skill without depending on git tags in CI.
+  const previous = (text) =>
+    text
+      .replace(
+        /^description: .*$/m,
+        "description: Reproduce browser race conditions, failed requests, duplicate submissions and layout regressions in local frontend changes. Generate a Playwright regression test and verify a requested fix.",
+      )
+      .replace(
+        /## Start from a short request[\s\S]*?## Pick a flow/,
+        "## Pick a flow",
+      );
+  const legacy = previous(current);
   write(skill, legacy);
-  write(alias, shortcut.split("\n## Check the setup")[0]);
+  write(alias, previous(shortcut));
   rmSync(at(cursor + "examples/save-retry.json"));
   write(cursor + "scenarios/pending.json", "my local fixture");
   const before = run("doctor", "--offline", "--agent=cursor");
@@ -147,14 +158,14 @@ test("Cursor upgrades rotate the known server alias without losing comments or d
   expect(run("update", "--agent=cursor").status).toBe(0);
   const refreshed = read(file);
   expect(refreshed).toMatch(/^\/\/ preserve/);
-  expect(refreshed).toContain("frontend-chaos-v1-0-0");
+  expect(refreshed).toContain("frontend-chaos-v1-1-0");
   expect(run("update", "--agent=cursor").stdout).not.toContain("[change]");
   expect(run("init", "--agent=cursor", "--skip-browser", "--yes").status).toBe(
     0,
   );
   expect(read(file)).toBe(refreshed);
   expect(run("update", "--agent=cursor", "--refresh-mcp").status).toBe(0);
-  expect(read(file)).toContain("frontend-chaos-v1-0-0-r1");
+  expect(read(file)).toContain("frontend-chaos-v1-1-0-r1");
   const doctor = run("doctor", "--agent=cursor", "--offline");
   expect(doctor.status, doctor.stdout).toBe(0);
   expect(doctor.stdout).toContain("chaos_plan");
@@ -185,3 +196,75 @@ test("doctor distinguishes a stale local tool index from a fresh stdio probe", (
     "chaos_plan and chaos_scan indexed",
   );
 });
+
+test("Cursor installs natural requests and /chaos, switches modes and preserves other hooks", (t) => {
+  const { run, at, read, write } = fixture(t);
+  const rule = ".cursor/rules/frontend-chaos.mdc",
+    hooks = ".cursor/hooks.json",
+    shortcut = ".cursor/skills/chaos/SKILL.md";
+  expect(read(rule)).toContain("test the alerts page");
+  expect(read(skill)).toContain("even with no git diff");
+  expect(read(shortcut)).toContain(
+    "name: chaos\ndisable-model-invocation: true",
+  );
+  expect(existsSync(at(hooks))).toBe(false);
+  const existing = { version: 1, hooks: { stop: [{ command: "other" }] } };
+  write(hooks, JSON.stringify(existing));
+  const change = (mode, ...flags) =>
+    run("update", "--agent=cursor", "--cursor-mode=" + mode, ...flags);
+  expect(change("automatic", "--dry-run").stdout).toContain(hooks);
+  expect(JSON.parse(read(hooks))).toEqual(existing);
+  const r = change("automatic");
+  expect(r.status, r.stdout + r.stderr).toBe(0);
+  const enabled = JSON.parse(read(hooks)).hooks;
+  expect(enabled.afterFileEdit).toHaveLength(1);
+  expect(enabled.stop[1].loop_limit).toBe(1);
+  expect(run("update", "--agent=cursor").stdout).not.toContain("[change]");
+  const invoke = (key, extra = {}) => {
+    const [node, path, action] = enabled[key].at(-1).command.split(" ");
+    expect(node).toBe("node");
+    const result = spawnSync(process.execPath, [path, action], {
+      cwd: at("."),
+      encoding: "utf8",
+      input: JSON.stringify({
+        conversation_id: "c",
+        generation_id: "g",
+        hook_event_name: key,
+        status: "completed",
+        ...extra,
+      }),
+    });
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  const edit = (file_path) => invoke("afterFileEdit", { file_path });
+  const stop = (extra) => invoke("stop", extra);
+  for (const file of [
+    "README.md",
+    "server/index.ts",
+    "ui/card.test.tsx",
+    "../other/page.tsx",
+    "node_modules/a/button.jsx",
+  ])
+    edit(file);
+  expect(stop()).toEqual({});
+  edit(at("apps/web/app/items/page.tsx"));
+  edit("styles/main.css");
+  expect(stop({ conversation_id: "other" })).toEqual({});
+  expect(stop()).toHaveProperty("followup_message");
+  expect(stop()).toEqual({});
+  edit("ui/card.vue");
+  expect(stop({ loop_count: 1 })).toEqual({});
+  edit("ui/card.svelte");
+  expect(stop({ status: "aborted" })).toEqual({});
+  expect(stop()).toEqual({});
+  expect(change("explicit").status).toBe(0);
+  expect(read(rule)).toContain("only when explicitly requested");
+  expect(JSON.parse(read(hooks)).hooks.stop).toEqual(existing.hooks.stop);
+  expect(JSON.parse(read(hooks)).hooks.afterFileEdit).toEqual([]);
+  write(rule, "my local rule");
+  write(shortcut, "my shortcut");
+  expect(run("update", "--agent=cursor").stdout).toContain("Customized");
+  expect(read(rule)).toBe("my local rule");
+  expect(read(shortcut)).toBe("my shortcut");
+}, 30000);

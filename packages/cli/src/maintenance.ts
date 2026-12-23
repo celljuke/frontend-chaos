@@ -19,8 +19,9 @@ import {
 import { project, select, addDependency } from "./init.js";
 import { inspectSkill, apply, type Edit } from "./sync.js";
 
+import { cursorSetup, cursorMode } from "./cursor.js";
 const help = `frontend-chaos doctor [--agent=cursor,claude,codex|all] [--offline] [--json]
-frontend-chaos update [--agent=cursor,claude,codex|all] [--dry-run] [--latest] [--refresh-mcp]
+frontend-chaos update [--agent=cursor,claude,codex|all] [--dry-run] [--latest] [--refresh-mcp] [--cursor-mode=natural|explicit|automatic]
 Update synchronizes installed skill resources. Use --latest to also upgrade the npm or pnpm development dependency.`;
 const local = "node_modules/frontend-chaos";
 const cli = join(local, "src/cli.js");
@@ -201,10 +202,20 @@ export async function maintain(
   const options = doctor
     ? ["--json", "--offline"]
     : ["--dry-run", "--latest", "--refresh-mcp"];
-  if (args.some((a) => !options.includes(a) && !a.startsWith("--agent=")))
+  if (
+    args.some(
+      (a) =>
+        !options.includes(a) &&
+        !a.startsWith("--agent=") &&
+        (doctor || !a.startsWith("--cursor-mode=")),
+    )
+  )
     throw Error(help);
-  const agent = args.find((a) => a.startsWith("--agent="))?.slice(8);
+  const agent =
+    args.find((a) => a.startsWith("--agent="))?.slice(8) ??
+    (args.some((a) => a.startsWith("--cursor-mode=")) ? "cursor" : undefined);
   const selected = agent === undefined ? all : select(agent);
+  const mode = cursorMode(args, selected);
   if (args.includes("--refresh-mcp") && !selected.includes("cursor"))
     throw Error("--refresh-mcp requires Cursor");
   const checks: Check[] = [];
@@ -419,6 +430,23 @@ export async function maintain(
         }
       }
       if (agent === undefined && !detected && entry === undefined) continue;
+      if (client === "cursor") {
+        const setup = cursorSetup(mode);
+        edits.push(...setup.edits);
+        if (setup.custom)
+          add(
+            "warn",
+            "Cursor rule",
+            "Customized. Preserved for manual review.",
+          );
+        else if (doctor && setup.edits.length)
+          add(
+            "warn",
+            "Cursor mode",
+            "Run update --agent=cursor to sync " + setup.mode + " mode.",
+          );
+        else add("ok", "Cursor mode", setup.mode);
+      }
       targets++;
       for (const path of paths) {
         const scan = inspectSkill(root, path);

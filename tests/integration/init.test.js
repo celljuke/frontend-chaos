@@ -156,3 +156,23 @@ test("opt-in Next debug mode creates project settings", (t) => {
   expect(r.status, r.stderr).toBe(0);
   expect(read("frontend-chaos.config.ts")).toContain('"nextDebug": true');
 });
+
+test("automatic Cursor setup validates hooks before writing and preserves JSONC neighbors", (t) => {
+  const { put, read, run, at } = fixture(t);
+  const flags = ["--yes", "--agent=cursor", "--cursor-mode=automatic"];
+  put(".cursor/hooks.json", "broken");
+  expect(run(...flags).status).toBe(2);
+  expect(existsSync(at(".cursor/mcp.json"))).toBe(false);
+  put(
+    ".cursor/hooks.json",
+    '{ "version":1, // keep me\n "hooks": { "afterFileEdit":[{"command":"format"}], }, }',
+  );
+  const setup = run(...flags);
+  expect(setup.status, setup.stderr).toBe(0);
+  const text = read(".cursor/hooks.json");
+  expect(text).toContain("// keep me");
+  expect(jsonc(text).hooks.afterFileEdit[0].command).toBe("format");
+  expect(jsonc(text).hooks.stop).toHaveLength(1);
+  expect(run(...flags).status).toBe(0);
+  expect(read(".cursor/hooks.json")).toBe(text);
+});

@@ -23,7 +23,7 @@ import {
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const args = process.argv.slice(2);
 const [command, arg, extra] = args.filter((a) => !a.startsWith("--"));
-const usage = `frontend-chaos demo | serve | init [--app=apps/web] [--write-config] [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
+const usage = `frontend-chaos demo | serve | init [--cursor-mode=natural|explicit|automatic] [--app=apps/web] [--write-config] [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
 frontend-chaos login [PATH] [--replace] [--verify=PROTECTED_PATH --ready=SELECTOR | --manual] | logout
 frontend-chaos scan [PATH] [--auth|--storage-state=FILE] [--ready=SELECTOR] [--profiles=desktop,mobile,expand,rtl,zoom] [--widths=auto|320,640,768,820,1024]
   [--trpc=PROCEDURE|--graphql=OPERATION|--api=PATH] [--endpoint=PATH] [--slow=MS] [--expect=SELECTOR --text=VALUE]
@@ -32,7 +32,7 @@ frontend-chaos scan [--changed] [--depth=quick|standard|deep|mobile|tablet|deskt
 frontend-chaos investigate SCAN[:CHECK:NUMBER] | reproduce SCAN | verify SCAN | export SCAN [OUT.spec.mjs] [--standalone] | clean --days=N [--apply]
 frontend-chaos explore MATRIX.json [ORIGIN] [--plan] [--baseline=.frontend-chaos/explore-ID]
 frontend-chaos doctor [--agent=CLIENT] [--offline] [--json]
-frontend-chaos update [--agent=CLIENT] [--dry-run] [--latest] [--refresh-mcp]
+frontend-chaos update [--agent=CLIENT] [--dry-run] [--latest] [--refresh-mcp] [--cursor-mode=natural|explicit|automatic]
 frontend-chaos check FILE | schema | list DIR | diff DIR [BASE]
 frontend-chaos run FILE [ORIGIN] [--trace] [--screenshot] | replay RUN_DIR [ORIGIN] [--screenshot]
 frontend-chaos suite DIR [ORIGIN] [--diff=HEAD] [--trace] [--summary]

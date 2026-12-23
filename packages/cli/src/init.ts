@@ -28,7 +28,9 @@ import {
   checkPath,
 } from "./setup-files.js";
 
-const help = `frontend-chaos init [--yes] [--dry-run] [--agent=claude,cursor,codex|all]
+import { cursorSetup, cursorMode } from "./cursor.js";
+import { apply } from "./sync.js";
+const help = `frontend-chaos init [--cursor-mode=natural|explicit|automatic] [--yes] [--dry-run] [--agent=claude,cursor,codex|all]
   [--app=apps/web] [--write-config] [--next-debug|--no-next-debug] [--ca=local.crt] [--storage-state=auth.json]
   [--origin=http://localhost:3000] [--skip-browser] [--no-mcp]
 Run in an app with package.json. Review changes before confirming.
@@ -138,7 +140,9 @@ export async function initialize(root: string, args: string[]) {
         "--next-debug",
         "--no-next-debug",
       ].includes(a) &&
-      !/^--(agent|origin|app|ca|storage-state|start-path)=.+$/.test(a)
+      !/^--(agent|cursor-mode|origin|app|ca|storage-state|start-path)=.+$/.test(
+        a,
+      )
     )
       throw Error(help);
   const option = (key: string) =>
@@ -183,7 +187,11 @@ export async function initialize(root: string, args: string[]) {
       !["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname));
   if (writeConfig) checkPath(configFile);
   const requested = option("agent");
-  const selected = requested ? select(requested) : detect();
+  const selected = requested
+    ? select(requested)
+    : option("cursor-mode")
+      ? select("cursor")
+      : detect();
   const version: string = JSON.parse(
     readFileSync(join(root, "package.json"), "utf8"),
   ).version;
@@ -199,6 +207,10 @@ export async function initialize(root: string, args: string[]) {
     );
   if (!installed && app.declared)
     throw Error("Restore the app dependencies first, then rerun init.");
+  const mode = cursorMode(args, selected);
+  const integration = selected.includes("cursor")
+    ? cursorSetup(mode)
+    : undefined;
   const paths = selected.flatMap(skillTargets);
   const plans = [
     starter("mobile-layout", 375, false, config.startPath),
@@ -250,6 +262,14 @@ export async function initialize(root: string, args: string[]) {
         ? "Use local package"
         : "Add frontend-chaos@" + version + " as a dev dependency",
       "Skills for " + selected.map((c) => clients[c].name).join(", "),
+      ...(integration
+        ? [
+            integration.custom
+              ? "Preserve customized Cursor rule"
+              : "Cursor mode " + integration.mode,
+            ...integration.edits.map((e) => "Configure " + e.file),
+          ]
+        : []),
       ...configs.flatMap((c) => (c ? ["Configure " + c.file] : [])),
       ...plans.map((p) => (existsSync(p.file) ? "Keep " : "Create ") + p.file),
       ...(addIgnore ? ["Ignore .frontend-chaos/ in Git"] : []),
@@ -293,6 +313,7 @@ export async function initialize(root: string, args: string[]) {
       { flag: "wx", mode: 0o600 },
     );
   for (const path of paths) installSkill(root, path, false);
+  if (integration) apply(integration.edits);
   for (const edit of configs) {
     if (!edit) continue;
     const { file, before, after } = edit;

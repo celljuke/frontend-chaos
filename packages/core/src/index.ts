@@ -151,3 +151,4 @@ export type Feed = z.output<typeof feed>;
 export type Profile = z.output<typeof profile>;
 export { fixture, fixtureSchema } from "./fixtures.js";
 export { schedule, faultSchema } from "./schedules.js";
+export { mutate, mutationSchema } from "./mutation.js";

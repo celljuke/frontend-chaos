@@ -54,3 +54,4 @@ export { fixture } from "@frontend-chaos/core";
 export { measureControls } from "@frontend-chaos/ui";
 export { schedule } from "@frontend-chaos/core";
 export { mutate } from "@frontend-chaos/core";
+export { explore } from "@frontend-chaos/core";

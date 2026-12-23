@@ -1,5 +1,5 @@
 import { z } from "zod/v4";
-import { parseScenario, type Action } from "./index.js";
+import { parseScenario, type Action } from "./scenario.js";
 const target = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 export const faultSchema = z.discriminatedUnion("kind", [
   z.strictObject({

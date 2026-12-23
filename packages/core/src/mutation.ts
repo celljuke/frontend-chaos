@@ -1,5 +1,5 @@
 import { z } from "zod/v4";
-import { parseScenario } from "./index.js";
+import { parseScenario } from "./scenario.js";
 type JsonValue = z.infer<ReturnType<typeof z.json>>;
 const segment = z.union([
   z.number().int().nonnegative(),

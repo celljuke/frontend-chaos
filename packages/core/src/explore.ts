@@ -5,6 +5,7 @@ import { mutationSchema, mutate } from "./mutation.js";
 
 export const exploration = z.strictObject({
   scenario: schema,
+  auth: z.boolean().default(false),
   faults: z.array(faultSchema).max(24).default([]),
   mutations: z.array(mutationSchema).max(24).default([]),
   autoPayloads: z.boolean().default(false),
@@ -28,6 +29,8 @@ export const exploration = z.strictObject({
 export function explore(input: unknown) {
   const cfg = exploration.parse(input),
     base = parseScenario(cfg.scenario);
+  if (cfg.auth && !base.steps.some((s) => s.op === "wait"))
+    throw Error("Authenticated campaigns require a wait for protected content");
   const cases: { label: string; scenario: typeof base }[] = [];
   const seen = new Set<string>();
   let bytes = 0;
@@ -126,5 +129,10 @@ export function explore(input: unknown) {
         add(p + " " + width + "px", parseScenario(variant));
       }
   }
-  return { cases, repeat: cfg.repeat, screenshot: cfg.screenshot };
+  return {
+    cases,
+    auth: cfg.auth,
+    repeat: cfg.repeat,
+    screenshot: cfg.screenshot,
+  };
 }

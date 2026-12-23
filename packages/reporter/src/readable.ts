@@ -7,11 +7,16 @@ const literal = (value: unknown) => JSON.stringify(value);
 export function readable(plan: Scenario) {
   if (
     !("text" in plan.expect) ||
+    plan.steps.some((s) => s.op === "wait" && s.text === undefined) ||
     plan.sockets.length ||
     plan.streams.length ||
     plan.requests.some(
       (r) =>
-        r.response.kind === "pass" || r.delayMs || r.jitterMs || r.failureRate,
+        r.trpc ||
+        r.response.kind === "pass" ||
+        r.delayMs ||
+        r.jitterMs ||
+        r.failureRate,
     )
   )
     return;

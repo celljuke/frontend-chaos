@@ -141,7 +141,22 @@ describe("MCP stdio", () => {
         arguments: { dir: scan.dir },
       });
       assert.match(prompt.messages[0].content.text, /Playwright/);
-      const again = await call("scan", { ...plan.input, compare: scan.dir });
+      const restarted = new Client({ name: "after-restart", version: "1" });
+      await restarted.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: ["src/cli.js", "mcp"],
+          env: { ...process.env, CHAOS_ORIGIN: server.origin },
+        }),
+      );
+      const response = await restarted
+        .callTool({
+          name: "chaos_scan",
+          arguments: { ...plan.input, compare: scan.dir },
+        })
+        .finally(() => restarted.close());
+      assert.ok(!response.isError, response.content[0].text);
+      const again = JSON.parse(response.content[0].text);
       assert.match(again.rows[0].comparison, /retained/);
     }
     assert.ok(

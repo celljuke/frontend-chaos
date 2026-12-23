@@ -24,7 +24,7 @@ export function measureControls(
     // Only emit a fixed vocabulary. Try other hints when the accessible
     // label is dynamic or contains account-specific information.
     const names =
-      "change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content|select row|select all|settings|expand|collapse|remove|add|details|filter|clear|download|upload|notifications|profile|more filters|view details|reset|back|continue|confirm|copy|archive|select|toggle menu|row actions|open|resolve|resolved|in progress|closed|pending|active|inactive|open filters|toggle filters|add filter|clear filters|sort by|more|toggle navigation|open navigation|open sidebar|close sidebar|select language|language|change language|select item|select all rows|show password|hide password|open settings|toggle theme|jql|theme|select theme|switch theme|search filters|create filter|create case|create alert|language selector|more options menu".split(
+      "change status|change assignee|assign to|more options|actions|open actions|create task|toggle sidebar|user menu|set status|status|assignee|delete|submit|email|password|remember me|search|help|save|close|open menu|menu|more actions|cancel|next|previous|sign in|retry|edit|apply|filters|saved filters|send|new|assign|sort|refresh|skip to main content|select row|select all|settings|expand|collapse|remove|add|details|filter|clear|download|upload|notifications|profile|more filters|view details|reset|back|continue|confirm|copy|archive|select|toggle menu|row actions|open|resolve|resolved|in progress|closed|pending|active|inactive|open filters|toggle filters|add filter|clear filters|sort by|more|toggle navigation|open navigation|open sidebar|close sidebar|select language|language|change language|select item|select all rows|show password|hide password|open settings|toggle theme|jql|theme|select theme|switch theme|search filters|create your first filter|create filter|create case|create alert|language selector|more options menu".split(
         "|",
       );
     const circularTrigger =
@@ -102,6 +102,16 @@ export function measureControls(
         el.closest(rowSelector)
       )
         return "Select row";
+      if (
+        role === "combobox" &&
+        el.closest('header,nav,[role="banner"]') &&
+        el.querySelector("svg,img") &&
+        /^[a-z]{2}(?:\s+[a-z]{1,2})?$/i.test(el.textContent?.trim() ?? "")
+      )
+        return "Language";
+      if (el.matches("a[href]") && el.closest("nav,header,[role=navigation]"))
+        return "Navigation link";
+      if (el.matches("a[href]") && el.closest(rowSelector)) return "Row link";
       if (has("theme", "moon", "sun")) return "Theme";
       if (
         has("jql") ||
@@ -166,7 +176,7 @@ export function measureControls(
       if (
         el.closest('[role="search"]') ||
         el.parentElement?.querySelector(
-          'input[type="search"],input[role="searchbox"]',
+          'input[type="search"],input[role="searchbox"],input[placeholder*="search" i]',
         )
       )
         return "Search field action";
@@ -546,9 +556,13 @@ export function measureControls(
                         ? "header"
                         : p.closest("aside")
                           ? "sidebar"
-                          : p.matches("section")
-                            ? "section"
-                            : "inner container";
+                          : p.querySelectorAll("button,[aria-haspopup]")
+                                .length >= 2 &&
+                              p.querySelector("input,[role=combobox]")
+                            ? "filter toolbar"
+                            : p.matches("section")
+                              ? "section"
+                              : "inner container";
           return {
             name,
             selector: documentScroll ? "html" : path(p),
@@ -643,7 +657,7 @@ export function measureControls(
               ? action
               : inner && !inner.contains(el)
                 ? inner
-                : target;
+                : (target.closest("svg") ?? target);
           blocked.set(receiver, (blocked.get(receiver) ?? 0) + 1);
         }
         return true;
@@ -901,6 +915,10 @@ export function measureControls(
         receiver &&
         blocked.size === 1 &&
         css.pointerEvents !== "none" &&
+        getComputedStyle(receiver).cursor !== "pointer" &&
+        !receiver.querySelector(
+          "[onclick],[tabindex],a,button,[role=button]",
+        ) &&
         !receiver.closest(selector) &&
         !receiver.closest(
           '[onclick],[role="link"],[tabindex],[contenteditable=true]',

@@ -1,3 +1,4 @@
+import { procedures } from "@frontend-chaos/network";
 import { privateElements } from "./privacy.js";
 import type { Browser, Page } from "playwright";
 import { planScan, type ScanInput } from "@frontend-chaos/core";
@@ -47,6 +48,7 @@ export type Row = {
     attempt: number;
     map?: string;
   }[];
+  trpcReads?: string[];
   recovery?: string;
   readiness?: {
     reason:
@@ -66,6 +68,7 @@ export type Row = {
   reproduction?: {
     controlMatches?: number[];
     differences?: string[];
+    layoutChanges?: string[];
     attempts: number;
     matches: number;
     result: string;
@@ -199,6 +202,17 @@ async function attempt(
   const timeout = input.timeoutMs ?? 15000;
   page.setDefaultTimeout(timeout);
   const url = new URL(input.path, project.origin);
+  const observedReads = new Set<string>();
+  page.on("request", (req) => {
+    if (req.method() !== "GET") return;
+    const target = new URL(req.url());
+    if (target.origin !== url.origin) return;
+    for (const name of procedures(
+      target,
+      input.trpc ? input.endpoint : undefined,
+    ))
+      if (observedReads.size < 64) observedReads.add(name);
+  });
   try {
     await page.setViewportSize({ width: check.width, height });
     const read =
@@ -476,6 +490,7 @@ async function attempt(
     if (row.injected) row.detail = "Fault injected. " + row.detail;
     return { row };
   } finally {
+    if (observedReads.size) row.trpcReads = [...observedReads].sort();
     await page.close().catch(() => {});
   }
 }
@@ -742,6 +757,7 @@ export async function scan(
       });
       row.controlsStatus = row.geometry.problems.length ? "review" : "pass";
       const initial = signature(row);
+      const layoutChanges: string[] = [];
       const differences = new Set<string>();
       const repeat =
         input.repeat ??
@@ -775,12 +791,37 @@ export async function scan(
           const changed = (
             Object.keys(initial) as (keyof typeof initial)[]
           ).filter((k) => initial[k] !== observed[k]);
+          if (changed.includes("layout")) {
+            const totals = (r: Row) => {
+              const map = new Map<string, number>();
+              for (const f of r.findings ?? [])
+                map.set(f.kind, (map.get(f.kind) ?? 0) + f.count);
+              return map;
+            };
+            const before = totals(row),
+              after = totals(next.row);
+            const deltas = [...new Set([...before.keys(), ...after.keys()])]
+              .sort()
+              .filter((k) => (before.get(k) ?? 0) !== (after.get(k) ?? 0))
+              .map(
+                (k) =>
+                  k + " " + (before.get(k) ?? 0) + " → " + (after.get(k) ?? 0),
+              );
+            layoutChanges.push(
+              "Attempt " +
+                (i + 1) +
+                " vs first · " +
+                (deltas.join(", ") ||
+                  "affected elements changed with unchanged totals"),
+            );
+          }
           if (!changed.length) matches++;
           for (const k of changed) differences.add(k);
         }
         row.reproduction = {
           controlMatches,
           differences: [...differences],
+          layoutChanges: layoutChanges.length ? layoutChanges : undefined,
           attempts: attemptsMade,
           matches,
           result: failed

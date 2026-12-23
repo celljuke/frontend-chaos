@@ -196,16 +196,21 @@ export function compare(before: string, after: string) {
   save(file, html);
   return { file, fingerprint, ...statuses };
 }
-export function spec(input: unknown, standalone = false) {
+export function spec(
+  input: unknown,
+  standalone = false,
+  authenticated = false,
+) {
   const plan = parseScenario(input);
-  const direct = standalone ? readable(plan) : undefined;
+  const direct = standalone && !authenticated ? readable(plan) : undefined;
   if (direct) return direct;
   const sources = standalone
     ? readFileSync(new URL("../../../standalone.mjs", import.meta.url), "utf8")
     : "";
   return `import {test,expect} from '@playwright/test'
 ${standalone ? sources : "import {runScenario as executePlan} from 'frontend-chaos'"}
-test.use({serviceWorkers:'block'})
+${authenticated ? "if(!process.env.CHAOS_STORAGE_STATE) throw Error('Set CHAOS_STORAGE_STATE for this authenticated test')" : ""}
+test.use({serviceWorkers:'block'${authenticated ? ",storageState:process.env.CHAOS_STORAGE_STATE" : ""}})
 const scenario=JSON.parse(String.raw\`${json(plan)
     .replaceAll("\`", "\\u0060")
     .replaceAll("$" + "{", "\\u0024{")}\`)

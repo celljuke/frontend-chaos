@@ -51,7 +51,7 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "1.0.0-rc.1" },
+    { name: "frontend-chaos", version: "1.0.0-rc.2" },
     {
       instructions:
         "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -227,8 +227,9 @@ export async function start() {
     prior?: string,
     progress?: ProgressHandler,
   ) {
-    if (prior !== undefined && !scans.has(prior))
-      throw Error("Choose a scan from this server session.");
+    // scan() validates local paths, links, schema and the plan fingerprint.
+    if (prior !== undefined && !/^\.frontend-chaos\/scan-[\w-]+$/.test(prior))
+      throw Error("Choose a saved local scan directory.");
     const { input } = planScan(args);
     const report = await scan(
       await ensure(),
@@ -298,7 +299,7 @@ export async function start() {
         .string()
         .optional()
         .describe(
-          "Prior scan dir from this server session. Repeat the identical plan.",
+          "Local .frontend-chaos/scan-ID directory, including earlier sessions. Repeat the identical plan.",
         ),
     },
     ({ compare, ...args }, progress) => executeScan(args, compare, progress),
@@ -485,7 +486,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "1.0.0-rc.1",
+      version: "1.0.0-rc.2",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),
@@ -503,12 +504,13 @@ export async function start() {
   const campaigns = new Map<string, unknown>();
   tool(
     "explore",
-    "Plan a scenario stress matrix offline by default. Set execute to true to run repeated local trials and generate standalone regression tests for stable failures.",
+    "Plan a scenario stress matrix offline by default. Use matrix.auth=true only with approval and a protected wait. Use requests[].trpc with url set to the endpoint for GET matching. Set execute to true to run repeated local trials and generate standalone regression tests for stable failures.",
     { matrix: object, execute: z.boolean().default(false) },
     async ({ matrix, execute }, progress) => {
       const plan = explore(matrix);
       if (!execute)
         return {
+          auth: plan.auth,
           repeat: plan.repeat,
           cases: plan.cases.map(({ scenario, label }) => ({
             name: scenario.name,

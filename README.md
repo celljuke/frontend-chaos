@@ -15,7 +15,7 @@ When someone searches for Paris, then London, what happens if Paris returns last
 
 Use a trusted, local development app with synthetic data. The CLI and MCP create fresh Chromium pages. They block off-origin HTTP requests, redirects, unmatched writes, unmocked WebSockets and service workers. Local GET requests still run. This can affect authentication, external resources, live reload and streaming. These checks are not a security sandbox. Do not point them at production or a local proxy to real customer systems.
 
-## Resilience campaigns in 1.0.0-rc.1
+## Resilience campaigns in 1.0.0-rc.2
 
 A campaign starts with one trusted scenario. It runs the original and each variant in a fresh page at least twice, saves evidence locally, and exports standalone Playwright specs for reproducible assertion failures. The coding agent edits application code. Frontend Chaos verifies the repair with the same scenario, fixtures and assertions.
 
@@ -27,6 +27,14 @@ node src/cli.js explore examples/resilience.json http://127.0.0.1:4173
 # After repairing the application, substitute the original campaign directory.
 node src/cli.js explore examples/resilience.json http://127.0.0.1:4173 --baseline=.frontend-chaos/explore-ID
 ```
+
+### Protected campaigns and tRPC
+
+Preview [the protected list example](examples/authenticated.json) with `frontend-chaos explore examples/authenticated.json --plan`. It expands to 17 cases and 34 trials. Adapt its synthetic data, selectors and path to your own development app. Use `frontend-chaos login` with a disposable account before executing. Set `auth: true` in the matrix to use the origin-bound local session. A wait without text accepts the first visible match. Use a marker found only on the protected page. For an authenticated regression export, set CHAOS_STORAGE_STATE to an isolated Playwright session. Keep session files out of Git.
+
+Scan rows expose observed same-origin GET procedure names under `trpcReads`. For a dynamic request use `{"id":"items","url":"/api/trpc","trpc":"messages.list","response":{"kind":"json","body":{"result":{"data":[]}}}}`. Supply a single wire envelope matching the app transformer. The runner discovers input and batch position at runtime. Retries must match the original serialized input. A mixed JSON batch forwards only sibling reads, restores their positions and uses HTTP 207 for a procedure error. Single requests receive the requested HTTP status. Transport aborts and invalid JSON affect the entire batch. Choose one target per batch. Keep synthetic fixtures free of private values.
+
+After restarting MCP, pass the previous local scan directory as `compare` to `chaos_scan` with identical inputs. The same compatibility checks apply as on the CLI. The screenshot masks include images in recognized list rows. Verify masks before sharing captures.
 
 For a layout campaign, save the following JSON as `layout.json`, adapt the selectors, and run `npx frontend-chaos explore layout.json` in a configured project.
 
@@ -238,7 +246,7 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 > Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
 
-After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.0.0-rc.1 registers 29 tools, including `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.0.0-rc.2 registers 29 tools, including `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
 | MCP tool | Input and purpose |
 | --- | --- |

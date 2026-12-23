@@ -16,12 +16,15 @@ import {
 import {
   localOrigin,
   managedOrigins,
+  trpcRead,
+  peerReads,
   decisions,
   installStreams,
 } from "@frontend-chaos/network";
 type Change = { event: string; ms: number; id?: string };
 type Pending = Rule & {
   route?: Route;
+  rpc?: ReturnType<typeof trpcRead>;
   held?: boolean;
   done?: boolean;
   releasing?: boolean;
@@ -118,7 +121,24 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     const path = url.slice(base.length);
     const k = key(method, path);
     counts.set(k, (counts.get(k) || 0) + 1);
-    const matching = rules.filter((r) => r.url === path && r.method === method);
+    let matching: Pending[];
+    try {
+      matching = rules.filter((rule) => {
+        if (rule.method !== method) return false;
+        if (!rule.trpc) return rule.url === path;
+        const rpc = trpcRead(new URL(url), rule.url, rule.trpc);
+        if (!rpc) return false;
+        if (rule.rpc && rule.rpc.input !== rpc.input)
+          throw Error("Changed tRPC retry input");
+        if (!rule.route) rule.rpc = rpc;
+        return true;
+      });
+      if (new Set(matching.map((rule) => rule.trpc)).size > 1)
+        throw Error("Multiple targeted procedures in one batch");
+    } catch {
+      unexpected = "Ambiguous tRPC batch or changed retry input";
+      return route.abort();
+    }
     const r = matching.find((r) => !r.route);
     if (r) {
       r.route = route;
@@ -225,7 +245,7 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
         await deadline(
           r.arrived.promise,
           timeout,
-          "Expected request never arrived: " + s.id,
+          unexpected ?? "Expected request never arrived: " + s.id,
         );
         r.held = true;
         break;
@@ -260,6 +280,53 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
               throw Error("Redirect refused");
             await r.route.fulfill({ response });
           }
+        } else if (r.rpc && reply.kind === "json") {
+          const { index, count, batch, peerURL } = r.rpc;
+          // The fixture is a single wire envelope. Preserve sibling results in order.
+          const item =
+            reply.status >= 400
+              ? {
+                  error: {
+                    json: {
+                      message: "Injected failure",
+                      code: -32603,
+                      data: {
+                        httpStatus: reply.status,
+                        code: "INTERNAL_SERVER_ERROR",
+                        path: r.trpc,
+                      },
+                    },
+                  },
+                }
+              : reply.body;
+          let items: unknown[] = [];
+          if (count > 1) {
+            try {
+              const read = peerReads.get(page);
+              let peers: unknown;
+              if (read) peers = await read(r.route, peerURL);
+              else {
+                if (managed) throw Error();
+                const res = await r.route.fetch({
+                  url: peerURL.href,
+                  maxRedirects: 0,
+                  timeout,
+                });
+                if (!res.ok()) throw Error();
+                peers = await res.json();
+              }
+              if (!Array.isArray(peers) || peers.length !== count - 1)
+                throw Error();
+              items = peers;
+            } catch {
+              throw Error("Unable to isolate tRPC batch peers");
+            }
+          }
+          items.splice(index, 0, item);
+          await r.route.fulfill({
+            status: count > 1 && reply.status >= 400 ? 207 : reply.status,
+            json: batch ? items : item,
+          });
         } else if ([204, 205, 304].includes(reply.status))
           await r.route.fulfill({ status: reply.status });
         else if (reply.kind === "invalid-json")
@@ -273,6 +340,14 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
         break;
       }
       case "wait": {
+        if (s.text === undefined) {
+          await page
+            .locator(s.selector)
+            .filter({ visible: true })
+            .first()
+            .waitFor({ state: "visible", timeout });
+          break;
+        }
         const end = Date.now() + timeout;
         while (true) {
           const remaining = end - Date.now();
@@ -326,22 +401,20 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
               geometry.evaluated,
           );
         for (const required of expect.required) {
-          const visible = await target
-            .locator(required)
-            .evaluateAll((nodes) =>
-              nodes.some(
-                (n) =>
-                  n.checkVisibility({
-                    checkOpacity: true,
-                    checkVisibilityCSS: true,
-                  }) &&
-                  n.getBoundingClientRect().width > 0 &&
-                  n.getBoundingClientRect().height > 0 &&
-                  !n.closest(
-                    "[aria-hidden=true],[inert],:disabled,[aria-disabled=true]",
-                  ),
-              ),
-            );
+          const visible = await target.locator(required).evaluateAll((nodes) =>
+            nodes.some(
+              (n) =>
+                n.checkVisibility({
+                  checkOpacity: true,
+                  checkVisibilityCSS: true,
+                }) &&
+                n.getBoundingClientRect().width > 0 &&
+                n.getBoundingClientRect().height > 0 &&
+                !n.closest(
+                  "[aria-hidden=true],[inert],:disabled,[aria-disabled=true]",
+                ),
+            ),
+          );
           if (!visible)
             throw Error("Required control missing or inactive: " + required);
         }

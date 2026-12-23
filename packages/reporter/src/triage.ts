@@ -85,6 +85,9 @@ export function triage(rows: Row[], skipped = 0) {
           attempts +
           " identical · changed " +
           differences?.join(", ") +
+          (row.reproduction.layoutChanges?.length
+            ? " · " + row.reproduction.layoutChanges.join(" · ")
+            : "") +
           (controlMatches?.length && controlMatches.every((n) => n === attempts)
             ? " · control findings retained"
             : ""),

@@ -44,7 +44,7 @@ export function annotationFont(browser: import("playwright").Browser) {
         canvas.width = 95 * 24;
         canvas.height = 24;
         const ctx = canvas.getContext("2d")!;
-        ctx.font = "600 15px Arial, sans-serif";
+        ctx.font = "600 16px Arial, sans-serif";
         const widths = Array.from({ length: 95 }, (_, i) => {
           const ch = String.fromCharCode(i + 32);
           ctx.fillText(ch, i * 24 + 2, 17);
@@ -179,15 +179,16 @@ export function caption(img: PNG, g: Geometry, font: Font, only?: number) {
     for (const word of value.split(" ")) {
       if (s && measure(font, s + " " + word) > width - x - 16) {
         lines.push({ s, x, y, color });
-        y += 21;
+        y += 24;
         s = "";
       }
       s += (s ? " " : "") + word;
     }
     lines.push({ s, x, y, color });
-    y += 22;
+    y += 25;
   }
-  add("Red = overlap    /    Blue = control", muted);
+  add("Red = overlap   /   Blue = control", muted);
+  const dividers: number[] = [];
   const shown = entries
     .sort(
       (a, b) =>
@@ -196,7 +197,8 @@ export function caption(img: PNG, g: Geometry, font: Font, only?: number) {
     )
     .slice(0, 6);
   for (const { p, i } of shown) {
-    y += 7;
+    dividers.push(y + 4);
+    y += 11;
     const short = (s: string) => s.split(" (")[0];
     const title =
       "#" +
@@ -242,6 +244,9 @@ export function caption(img: PNG, g: Geometry, font: Font, only?: number) {
     only === undefined ? 0 : Math.floor((width - img.width) / 2),
     0,
   );
+  for (const top of dividers)
+    for (let x = 16; x < width - 16; x++)
+      out.data.writeUInt32BE(0x2a405aff, 4 * (top * width + x));
   for (const l of lines) text(out, font, l.s, l.x, l.y, l.color);
   return out;
 }

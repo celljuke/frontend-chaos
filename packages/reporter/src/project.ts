@@ -10,7 +10,7 @@ import JSON5 from "json5";
 import type { Browser, BrowserContext, Route, Page } from "playwright";
 import { z } from "zod/v4";
 import { path } from "@frontend-chaos/core";
-import { managedOrigins } from "@frontend-chaos/network";
+import { managedOrigins, peerReads } from "@frontend-chaos/network";
 
 export const configFile = "frontend-chaos.config.ts";
 const file = z.string().min(1);
@@ -183,14 +183,29 @@ function explain(error: unknown) {
   return "Local navigation failed. Verify the server and project origin.";
 }
 async function forward(route: Route, target: Target, interactive: boolean) {
+  const response = await localResponse(
+    route,
+    target,
+    interactive,
+    new URL(route.request().url()),
+  );
+  if (!response) return route.abort();
+  await route.fulfill(response);
+}
+async function localResponse(
+  route: Route,
+  target: Target,
+  interactive: boolean,
+  url: URL,
+) {
   const req = route.request();
   if (
     !req.url().startsWith(target.origin + "/") ||
     (!["GET", "HEAD"].includes(req.method()) &&
       !(interactive && req.method() === "POST"))
   )
-    return route.abort();
-  const url = new URL(req.url());
+    return;
+  if (url.origin !== target.origin) return;
   const headers = await req.allHeaders();
   for (const key of Object.keys(headers))
     if (
@@ -260,7 +275,7 @@ async function forward(route: Route, target: Target, interactive: boolean) {
         : undefined,
     );
   });
-  await route.fulfill(response);
+  return response;
 }
 
 export const createLocalPage = (browser: Browser, config: ProjectConfig) =>
@@ -288,6 +303,12 @@ async function openPage(
     );
     await page.context().routeWebSocket("**/*", (ws) => ws.close());
     if (config.nextDebug) await allowNextDebug(page, target);
+    peerReads.set(page, async (route, url) => {
+      const res = await localResponse(route, target, false, url);
+      if (!res || res.status < 200 || res.status >= 300)
+        throw Error("Peer read failed");
+      return JSON.parse(res.body.toString());
+    });
     managedOrigins.set(page, target.origin);
     return page;
   } catch (error) {

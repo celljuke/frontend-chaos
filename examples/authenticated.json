@@ -1,0 +1,59 @@
+{
+  "auth": true,
+  "scenario": {
+    "name": "protected-list",
+    "path": "/inbox",
+    "timeoutMs": 15000,
+    "requests": [
+      {
+        "id": "items",
+        "url": "/api/trpc",
+        "trpc": "messages.list",
+        "response": {
+          "kind": "json",
+          "body": {
+            "result": {
+              "data": {
+                "json": {
+                  "items": [
+                    { "title": "Synthetic message", "assignee": "Tester" }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "steps": [
+      { "op": "hold", "id": "items" },
+      { "op": "release", "id": "items" },
+      { "op": "wait", "selector": "main [data-index]" }
+    ],
+    "expect": {
+      "selector": "main",
+      "minControls": 1,
+      "maxControlIssues": 0,
+      "required": ["button"]
+    }
+  },
+  "widths": [320, 384, 640, 768, 1024, 1280],
+  "profiles": ["normal", "expand"],
+  "faults": [
+    { "kind": "delay", "id": "items", "ms": 3000 },
+    { "kind": "retry", "id": "items", "status": 503, "failures": 1 }
+  ],
+  "mutations": [
+    {
+      "id": "items",
+      "kind": "long",
+      "path": ["result", "data", "json", "items", 0, "title"]
+    },
+    {
+      "id": "items",
+      "kind": "unicode",
+      "path": ["result", "data", "json", "items", 0, "assignee"]
+    }
+  ],
+  "repeat": 2
+}

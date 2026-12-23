@@ -62,7 +62,10 @@ export function schedule(input: unknown, change: z.input<typeof faultSchema>) {
       if (
         rule.method !== "GET" ||
         plan.requests.filter(
-          (r) => r.url === rule.url && r.method === rule.method,
+          (r) =>
+            r.url === rule.url &&
+            r.trpc === rule.trpc &&
+            r.method === rule.method,
         ).length !== 1
       )
         throw Error("Retry requires a single GET rule for this URL");

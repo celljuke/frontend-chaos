@@ -30,7 +30,13 @@ test("only decorative edge wrappers are discounted and sensitive images are mask
   await page.setContent(
     '<header><img></header><div style="position:relative"><input type="search" style="width:200px;height:32px"><span style="position:absolute;left:4px;top:6px;width:16px;height:16px"><svg aria-hidden="true" width="10" height="10" style="pointer-events:none"></svg></span></div><img data-slot="avatar"><img>',
   );
-  expect(await page.locator(privateElements).count()).toBe(3);
+  await page.evaluate(() =>
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<div data-index="1"><img src="data:,"></div>',
+    ),
+  );
+  expect(await page.locator(privateElements).count()).toBe(4);
   expect(
     (await page.evaluate(measureControls)).suppressed[
       "decorative input edge candidate"
@@ -39,6 +45,26 @@ test("only decorative edge wrappers are discounted and sensitive images are mask
   await page
     .locator("span")
     .evaluate((el) => el.setAttribute("role", "button"));
+  expect(
+    (await page.evaluate(measureControls)).problems.some(
+      (p) => p.kind === "partially-covered",
+    ),
+  ).toBe(true);
+});
+
+test("SVG paths share the decorative receiver and interactive icons still count", async (t) => {
+  const browser = await chromium.launch();
+  t.onTestFinished(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(
+    `<div style="position:relative"><svg width="14" height="14" style="position:absolute;top:7px;left:10px"><path d="M0 0H7V14H0Z"/><path d="M7 0H14V14H7Z"/></svg><input placeholder="Search..." style="width:192px;height:28px;box-sizing:border-box"></div>`,
+  );
+  expect(
+    (await page.evaluate(measureControls)).suppressed[
+      "decorative input edge candidate"
+    ],
+  ).toBe(1);
+  await page.locator("svg").evaluate((s) => (s.style.cursor = "pointer"));
   expect(
     (await page.evaluate(measureControls)).problems.some(
       (p) => p.kind === "partially-covered",

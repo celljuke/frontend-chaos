@@ -62,7 +62,14 @@ export async function campaign(
 ) {
   const config = exploration.parse(input);
   const { cases, repeat, screenshot } = explore(config);
+  if (config.auth)
+    project = {
+      ...project,
+      origin: project?.origin ?? origin,
+      storageState: ".frontend-chaos/session/state.json",
+    };
   const fingerprint = digest({
+    session: project?.storageState,
     origin,
     cases,
     repeat,
@@ -143,7 +150,7 @@ export async function campaign(
     }
     if (status === "fail" || row.change === "fixed") {
       row.regression = join(dir, scenario.name + ".spec.mjs");
-      save(row.regression, spec(scenario, true));
+      save(row.regression, spec(scenario, true, !!project?.storageState));
     }
     results.push(row);
   }

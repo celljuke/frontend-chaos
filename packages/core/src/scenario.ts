@@ -29,15 +29,26 @@ export const response = z.discriminatedUnion("kind", [
     status: z.number().int().min(200).max(599).default(200),
   }),
 ]);
-export const rule = z.strictObject({
-  id,
-  url: path,
-  method: z.enum(["GET", "POST", "PUT", "DELETE", "PATCH"]).default("GET"),
-  response,
-  delayMs: ms.default(0),
-  jitterMs: ms.default(0),
-  failureRate: z.number().min(0).max(1).default(0),
-});
+export const rule = z
+  .strictObject({
+    id,
+    url: path,
+    trpc: str
+      .max(160)
+      .regex(/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/)
+      .optional(),
+    method: z.enum(["GET", "POST", "PUT", "DELETE", "PATCH"]).default("GET"),
+    response,
+    delayMs: ms.default(0),
+    jitterMs: ms.default(0),
+    failureRate: z.number().min(0).max(1).default(0),
+  })
+  .refine(
+    (r) =>
+      !r.trpc ||
+      (r.method === "GET" && !/[?/]$/.test(r.url) && !r.url.includes("?")),
+    "tRPC requires a GET endpoint without query or trailing slash",
+  );
 export const profile = z.enum([
   "expand",
   "rtl",
@@ -71,7 +82,11 @@ export const action = z.discriminatedUnion("op", [
     op: z.literal("releaseTogether"),
     ids: z.array(id).min(2).max(16),
   }),
-  z.strictObject({ op: z.literal("wait"), ...selector, text: z.string() }),
+  z.strictObject({
+    op: z.literal("wait"),
+    ...selector,
+    text: z.string().optional(),
+  }),
   z.strictObject({ op: z.literal("stress"), ...selector, profile }),
   z.strictObject({
     op: z.literal("viewport"),

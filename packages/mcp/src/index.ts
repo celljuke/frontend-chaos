@@ -51,7 +51,7 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "1.0.0-rc.2" },
+    { name: "frontend-chaos", version: "1.0.0-rc.3" },
     {
       instructions:
         "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -486,7 +486,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "1.0.0-rc.2",
+      version: "1.0.0-rc.3",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),

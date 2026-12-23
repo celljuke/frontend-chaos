@@ -167,7 +167,7 @@ export function caption(img: PNG, g: Geometry, font: Font, only?: number) {
   const entries = g.problems
     .map((p, i) => ({ p, i }))
     .filter(({ i }) => only === undefined || only === i);
-  if (!entries.length) return img;
+
   const white = [237, 243, 255],
     blue = [125, 203, 255],
     red = [255, 151, 160],
@@ -187,11 +187,19 @@ export function caption(img: PNG, g: Geometry, font: Font, only?: number) {
     lines.push({ s, x, y, color });
     y += 25;
   }
-  add("Red = overlap   /   Blue = control", muted);
+  add(
+    entries.length
+      ? "Blue control / Red blocker / Shaded overlap"
+      : "No control findings in this view",
+    muted,
+  );
+  if (only === undefined)
+    add("Orange layout / Purple constraint / Green cleared", muted);
   const dividers: number[] = [];
   const shown = entries
     .sort(
       (a, b) =>
+        Number(b.p.confidence === "high") - Number(a.p.confidence === "high") ||
         Number(!!b.p.rect) - Number(!!a.p.rect) ||
         Number(!!b.p.peer) - Number(!!a.p.peer),
     )
@@ -207,7 +215,13 @@ export function caption(img: PNG, g: Geometry, font: Font, only?: number) {
       short(p.name) +
       (p.rowIndex === undefined ? "" : "  /  Row " + p.rowIndex) +
       (p.windowIndex === undefined ? "" : "  /  Window " + p.windowIndex);
-    add(title, white);
+    add(
+      title +
+        (p.confidence === "medium" ? " / Advisory" : "") +
+        (!p.rect ? " / Off view" : ""),
+      white,
+    );
+    if (p.advisory) add(p.advisory, muted, 24);
     if (p.receiver)
       add(
         Math.round(p.geometricCoverage) +
@@ -219,7 +233,7 @@ export function caption(img: PNG, g: Geometry, font: Font, only?: number) {
         red,
         24,
       );
-    else
+    if (!p.receiver || p.visiblePercent < 100)
       add(
         Math.round(p.visiblePercent) +
           "% visible  /  " +
@@ -265,6 +279,27 @@ export function windowMap(
   }
   badges(img, g, font);
   return PNG.sync.write(caption(img, g, font));
+}
+export function comparisonImage(before: PNG, current: PNG, font: Font) {
+  const gutter = 12,
+    header = 40;
+  const out = new PNG({
+    width: before.width + gutter + current.width,
+    height: header + Math.max(before.height, current.height),
+  });
+  out.data.fill(Buffer.from([12, 22, 39, 255]));
+  const offset = before.width + gutter;
+  draw(
+    out,
+    { x: before.width, y: 0, w: gutter, h: out.height },
+    [45, 65, 87],
+    true,
+  );
+  text(out, font, "Baseline", 12, 8, [187, 205, 225]);
+  text(out, font, "Current", offset + 12, 8, [125, 203, 255]);
+  PNG.bitblt(before, out, 0, 0, before.width, before.height, 0, header);
+  PNG.bitblt(current, out, 0, 0, current.width, current.height, offset, header);
+  return out;
 }
 export function annotate(
   dir: string,
@@ -328,21 +363,7 @@ export function annotate(
     )
       return;
     const before = PNG.sync.read(bytes);
-    const combined = new PNG({
-      width: before.width + described.width,
-      height: Math.max(before.height, described.height),
-    });
-    PNG.bitblt(before, combined, 0, 0, before.width, before.height, 0, 0);
-    PNG.bitblt(
-      described,
-      combined,
-      0,
-      0,
-      described.width,
-      described.height,
-      before.width,
-      0,
-    );
+    const combined = comparisonImage(before, described, font);
     row.pair = write(dir, row.name + "-comparison.png", combined);
     row.pairedCrops = [];
     // Center each view independently so reflow cannot move a repaired target out of the crop.
@@ -359,8 +380,8 @@ export function annotate(
         360,
         Math.ceil(Math.max(rect.h, current.h)) + 96,
       );
-      const pair = new PNG({ width: width * 2, height });
-      function copy(source: PNG, r: Rect, offset: number) {
+
+      function copy(source: PNG, r: Rect) {
         const x = Math.max(
           0,
           Math.min(img.width - width, Math.round(r.x + (r.w - width) / 2)),
@@ -369,10 +390,15 @@ export function annotate(
           0,
           Math.min(img.height - height, Math.round(r.y + (r.h - height) / 2)),
         );
-        PNG.bitblt(source, pair, x, y, width, height, offset, 0);
+        const crop = new PNG({ width, height });
+        PNG.bitblt(source, crop, x, y, width, height, 0, 0);
+        return crop;
       }
-      copy(before, rect, 0);
-      copy(img, current, width);
+      const pair = comparisonImage(
+        copy(before, rect),
+        copy(img, current),
+        font,
+      );
       row.pairedCrops.push(
         write(
           dir,

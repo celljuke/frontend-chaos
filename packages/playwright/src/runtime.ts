@@ -25,6 +25,16 @@ type Change = { event: string; ms: number; id?: string };
 type Pending = Rule & {
   route?: Route;
   rpc?: ReturnType<typeof trpcRead>;
+  isolation?: {
+    procedure: string;
+    batch: boolean;
+    index: number;
+    count: number;
+    forwarded: number;
+    transportStatus: number;
+    procedureStatus: number;
+    retryInputMatched?: boolean;
+  };
   held?: boolean;
   done?: boolean;
   releasing?: boolean;
@@ -65,6 +75,7 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     timeline: Change[] = [],
     counts = new Map<string, number>(),
     issues: Issue[] = [];
+  let measuredControls: string[] | undefined;
   const choices = decisions(plan.seed, plan.requests);
   const rules: Pending[] = plan.requests.map((r, i) => ({
     ...r,
@@ -171,7 +182,8 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     throw e;
   }
   const summary = () =>
-    rules.map(({ id, route, done, cancelled, delay, fail }) => ({
+    rules.map(({ id, route, done, cancelled, delay, fail, isolation }) => ({
+      ...(isolation ? { isolation } : {}),
       id,
       state: cancelled
         ? ("cancelled" as const)
@@ -323,10 +335,33 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
             }
           }
           items.splice(index, 0, item);
+          const transportStatus =
+            count > 1 && reply.status >= 400 ? 207 : reply.status;
           await r.route.fulfill({
-            status: count > 1 && reply.status >= 400 ? 207 : reply.status,
+            status: transportStatus,
             json: batch ? items : item,
           });
+          const previous = rules.find(
+            (other) =>
+              other !== r &&
+              other.done &&
+              other.url === r.url &&
+              other.trpc === r.trpc &&
+              other.rpc,
+          );
+          // Whitelist metadata only. Never serialize rpc.input or peerURL.
+          r.isolation = {
+            procedure: r.trpc!,
+            batch,
+            index,
+            count,
+            forwarded: items.length - 1,
+            transportStatus,
+            procedureStatus: reply.status,
+            ...(previous
+              ? { retryInputMatched: previous.rpc!.input === r.rpc.input }
+              : {}),
+          };
         } else if ([204, 205, 304].includes(reply.status))
           await r.route.fulfill({ status: reply.status });
         else if (reply.kind === "invalid-json")
@@ -393,6 +428,7 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
         const geometry = await page.evaluate(measureControls, {
           scope: expect.selector,
         });
+        measuredControls = geometry.ids;
         if (geometry.evaluated < expect.minControls)
           throw Error(
             "Expected at least " +
@@ -425,9 +461,13 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
             severity: p.confidence === "high" ? "error" : "warning",
             group: p.cause,
             target: p.name,
+            with: p.receiver,
           });
         expected = expect.maxControlIssues;
-        actual = issues.length;
+        actual =
+          expect.minSeverity === "error"
+            ? issues.filter((i) => i.severity === "error").length
+            : issues.length;
         pass = actual <= expected;
       } else if ("maxIssues" in expect) {
         const hits = await target.evaluate(inspect, null, { timeout });
@@ -454,6 +494,15 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
       timeline,
       issues,
       ...summarize(issues),
+      ...(measuredControls
+        ? {
+            measuredControls,
+            controlPolicy:
+              "minSeverity" in expect && expect.minSeverity === "error"
+                ? ("error" as const)
+                : ("warning" as const),
+          }
+        : {}),
       requests: summary(),
     };
   }

@@ -15,7 +15,7 @@ When someone searches for Paris, then London, what happens if Paris returns last
 
 Use a trusted, local development app with synthetic data. The CLI and MCP create fresh Chromium pages. They block off-origin HTTP requests, redirects, unmatched writes, unmocked WebSockets and service workers. Local GET requests still run. This can affect authentication, external resources, live reload and streaming. These checks are not a security sandbox. Do not point them at production or a local proxy to real customer systems.
 
-## Resilience campaigns in 1.0.0-rc.2
+## Resilience campaigns in 1.0.0-rc.3
 
 A campaign starts with one trusted scenario. It runs the original and each variant in a fresh page at least twice, saves evidence locally, and exports standalone Playwright specs for reproducible assertion failures. The coding agent edits application code. Frontend Chaos verifies the repair with the same scenario, fixtures and assertions.
 
@@ -35,6 +35,16 @@ Preview [the protected list example](examples/authenticated.json) with `frontend
 Scan rows expose observed same-origin GET procedure names under `trpcReads`. For a dynamic request use `{"id":"items","url":"/api/trpc","trpc":"messages.list","response":{"kind":"json","body":{"result":{"data":[]}}}}`. Supply a single wire envelope matching the app transformer. The runner discovers input and batch position at runtime. Retries must match the original serialized input. A mixed JSON batch forwards only sibling reads, restores their positions and uses HTTP 207 for a procedure error. Single requests receive the requested HTTP status. Transport aborts and invalid JSON affect the entire batch. Choose one target per batch. Keep synthetic fixtures free of private values.
 
 After restarting MCP, pass the previous local scan directory as `compare` to `chaos_scan` with identical inputs. The same compatibility checks apply as on the CLI. The screenshot masks include images in recognized list rows. Verify masks before sharing captures.
+
+### Reading RC3 evidence
+
+Control assertions count all findings by default. Add `"minSeverity": "error"` next to `maxControlIssues` to gate on high-confidence failures while keeping warnings in reports. A row link with at least 98% visible area, at most 12px horizontal and 2px vertical clipping, and clear pointer samples can be advisory. Child actions remain independently checked. Use strict mode for pixel-sensitive work. Compare runs with the same policy.
+
+Each campaign case reports repeated high-confidence identities in `controls.confirmed` and per-trial totals summed across repeats in `advisoryObservations` and `errorObservations`. A strict failure can have zero confirmed blockers. Missing previously failing targets prevent verification. Check `variation` for inconsistent trials and `reproduction.explanation` for scan differences.
+
+For fulfilled tRPC fixtures, `isolation` records the procedure, zero-based index, batch size, forwarded sibling count, HTTP and procedure statuses and retry input equality when applicable. Inputs and sibling bodies stay out of this evidence.
+
+Comparison panels show Baseline and Current. Older captures retain their original masking. Inspect both halves before sharing. Mark CSS-only portraits and custom renderers with `data-chaos-private` or supply explicit masks.
 
 For a layout campaign, save the following JSON as `layout.json`, adapt the selectors, and run `npx frontend-chaos explore layout.json` in a configured project.
 
@@ -246,7 +256,7 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 > Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
 
-After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.0.0-rc.2 registers 29 tools, including `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.0.0-rc.3 registers 29 tools, including `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
 | MCP tool | Input and purpose |
 | --- | --- |

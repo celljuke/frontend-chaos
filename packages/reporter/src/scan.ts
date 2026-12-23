@@ -68,6 +68,7 @@ export type Row = {
   reproduction?: {
     controlMatches?: number[];
     differences?: string[];
+    explanation?: string;
     layoutChanges?: string[];
     attempts: number;
     matches: number;
@@ -821,6 +822,34 @@ export async function scan(
         row.reproduction = {
           controlMatches,
           differences: [...differences],
+          explanation:
+            !failed && differences.size
+              ? [
+                  differences.has("controls")
+                    ? controlMatches.filter((n) => n === attemptsMade).length +
+                      " of " +
+                      keys.length +
+                      " original control findings repeated. Check added or changed targets."
+                    : keys.length
+                      ? "All " + keys.length + " control findings repeated."
+                      : "No control findings in any attempt.",
+                  differences.has("layout")
+                    ? "Layout measurements varied. " + layoutChanges.join(". ")
+                    : "",
+                  differences.has("assets")
+                    ? "Asset readiness varied. Check pending or failed resources."
+                    : "",
+                  differences.has("focus")
+                    ? "Keyboard focus findings changed."
+                    : "",
+                  differences.has("list")
+                    ? "Virtual list findings changed."
+                    : "",
+                  differences.has("status") ? "Check verdict changed." : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+              : undefined,
           layoutChanges: layoutChanges.length ? layoutChanges : undefined,
           attempts: attemptsMade,
           matches,

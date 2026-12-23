@@ -337,7 +337,10 @@ function interaction(row: Row) {
         row.reproduction.matches +
         " / " +
         row.reproduction.attempts +
-        " matching runs</p>",
+        " matching runs</p>" +
+        (row.reproduction.explanation
+          ? "<p>" + escape(row.reproduction.explanation) + "</p>"
+          : ""),
     );
   if (row.assets)
     panels.push(

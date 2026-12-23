@@ -106,6 +106,7 @@ export const assertion = z.union([
   z.strictObject({
     ...selector,
     maxControlIssues: count.max(100),
+    minSeverity: z.enum(["warning", "error"]).optional(),
     minControls: count.min(1),
     required: z.array(str).max(32).default([]),
   }),

@@ -23,18 +23,88 @@ export function classify(trials: Trial[]): Verdict {
   const signatures = new Set(
     trials.map((t) =>
       t.status === "fail"
-        ? digest([t.actual, t.issues.map((i) => [i.kind, i.location]).sort()])
+        ? digest([
+            t.actual,
+            t.issues
+              .filter(
+                (i) => t.controlPolicy !== "error" || i.severity === "error",
+              )
+              .map((i) => [i.kind, i.location, i.severity, i.group, i.with])
+              .sort(),
+          ])
         : t.status,
     ),
   );
   return signatures.size === 1 ? "fail" : "intermittent";
+}
+export function trialEvidence(trials: Trial[]) {
+  const valid = trials.filter((t) => t.status !== "error");
+  const controls = valid.filter((t) => t.controlPolicy);
+  const keys = controls.map(
+    (t) =>
+      new Set(
+        t.issues
+          .filter((i) => i.severity === "error")
+          .map((i) => digest([i.kind, i.location, i.group, i.with])),
+      ),
+  );
+  const confirmed =
+    trials.length >= 2 && keys.length === trials.length
+      ? [...keys[0]].filter((k) => keys.every((set) => set.has(k))).length
+      : 0;
+  const isolation = valid.flatMap((t) =>
+    t.requests.flatMap((r) =>
+      r.isolation ? [{ run: t.dir, id: r.id, ...r.isolation }] : [],
+    ),
+  );
+  return {
+    ...(controls.length
+      ? {
+          controls: {
+            policy: controls[0].controlPolicy,
+            confirmed,
+            advisoryObservations: controls.reduce(
+              (n, t) =>
+                n + t.issues.filter((i) => i.severity === "warning").length,
+              0,
+            ),
+            errorObservations: controls.reduce(
+              (n, t) =>
+                n + t.issues.filter((i) => i.severity === "error").length,
+              0,
+            ),
+          },
+        }
+      : {}),
+    ...(isolation.length ? { isolation } : {}),
+    ...(classify(trials) === "intermittent"
+      ? {
+          variation:
+            trials
+              .map(
+                (t, i) =>
+                  "Attempt " +
+                  (i + 1) +
+                  " " +
+                  t.status +
+                  (t.status === "error"
+                    ? ""
+                    : " (" + t.issues.length + " findings)"),
+              )
+              .join(", ") +
+            (trials.every((t) => t.status === "fail")
+              ? ". Failure values or affected targets changed."
+              : ". Verdict changed across attempts."),
+        }
+      : {}),
+  };
 }
 type Options = {
   project?: ProjectConfig;
   progress?: ProgressHandler;
   baseline?: string;
 };
-type Result = {
+type Result = ReturnType<typeof trialEvidence> & {
   label: string;
   status: Verdict;
   runs: string[];
@@ -77,6 +147,7 @@ export async function campaign(
     browser: browser.version(),
   });
   const previous: Result[] = [];
+  const targets: string[][] = [];
   if (baseline) {
     const old = read(baseline, "campaign.json");
     if (
@@ -105,6 +176,20 @@ export async function campaign(
           throw Error("Baseline evidence changed");
         return report;
       });
+      const assertion = scenario.expect;
+      targets.push(
+        trials.flatMap((t: Trial) =>
+          t.status === "fail" && "maxControlIssues" in assertion
+            ? t.issues.flatMap((issue) =>
+                issue.location &&
+                (assertion.minSeverity !== "error" ||
+                  issue.severity === "error")
+                  ? [issue.location]
+                  : [],
+              )
+            : [],
+        ),
+      );
       previous.push({
         label: prior.label,
         runs: prior.runs,
@@ -135,16 +220,34 @@ export async function campaign(
       );
     }
     const status = classify(trials);
-    const row: Result = { label, status, runs: trials.map((r) => r.dir) };
+    const row: Result = {
+      ...trialEvidence(trials),
+      label,
+      status,
+      runs: trials.map((r) => r.dir),
+    };
     const old = previous[i];
     if (old) {
+      if (
+        old.status === "fail" &&
+        status === "pass" &&
+        trials.some(
+          (t) =>
+            t.status === "pass" &&
+            targets[i].some((id) => !t.measuredControls?.includes(id)),
+        )
+      ) {
+        row.status = "incomplete";
+        row.variation =
+          "A previously failing control was not measured in every repeat.";
+      }
       row.before = old.status;
       row.change =
-        old.status === "fail" && status === "pass"
+        old.status === "fail" && row.status === "pass"
           ? "fixed"
           : old.status === "pass" && status === "fail"
             ? "regressed"
-            : old.status + " → " + status;
+            : old.status + " → " + row.status;
       if (old.status !== "pass" || status !== "pass")
         row.comparison = compare(old.runs[0], row.runs[0]).file;
     }

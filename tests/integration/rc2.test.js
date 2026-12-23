@@ -165,6 +165,28 @@ test("runtime isolates a mixed read, accepts a split retry and rejects a differe
   });
   await intercept(route('/api/trpc/messages.list?input="private"'));
   for (const step of plan.steps.slice(2, 4)) await session.step(step);
+  expect(session.summary().map((r) => r.isolation)).toMatchObject([
+    {
+      procedure: "messages.list",
+      batch: true,
+      index: 1,
+      count: 2,
+      forwarded: 1,
+      transportStatus: 207,
+      procedureStatus: 503,
+    },
+    {
+      procedure: "messages.list",
+      batch: false,
+      index: 0,
+      count: 1,
+      forwarded: 0,
+      transportStatus: 200,
+      procedureStatus: 200,
+      retryInputMatched: true,
+    },
+  ]);
+  expect(JSON.stringify(session.summary())).not.toContain("profile");
   expect(delivered[1].json).toEqual(matrix.scenario.requests[0].response.body);
   await intercept(route('/api/trpc/messages.list?input="different"'));
   expect(delivered[2]).toBe("aborted");

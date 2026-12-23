@@ -188,3 +188,7 @@ For a request to find, fix and verify a frontend regression, use the following w
 3. Send the same matrix with execute:true once the run is authorized. Preserve the baseline directory and regression spec. Investigate stable failures before editing. Intermittent and incomplete checks need diagnosis.
 4. When authorized to edit the app, repair the component and run chaos_verify_exploration with the baseline directory in this server session. Across restarts use frontend-chaos explore MATRIX.json --baseline=.frontend-chaos/explore-ID with the same local origin. Never substitute an easier plan.
 5. Require verified:true before claiming a fix. Show before/after evidence and any regressions. Run the standalone Playwright test against both revisions before promoting it into the project's test suite. Review fixtures and screenshot masks for private information.
+
+## Reading repeated evidence
+
+Keep maxControlIssues strict unless the user wants advisory findings excluded from the budget. For that policy add minSeverity "error" to expect. Report controls.confirmed separately from advisoryObservations and the case verdict. Preserve required controls and inspect variation and reproduction.explanation before claiming a repair. For mixed tRPC reads inspect isolation for the forwarded count, zero-based index, procedureStatus, transportStatus and retryInputMatched. Check masks across recycled rows and both comparison panels before sharing.

@@ -235,6 +235,7 @@ export function measureControls(
     measured: Box;
     horizontal?: Horizontal;
     sidebar?: { width: number; remaining: number; share: number };
+    advisory?: string;
     peer?: boolean;
     receiverPath?: string;
     measuredBlocker?: Box;
@@ -937,8 +938,31 @@ export function measureControls(
         skip("decorative input edge candidate");
         continue;
       }
-      const confidence = bad || center || peer ? "high" : "medium";
+      // A wide row wrapper can extend a few pixels beyond its clip.
+      // Its nested buttons still receive their own independent probes.
+      const minorEdge =
+        issue === "partially-visible" &&
+        row &&
+        el.matches('a[href],[role="link"]') &&
+        !sidebar &&
+        !receiver &&
+        !center &&
+        !miss &&
+        samples >= 40 &&
+        css.pointerEvents !== "none" &&
+        visibleArea / area >= 0.98 &&
+        rect.width -
+          (Math.min(rect.right, view.r) - Math.max(rect.left, view.l)) <=
+          12 &&
+        rect.height -
+          (Math.min(rect.bottom, view.b) - Math.max(rect.top, view.t)) <=
+          2;
+      const confidence =
+        !minorEdge && (bad || center || peer) ? "high" : "medium";
       const problem: Problem = {
+        advisory: minorEdge
+          ? "Minor row edge clipping with clear hit samples"
+          : undefined,
         component,
         rowIndex,
         peer,

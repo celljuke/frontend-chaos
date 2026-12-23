@@ -21,7 +21,13 @@ import {
 } from "../../dist/packages/reporter/src/index.js";
 import { planScan } from "../../dist/packages/core/src/index.js";
 import { matchRead } from "../../dist/packages/reporter/src/recovery.js";
-import { storeSession, logout } from "../../dist/packages/cli/src/login.js";
+import {
+  storeSession,
+  logout,
+  verifyLogin,
+  checkAnonymous,
+  loginCheck,
+} from "../../dist/packages/cli/src/login.js";
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "fc-scan-"));
@@ -99,6 +105,11 @@ test("exact operation matching handles changed batch positions and inputs", () =
 });
 async function app(t) {
   const server = createServer((req, res) => {
+    if (req.url === "/expired") {
+      res.writeHead(302, { location: "/sign-in?token=sensitive" });
+      res.end();
+      return;
+    }
     if (req.url === "/redirect") {
       res.writeHead(302, { location: "/" });
       res.end();
@@ -313,3 +324,64 @@ test("highlights new clipping, masks private text and compares a repaired page",
     scan(browser, project, { ...input, path: "/other" }, before.dir),
   ).rejects.toThrow(/same origin/);
 });
+
+test("automatic login only accepts a local protected target and marker", () => {
+  expect(() =>
+    loginCheck("http://localhost", "/signin", "//external", ".loaded"),
+  ).toThrow(/protected path/);
+  expect(() => loginCheck("http://localhost", "/signin", "/private")).toThrow(
+    /--ready/,
+  );
+  expect(() => planScan({ path: "/", windowScreenshots: true })).toThrow(
+    /virtualized/,
+  );
+});
+test("automatic login verifies a stalled sign-in and preserves state on failure", async (t) => {
+  const { browser, origin } = await app(t);
+  const { cwd } = fixture(t);
+  const old = process.cwd();
+  try {
+    process.chdir(cwd);
+    const check = loginCheck(origin, "/signin", "/private", ".loaded");
+    await expect(
+      checkAnonymous(browser, { origin }, { ...check, target: "/" }),
+    ).rejects.toThrow(/before sign-in/);
+    await checkAnonymous(browser, { origin }, check);
+    const page = await createLoginPage(browser, { origin });
+    await page.goto(origin + "/signin");
+    const saving = verifyLogin(browser, page, { origin }, check, true, 15000);
+    await page.evaluate(async () => {
+      document.body.textContent = "Signing in";
+      await fetch("/signin", { method: "POST", body: "login" });
+    });
+    await saving;
+    expect(page.url()).toBe(origin + "/signin");
+    expect(loginCheck(origin, "/signin")).toEqual(check);
+    expect(
+      loginCheck(origin, "/signin", undefined, undefined, true),
+    ).toBeUndefined();
+    expect(loginCheck(origin, "/other")).toBeUndefined();
+    const file = ".frontend-chaos/session/state.json";
+    const saved = readFileSync(file, "utf8");
+    const report = await scan(
+      browser,
+      { origin },
+      { path: "/expired", auth: true, ready: ".loaded", profiles: ["desktop"] },
+    );
+    expect(report.rows[0].detail).toContain("may have expired");
+    expect(report.rows[0].detail).not.toContain("sensitive");
+    const failed = await createLoginPage(browser, { origin });
+    await failed.goto(origin + "/signin");
+    await failed.evaluate(() => {
+      localStorage.setItem("guest", "yes");
+    });
+    const retry = verifyLogin(browser, failed, { origin }, check, true, 1200);
+    await failed.evaluate(() =>
+      fetch("/signin", { method: "POST", body: "wrong" }).then((r) => r.text()),
+    );
+    await expect(retry).rejects.toThrow(/not saved/);
+    expect(readFileSync(file, "utf8")).toBe(saved);
+  } finally {
+    process.chdir(old);
+  }
+}, 30000);

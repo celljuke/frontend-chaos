@@ -113,10 +113,17 @@ test("later virtual windows retain full metrics and repeated failures", async (t
     profiles: ["desktop"],
     repeat: 2,
     virtualized: true,
+    windowScreenshots: true,
     controlsOnly: true,
   });
   const row = r.rows[0],
     w = row.windowFiles.find((f) => f.index === 1);
+  for (const window of row.windowFiles) {
+    expect(readFileSync(join(r.dir, window.image)).length).toBeGreaterThan(50);
+    expect(readFileSync(join(r.dir, "report.html"), "utf8")).toContain(
+      window.image,
+    );
+  }
   expect(row.windowFiles.some((f) => f.attempt === 2)).toBe(true);
   const raw = JSON.parse(readFileSync(join(r.dir, w.file), "utf8"));
   expect(raw.geometry.problems).toHaveLength(9);
@@ -164,4 +171,30 @@ test("successful retries distinguish transient alerts, generic alerts and persis
     status: "review",
     recovery: "persistent-alert",
   });
+}, 30000);
+
+test("desktop captures mask recycled assignees even in clean windows", async (t) => {
+  const { browser, project } = await setup(
+    t,
+    () => `<style>body{margin:0}span{display:block;width:22px;height:22px;background:lime}</style>
+ <main style="height:120px;overflow:auto"><div style="height:500px"><div id="item" data-index="0" style="position:sticky;top:0"><span data-assignee>AB</span><span class="name">AB</span></div></div></main>
+ <script>const root=document.querySelector("main");root.onscroll=()=>{item.dataset.index=String(root.scrollTop);item.firstChild.textContent="CD"}</script>`,
+  );
+  const report = await scan(browser, project, {
+    path: "/",
+    profiles: ["desktop"],
+    virtualized: true,
+    screenshot: true,
+    windowScreenshots: true,
+    mask: [".name"],
+  });
+  const windows = report.rows[0].windowFiles;
+  expect(windows.length).toBeGreaterThan(1);
+  for (const w of windows) {
+    const img = PNG.sync.read(readFileSync(join(report.dir, w.image)));
+    for (const y of [10, 32]) {
+      const offset = 4 * (y * img.width + 10);
+      expect([...img.data.subarray(offset, offset + 3)]).toEqual([255, 0, 255]);
+    }
+  }
 }, 30000);

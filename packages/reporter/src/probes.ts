@@ -183,7 +183,7 @@ export async function virtualAudit(
       end: boolean;
     },
     geometry: ReturnType<typeof measureControls>,
-  ) => void,
+  ) => Promise<void> | void,
 ) {
   const setup = await page.evaluateHandle(() => {
     const item = [
@@ -257,7 +257,7 @@ export async function virtualAudit(
           issues.add("Possible blank gap");
       });
       const geometry = await page.evaluate(measureControls, true);
-      onWindow?.(i, frame, geometry);
+      await onWindow?.(i, frame, geometry);
       for (const msg of geometry.errors) issues.add(msg);
       if (frame.end) break;
     }

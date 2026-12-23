@@ -59,20 +59,21 @@ export async function workflow(command: string, args: string[]) {
     const [key, ...parts] = arg.slice(2).split("=");
     const bool =
       command === "login"
-        ? ["replace"]
+        ? ["replace", "manual"]
         : [
             "auth",
             "screenshot",
             "screenshots",
             "keyboard",
             "virtualized",
+            "window-screenshots",
             "controls-only",
             "json",
             "plan",
           ];
     const values =
       command === "login"
-        ? ["origin", "ready"]
+        ? ["origin", "ready", "verify"]
         : [
             "origin",
             "ready",
@@ -133,7 +134,14 @@ export async function workflow(command: string, args: string[]) {
   const path = route ?? current?.startPath ?? "/";
   if (command === "login") {
     if (masks.length) throw Error("login does not accept masks");
-    return login(config, path, flags.has("replace"), opt("ready"));
+    return login(
+      config,
+      path,
+      flags.has("replace"),
+      opt("ready"),
+      opt("verify"),
+      flags.has("manual"),
+    );
   }
   if (
     opt("from") &&
@@ -171,6 +179,7 @@ export async function workflow(command: string, args: string[]) {
         repeat: opt("repeat") ? Number(opt("repeat")) : undefined,
         keyboard: flags.has("keyboard"),
         virtualized: flags.has("virtualized"),
+        windowScreenshots: flags.has("window-screenshots") || undefined,
         controlsOnly: flags.has("controls-only"),
         maxRows: opt("max-rows") ? Number(opt("max-rows")) : undefined,
         fault: opt("fault"),

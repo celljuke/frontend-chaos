@@ -47,6 +47,7 @@ export type Row = {
     index: number;
     attempt: number;
     map?: string;
+    image?: string;
   }[];
   trpcReads?: string[];
   recovery?: string;
@@ -229,6 +230,11 @@ async function attempt(
     if (!response?.ok()) {
       row.detail =
         "Page returned HTTP " + (response?.status() ?? "unknown") + ".";
+      if (response?.status() === 401)
+        row.detail +=
+          " Sign in or refresh the session with frontend-chaos login --replace.";
+      if (response?.status() === 403)
+        row.detail += " Check the account permissions for this route.";
       return { row };
     }
     row.detail =
@@ -405,7 +411,7 @@ async function attempt(
       row.list = await virtualAudit(
         page,
         input.maxRows ?? 50,
-        (index, frame, geometry) => {
+        async (index, frame, geometry) => {
           const stem = captureName + "-window-" + index;
           const file = stem + ".json";
           save(join(dir, file), JSON.stringify({ frame, geometry }));
@@ -416,8 +422,16 @@ async function attempt(
               join(dir, map),
               windowMap(row.width, row.height ?? 800, geometry, font!),
             );
+          const image = input.windowScreenshots
+            ? await picture(page, dir, stem + "-capture", input).catch(() => {
+                row.detail =
+                  "Window capture failed. Check that masks match every mounted window.";
+                throw Error("capture");
+              })
+            : undefined;
           files.push({
             file,
+            image,
             map,
             offset: frame.offset,
             index,
@@ -487,7 +501,11 @@ async function attempt(
       row.detail = "Review readiness, focus or list evidence.";
     return { row, points };
   } catch {
-    if (navigationHint(page)) row.detail = navigationHint(page)!;
+    if (navigationHint(page)) {
+      row.detail = navigationHint(page)!;
+      if (row.detail.startsWith("Redirect blocked"))
+        row.readiness = { reason: "redirect", matches: 0, timeoutMs: timeout };
+    }
     if (row.injected) row.detail = "Fault injected. " + row.detail;
     return { row };
   } finally {

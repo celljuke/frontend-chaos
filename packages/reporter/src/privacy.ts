@@ -2,6 +2,7 @@
 export const privateElements = [
   // Live locators resolve against every mounted window, including recycled rows.
   ':is([data-index],[data-chaos-row],[aria-rowindex],[role="row"],tr,li,[role="listitem"]) :is(img,svg image,canvas,[data-avatar],[class*="avatar" i],[style*="background" i][style*="url(" i])',
+  ':is([data-index],[data-chaos-row],[aria-rowindex],[role="row"],tr,li,[role="listitem"]) :is([data-assignee],[aria-label*="assignee" i],[data-testid*="assignee" i],[data-testid*="avatar" i],[class*="assignee" i],svg.lucide-user,svg.lucide-user-round)',
   "input",
   "textarea",
   "[contenteditable=true]",

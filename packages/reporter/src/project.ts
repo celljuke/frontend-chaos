@@ -176,6 +176,8 @@ function explain(error: unknown) {
     return "Connection refused. Start the development server and check the port.";
   if (/CERT|TLS|SSL|ISSUER|SELF_SIGNED/.test(code))
     return "TLS verification failed. Check HTTPS, the hostname and caFile.";
+  if (error instanceof Error && error.message === "Login redirect")
+    return "Redirect blocked. The app requested sign-in. Your session may have expired. Run frontend-chaos login --replace and retry.";
   if (error instanceof Error && error.message === "Redirect refused")
     return "Redirect blocked. Choose a direct route or refresh the test session.";
   if (error instanceof Error && error.name === "AbortError")
@@ -243,7 +245,16 @@ async function localResponse(
         const status = res.statusCode ?? 502;
         if (status >= 300 && status < 400 && status !== 304) {
           res.resume();
-          fail(Error("Redirect refused"));
+          const location = res.headers.location;
+          const dest =
+            location && URL.canParse(location, url)
+              ? new URL(location, url)
+              : undefined;
+          const login =
+            target.storageState &&
+            dest?.origin === target.origin &&
+            /\/(?:sign-?in|login)(?:\/|$)/i.test(dest.pathname);
+          fail(Error(login ? "Login redirect" : "Redirect refused"));
           return;
         }
         const chunks: Buffer[] = [];
@@ -283,12 +294,20 @@ export const createLocalPage = (browser: Browser, config: ProjectConfig) =>
 // Only the explicit, interactive login command may submit same-origin forms.
 export const createLoginPage = (browser: Browser, config: ProjectConfig) =>
   openPage(browser, { ...config, storageState: undefined }, true);
+export const createVerificationPage = (
+  browser: Browser,
+  config: ProjectConfig,
+  snapshot?: State,
+) => openPage(browser, { ...config, storageState: undefined }, false, snapshot);
 async function openPage(
   browser: Browser,
   config: ProjectConfig,
   interactive: boolean,
+  snapshot?: State,
 ) {
   const target = await verifyProject(config);
+  if (snapshot)
+    target.storageState = scopedState(snapshot, new URL(target.origin));
   const page = await browser.newPage({
     serviceWorkers: "block",
     storageState: target.storageState,

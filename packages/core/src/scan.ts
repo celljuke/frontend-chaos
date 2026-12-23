@@ -19,6 +19,7 @@ export const scanShape = {
     })
     .optional(),
   virtualized: z.boolean().optional(),
+  windowScreenshots: z.boolean().optional(),
   maxRows: z.number().int().min(1).max(500).optional(),
   controlsOnly: z.boolean().optional(),
   loading: selector.optional(),
@@ -88,6 +89,13 @@ export const scanShape = {
 };
 export const scanSchema = z.strictObject(scanShape).superRefine((v, ctx) => {
   const error = (message: string) => ctx.addIssue({ code: "custom", message });
+  if (
+    v.windowScreenshots &&
+    (!v.virtualized || !(v.screenshot || v.controlsOnly))
+  )
+    error(
+      "windowScreenshots requires virtualized and screenshot or controlsOnly.",
+    );
   if ([v.trpc, v.graphql, v.api].filter(Boolean).length > 1)
     error("Choose one of trpc, graphql or api per scan.");
   if (

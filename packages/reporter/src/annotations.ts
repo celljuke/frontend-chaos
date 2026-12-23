@@ -215,12 +215,7 @@ export function caption(img: PNG, g: Geometry, font: Font, only?: number) {
       short(p.name) +
       (p.rowIndex === undefined ? "" : "  /  Row " + p.rowIndex) +
       (p.windowIndex === undefined ? "" : "  /  Window " + p.windowIndex);
-    add(
-      title +
-        (p.confidence === "medium" ? " / Advisory" : "") +
-        (!p.rect ? " / Off view" : ""),
-      white,
-    );
+    add(title + (p.confidence === "medium" ? " / Advisory" : ""), white);
     if (p.advisory) add(p.advisory, muted, 24);
     if (p.receiver)
       add(

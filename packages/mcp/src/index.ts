@@ -51,7 +51,7 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "1.0.0-rc.3" },
+    { name: "frontend-chaos", version: "1.0.0" },
     {
       instructions:
         "Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -425,6 +425,7 @@ export async function start() {
             "closeup",
             "paired-closeup",
             "window",
+            "window-capture",
             "comparison",
             "original",
             "before",
@@ -441,6 +442,9 @@ export async function start() {
         row &&
         {
           annotated: row.annotated,
+          "window-capture": row.windowFiles?.find(
+            (w) => w.attempt === attempt && w.index === index,
+          )?.image,
           window: row.windowFiles?.find(
             (w) => w.attempt === attempt && w.index === index,
           )?.map,
@@ -486,7 +490,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "1.0.0-rc.3",
+      version: "1.0.0",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),

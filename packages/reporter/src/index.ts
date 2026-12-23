@@ -7,6 +7,7 @@ import {
 export {
   readProject,
   createLoginPage,
+  createVerificationPage,
   scopedState,
   detectNext,
   navigationHint,

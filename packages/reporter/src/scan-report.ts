@@ -296,6 +296,9 @@ function interaction(row: Row) {
               'px <a href="' +
               escape(w.file) +
               '">Geometry</a>' +
+              (w.image
+                ? ' · <a href="' + escape(w.image) + '">Window capture</a>'
+                : "") +
               (w.map
                 ? ' · <a href="' + escape(w.map) + '">Annotated map</a>'
                 : "") +

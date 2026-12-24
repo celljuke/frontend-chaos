@@ -9,13 +9,13 @@ import {
 import { join, basename, dirname } from "node:path";
 import {
   scan,
+  launchBrowser,
   readProject,
   readableScan,
   save,
   json,
 } from "@frontend-chaos/reporter";
 import { scanProgress } from "./scan.js";
-import { chromium } from "playwright";
 
 export function changedRoutes() {
   const git = (...args: string[]) =>
@@ -227,7 +227,7 @@ export async function review(cmd: string, args: string[]) {
   };
   const state = args.find((a) => a.startsWith("--storage-state="))?.slice(16);
   if (state) config.storageState = state;
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   try {
     const result = await scan(browser, config, raw, dir, scanProgress);
     console.log(readableScan(result));

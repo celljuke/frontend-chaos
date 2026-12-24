@@ -12,14 +12,20 @@ Use it from the terminal, or let Claude Code, Cursor or Codex run it. It runs on
 
 ## See it catch a bug
 
-You need Node 22.13 or newer, but no app of your own. In an empty folder, install the test browser and start the demo page.
+You need Node 22.13 or newer, but no app of your own. For a quick first look, install the test browser in an empty folder and run the demo. It plants one bug, an old search answer that replaces the new one, and shows how it gets caught.
 
 ```sh
 npx playwright@1.58.2 install chromium
+npx frontend-chaos demo
+```
+
+To see a covered button like the one above, start the demo pages.
+
+```sh
 npx frontend-chaos serve
 ```
 
-In a second terminal, scan a page with a bug in it.
+In a second terminal, scan a page with that bug in it.
 
 ```sh
 npx frontend-chaos scan /lab/actions/broken --origin=http://127.0.0.1:4173 --depth=quick

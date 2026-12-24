@@ -4,10 +4,10 @@ import { explore } from "@frontend-chaos/core";
 import { readFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
 import { serve } from "@frontend-chaos/playground";
 import {
   execute,
+  launchBrowser,
   readProject,
   verifyProject,
   compare,
@@ -26,7 +26,7 @@ const [command, arg, extra] = args.filter((a) => !a.startsWith("--"));
 const usage = `frontend-chaos verify [PATH...] [--base=REF] [--ready=SELECTOR] [--error-marker=SELECTOR] [--loading=SELECTOR] [--auth] [--optional-read=PATH] [--scenario=FILE]
   [--checklist=FILE] [--max-pages=N] [--max-reads=N] [--from=FILE] [--origin=URL] [--storage-state=FILE] [--plan] [--json] | verify verify-ID
 frontend-chaos checklist [show|approve] [FILE]
-frontend-chaos demo | serve | init [--cursor-mode=natural|explicit|automatic] [--stop-hook=on|off] [--app=apps/web] [--write-config] [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
+frontend-chaos demo [--json] | serve | init [--cursor-mode=natural|explicit|automatic] [--stop-hook=on|off] [--app=apps/web] [--write-config] [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp
 frontend-chaos login [PATH] [--replace] [--verify=PROTECTED_PATH --ready=SELECTOR | --manual] | logout
 frontend-chaos scan [PATH] [--auth|--storage-state=FILE] [--ready=SELECTOR] [--profiles=desktop,mobile,expand,rtl,zoom] [--widths=auto|320,640,768,820,1024]
   [--trpc=PROCEDURE|--graphql=OPERATION|--api=PATH] [--endpoint=PATH] [--slow=MS] [--expect=SELECTOR --text=VALUE]
@@ -111,7 +111,7 @@ async function main() {
     throw Error("Origin differs from frontend-chaos.config.ts");
   if (!project && !extra && command !== "demo" && command !== "replay")
     throw Error("Supply an origin or create frontend-chaos.config.ts");
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   let server;
   try {
     if (command === "explore") {
@@ -163,9 +163,12 @@ async function main() {
         );
     }
     if (!reports.length) process.exitCode = 2;
-    console.log(
-      json(command === "suite" || demo ? { selection, reports } : reports[0]),
-    );
+    if (demo && !args.includes("--json"))
+      console.log((await import("./demo.js")).readableDemo(reports));
+    else
+      console.log(
+        json(command === "suite" || demo ? { selection, reports } : reports[0]),
+      );
     if (args.includes("--summary") && process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,

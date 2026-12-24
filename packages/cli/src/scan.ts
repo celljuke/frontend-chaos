@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { chromium } from "playwright";
 import { planScan } from "@frontend-chaos/core";
 import {
   scan,
   readableScan,
   json,
+  launchBrowser,
   readProject,
   scanProject,
   type ProjectConfig,
@@ -237,7 +237,7 @@ export async function workflow(command: string, args: string[]) {
     console.error(
       'No images will be saved. screenshots is "off" in frontend-chaos.config.ts.',
     );
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   try {
     const report = await scan(
       browser,

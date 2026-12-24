@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
-import { chromium } from "playwright";
 import type { VerifyInput } from "@frontend-chaos/core";
 import {
   approveChecklist,
@@ -13,6 +12,7 @@ import {
   planVerify,
   readableVerify,
   readChecklist,
+  launchBrowser,
   readProject,
   readResult,
   verifyChange,
@@ -136,7 +136,7 @@ export async function verify(args: string[]) {
       }),
     );
   }
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   try {
     const result = await verifyChange(browser, config, input, {
       previous,

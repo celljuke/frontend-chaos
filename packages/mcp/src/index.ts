@@ -13,7 +13,7 @@ import {
 } from "@frontend-chaos/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { type Browser, type Page, chromium } from "playwright";
+import type { Browser, Page } from "playwright";
 import { z } from "zod/v4";
 import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +51,7 @@ import {
   explainScroll,
   type ProgressHandler,
   scan,
+  launchBrowser,
   readProject,
   verifyProject,
   compare,
@@ -114,7 +115,7 @@ function imageContent(path: string) {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "1.4.0" },
+    { name: "frontend-chaos", version: "1.4.1" },
     {
       instructions:
         "For authorized protected tasks, use chaos_login on login_required. Tell the user to sign in only in the browser, wait with action wait until verified, then retry the same request once. Never request credentials. Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -215,7 +216,7 @@ export async function start() {
   );
   const history = new Map<string, ReturnType<typeof parseScenario>>();
   async function ensure() {
-    return (browser ??= await chromium.launch());
+    return (browser ??= await launchBrowser());
   }
   async function stop() {
     const old = live;
@@ -627,7 +628,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "1.4.0",
+      version: "1.4.1",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),

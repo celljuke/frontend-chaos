@@ -5,7 +5,11 @@ import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { Client as MCPClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { readProject, verifyProject } from "@frontend-chaos/reporter";
+import {
+  installBrowser,
+  readProject,
+  verifyProject,
+} from "@frontend-chaos/reporter";
 import { localOrigin } from "@frontend-chaos/network";
 import {
   all,
@@ -349,12 +353,7 @@ export async function maintain(
     }
     const browser = chromium.executablePath();
     if (existsSync(browser)) add("ok", "Chromium", "Browser executable found");
-    else
-      add(
-        "warn",
-        "Chromium",
-        "Executable missing. Run npx playwright install chromium",
-      );
+    else add("warn", "Chromium", "Executable missing. Run " + installBrowser());
   }
   let targets = 0;
   for (const client of selected) {

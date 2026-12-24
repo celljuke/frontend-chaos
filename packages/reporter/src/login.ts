@@ -8,12 +8,8 @@ import {
 } from "node:fs";
 import { randomUUID } from "node:crypto";
 
-import {
-  chromium,
-  type Browser,
-  type Page,
-  type BrowserContext,
-} from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
+import { launchBrowser } from "./browser.js";
 import {
   createLoginPage,
   createVerificationPage,
@@ -276,7 +272,7 @@ export async function withLoginWindow(
   });
   signal?.throwIfAborted();
   // Keep guest and verification pages out of the user's sign-in window.
-  const verifier = check ? await chromium.launch() : undefined;
+  const verifier = check ? await launchBrowser() : undefined;
   let browser: Browser | undefined;
   const close = () => Promise.all([browser?.close(), verifier?.close()]);
   const cancel = () => {
@@ -289,7 +285,7 @@ export async function withLoginWindow(
       await checkAnonymous(verifier, config, check);
     }
     signal?.throwIfAborted();
-    browser = await chromium.launch({ headless: false });
+    browser = await launchBrowser({ headless: false });
     signal?.throwIfAborted();
     const page = await createLoginPage(browser, config);
     const response = await page

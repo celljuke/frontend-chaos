@@ -2,6 +2,11 @@
 
 Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
 
+## 1.4.1
+
+- **Readable demo.** `npx frontend-chaos demo` prints a short result instead of JSON. Add `--json` for the old output.
+- **Missing browser.** Commands and MCP tools print the command that installs the test browser.
+
 ## 1.4.0
 
 Run `npx frontend-chaos update` after installing, then restart your agent. Some results change.

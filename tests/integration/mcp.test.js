@@ -1,5 +1,6 @@
 import { test, describe, beforeAll, afterAll } from "vitest";
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { serve } from "../../dist/apps/playground/server.js";
@@ -143,6 +144,19 @@ describe("MCP stdio", () => {
         "network_timeline",
       ])
         assert.ok(await call(name, { dir: scan.dir }));
+      // Agents may copy the absolute path from an image line.
+      const absolute = resolve(scan.dir);
+      assert.ok(await call("investigate", { dir: absolute }));
+      const copied = await client.callTool({
+        name: "chaos_evidence",
+        arguments: { dir: absolute, check: "mobile" },
+      });
+      assert.equal(copied.content[1]?.type, "image");
+      const outside = await client.callTool({
+        name: "chaos_investigate",
+        arguments: { dir: resolve("..", scan.dir) },
+      });
+      assert.ok(outside.isError);
       assert.ok(["pass", "review"].includes(scan.status), JSON.stringify(scan));
       const prompt = await client.getPrompt({
         name: "chaos_diagnose",

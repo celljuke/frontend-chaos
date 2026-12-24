@@ -15,7 +15,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { type Browser, type Page, chromium } from "playwright";
 import { z } from "zod/v4";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   startSession,
@@ -87,6 +87,10 @@ const showText = (images: ShownImage[], attached: boolean) =>
         ]),
     ...images.map(imageLine),
   ].join("\n");
+// Image lines show absolute paths, so an agent may pass one back. The result is
+// still checked against the scans of this session.
+const localDir = (dir: string) =>
+  isAbsolute(dir) ? relative(process.cwd(), dir).replaceAll("\\", "/") : dir;
 function imageContent(path: string) {
   if (
     [".frontend-chaos", join(path, ".."), path].some((f) =>
@@ -165,7 +169,7 @@ export async function start() {
     { input: ScanInput; report: Awaited<ReturnType<typeof scan>> }
   >();
   function recent(dir: string) {
-    const result = records.get(dir);
+    const result = records.get(localDir(dir));
     if (!result)
       throw Error("Use a scan from the last ten in this server session");
     return result;
@@ -181,7 +185,7 @@ export async function start() {
       },
     },
     ({ dir }) => {
-      const summary = scans.get(dir);
+      const summary = scans.get(localDir(dir));
       if (!summary)
         throw Error("Use one of the last ten scans in this server session.");
       return {
@@ -400,7 +404,8 @@ export async function start() {
           "Local .frontend-chaos/scan-ID directory, including earlier sessions. Repeat the identical plan.",
         ),
     },
-    ({ compare, ...args }, progress) => executeScan(args, compare, progress),
+    ({ compare, ...args }, progress) =>
+      executeScan(args, compare && localDir(compare), progress),
   );
   tool(
     "fixture",
@@ -508,7 +513,7 @@ export async function start() {
       { dir: id },
       async ({ dir }, progress) => {
         const { input } = recent(dir);
-        return executeScan(input, dir, progress);
+        return executeScan(input, localDir(dir), progress);
       },
     );
   }
@@ -559,7 +564,7 @@ export async function start() {
         }[variant];
       if (!file || !/^[a-z0-9-]+\.png$/.test(file))
         throw Error("Image unavailable. Request screenshots when scanning.");
-      const path = join(dir, file);
+      const path = join(localDir(dir), file);
       return {
         content: [
           { type: "text" as const, text: path },
@@ -659,11 +664,11 @@ export async function start() {
     "Replay a run by its dir from this server process.",
     { dir: id, screenshot: z.boolean().optional() },
     ({ dir, screenshot }) => {
-      if (!history.has(dir))
+      if (!history.has(localDir(dir)))
         throw Error(
           "Unknown run. Use the CLI for saved runs from previous sessions.",
         );
-      return run(history.get(dir), screenshot);
+      return run(history.get(localDir(dir)), screenshot);
     },
   );
   tool(

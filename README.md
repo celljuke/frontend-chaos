@@ -8,7 +8,7 @@ Frontend Chaos opens your local app in a real browser and breaks things on purpo
 
 Use it from the terminal, or let Claude Code, Cursor or Codex run it. It runs on your machine and needs no account or API key.
 
-![Frontend Chaos finds a Menu button covering Change status, then passes after the fix](https://raw.githubusercontent.com/celljuke/frontend-chaos/main/docs/images/demo.gif)
+[![Frontend Chaos finds a Menu button covering Change status, then passes after the fix](https://raw.githubusercontent.com/celljuke/frontend-chaos/main/docs/images/demo.gif)](https://github.com/celljuke/frontend-chaos/releases/download/v1.4.0/frontend-chaos-demo.mp4)
 
 ## See it catch a bug
 

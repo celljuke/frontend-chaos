@@ -86,6 +86,43 @@ export async function readyAssets(limit = 2000) {
   };
 }
 
+// Name the parts of the page that measureControls cannot see.
+export function unmeasuredAreas() {
+  const controls =
+    'button,input,select,textarea,a[href],summary,[role="button"],[tabindex]:not([tabindex="-1"])';
+  const shown = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return (
+      r.width > 1 &&
+      r.height > 1 &&
+      el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    );
+  };
+  const total = { frames: 0, shadowControls: 0 };
+  function visit(root: Document | ShadowRoot, shadow: boolean) {
+    if (shadow)
+      total.shadowControls += [...root.querySelectorAll(controls)].filter(
+        shown,
+      ).length;
+    for (const el of root.querySelectorAll("*")) {
+      if (el instanceof HTMLIFrameElement && shown(el)) {
+        const doc = el.contentDocument;
+        // An opaque frame may contain controls. An empty readable frame does not.
+        if (!doc || [...doc.querySelectorAll(controls)].some(shown))
+          total.frames++;
+      }
+      // Development toolbars are not part of the app.
+      if (
+        el.shadowRoot &&
+        !["nextjs-portal", "astro-dev-toolbar"].includes(el.localName)
+      )
+        visit(el.shadowRoot, true);
+    }
+  }
+  visit(document, false);
+  return total.frames || total.shadowControls ? total : undefined;
+}
+
 export async function focusAudit(
   page: Page,
   activation?: { trigger: string; dialog: string; key: string },

@@ -20,6 +20,9 @@ import {
   peerReads,
   decisions,
   installStreams,
+  observe,
+  observations,
+  allowedOrigins,
 } from "@frontend-chaos/network";
 type Change = { event: string; ms: number; id?: string };
 type Pending = Rule & {
@@ -76,6 +79,12 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     counts = new Map<string, number>(),
     issues: Issue[] = [];
   let measuredControls: string[] | undefined;
+  const watch = observations.get(page) ?? observe(page, base);
+  // Declared error replies are part of the plan. Do not list them as findings.
+  const observed = () => {
+    const { failedResponses: _planned, ...rest } = watch.summary();
+    return rest;
+  };
   const choices = decisions(plan.seed, plan.requests);
   const rules: Pending[] = plan.requests.map((r, i) => ({
     ...r,
@@ -128,7 +137,21 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     const request = route.request(),
       url = request.url(),
       method = request.method();
-    if (!url.startsWith(base + "/")) return route.abort();
+    const block = (reason: "write" | "cross-origin") => {
+      const item = watch.block(request, reason);
+      if (item && item.impact !== "note")
+        record("blocked", item.method + " " + item.target);
+      return route.abort();
+    };
+    if (!url.startsWith(base + "/")) {
+      if (
+        ["GET", "HEAD"].includes(method) &&
+        URL.canParse(url) &&
+        allowedOrigins.get(page)?.has(new URL(url).origin)
+      )
+        return route.fallback();
+      return block("cross-origin");
+    }
     const path = url.slice(base.length);
     const k = key(method, path);
     counts.set(k, (counts.get(k) || 0) + 1);
@@ -161,7 +184,7 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
       unexpected = "Unplanned repeat: " + matching[0].id;
       return route.abort();
     }
-    if (method !== "GET" && method !== "HEAD") return route.abort();
+    if (method !== "GET" && method !== "HEAD") return block("write");
     return route.fallback();
   };
   await page.route("**/*", intercept);
@@ -241,6 +264,7 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
         await page.setViewportSize({ width: s.width, height: s.height });
         break;
       case "stress":
+        watch.pause();
         await page.locator(s.selector).evaluate(stress, s.profile, { timeout });
         await page.evaluate(
           () =>
@@ -485,6 +509,27 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
       }
     }
     if (unexpected && !("count" in expect)) throw Error(unexpected);
+    const seen = observed();
+    if (plan.strict) {
+      const hidden = seen.blocked?.find(
+        (b) =>
+          b.impact === "incomplete" &&
+          !(
+            "count" in expect &&
+            b.method === expect.method &&
+            b.target === expect.url.split("?")[0]
+          ),
+      );
+      if (hidden)
+        throw Error(
+          "Strict scenario blocked an undeclared request: " +
+            hidden.method +
+            " " +
+            hidden.target +
+            ". Declare it under requests.",
+        );
+      if (seen.pageErrors) pass = false;
+    }
     return {
       name: plan.name,
       status: pass ? ("pass" as const) : ("fail" as const),
@@ -504,9 +549,18 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
           }
         : {}),
       requests: summary(),
+      ...seen,
     };
   }
-  return { step, check, summary, close, events, timeline };
+  return {
+    step,
+    check,
+    summary,
+    close,
+    events,
+    timeline,
+    observed,
+  };
 }
 export async function executePlan(
   page: Page,
@@ -540,6 +594,7 @@ export async function executePlan(
       error: e instanceof Error ? e.message : String(e),
       events: session?.events ?? [],
       timeline: session?.timeline ?? [],
+      ...session?.observed(),
     };
   } finally {
     await session?.close();

@@ -1,3 +1,4 @@
+import { coverageSummary } from "./coverage.js";
 import type { Row } from "./scan.js";
 type Geometry = NonNullable<Row["geometry"]>;
 type Probe = Geometry["horizontalChecks"][number];
@@ -229,6 +230,7 @@ export function triage(rows: Row[], skipped = 0) {
       }
     }
   }
+  const coverage = coverageSummary(rows);
   const summary = {
     headline:
       rows.length +
@@ -243,6 +245,8 @@ export function triage(rows: Row[], skipped = 0) {
     variations,
     suppressed,
     network,
+    coverage: coverage.lines,
+    coverageOmitted: coverage.omitted,
     scrollExample,
     actions: actions.slice(0, 3).map((d) => ({
       title: d.title,
@@ -255,15 +259,18 @@ export function triage(rows: Row[], skipped = 0) {
       confirmed: d.confirmed > 0,
     })),
     next:
-      skipped || counts.incomplete
+      coverage.next ??
+      (skipped || counts.incomplete
         ? "Resolve incomplete checks before accepting a fix."
         : defects.length
           ? "Start with " +
             defects[0].examples[0] +
             ". Verify the suspected cause and rerun the same plan."
           : counts.review || counts.confirmed
-            ? "Inspect layout, assertion and network evidence."
-            : "No further issues observed in the sampled checks.",
+            ? "Inspect layout, assertion, runtime and network evidence."
+            : coverage.lines.length
+              ? "No layout issues observed. Review the listed requests and errors."
+              : "No further issues observed in the sampled checks."),
   };
   for (const d of defects)
     if (repeatedTitles.has(d.title)) d.title += " · " + d.cause;

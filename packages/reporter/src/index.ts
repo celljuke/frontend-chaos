@@ -1,5 +1,6 @@
 export * from "./login.js";
 export { checkPath } from "./check-path.js";
+import { observations, observe } from "@frontend-chaos/network";
 import { privateElements } from "./privacy.js";
 import {
   createLocalPage,
@@ -66,23 +67,36 @@ export async function pageFor(
   const base = localOrigin(origin);
   const page = await browser.newPage({ serviceWorkers: "block" });
   const ctx = page.context();
+  const seen = observe(page, base);
+  observations.set(page, seen);
   await ctx.route("**/*", async (route) => {
     const req = route.request();
     if (
       !req.url().startsWith(base + "/") ||
       !["GET", "HEAD"].includes(req.method())
-    )
+    ) {
+      seen.block(
+        req,
+        req.url().startsWith(base + "/") ? "write" : "cross-origin",
+      );
       return route.abort();
+    }
     try {
       const res = await route.fetch({ maxRedirects: 0, timeout: 15000 });
-      if (res.status() >= 300 && res.status() < 400 && res.status() !== 304)
+      if (res.status() >= 300 && res.status() < 400 && res.status() !== 304) {
+        seen.block(req, "redirect");
         return route.abort();
+      }
       await route.fulfill({ response: res });
     } catch {
+      if (!page.isClosed()) seen.block(req, "failed");
       await route.abort().catch(() => {});
     }
   });
-  await ctx.routeWebSocket("**/*", (ws) => ws.close());
+  await ctx.routeWebSocket("**/*", (ws) => {
+    seen.socket(ws.url());
+    return ws.close();
+  });
   return page;
 }
 export async function evidence(page: Page, dir: string, mask: string[]) {

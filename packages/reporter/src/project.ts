@@ -10,7 +10,13 @@ import JSON5 from "json5";
 import type { Browser, BrowserContext, Route, Page } from "playwright";
 import { z } from "zod/v4";
 import { path } from "@frontend-chaos/core";
-import { managedOrigins, peerReads } from "@frontend-chaos/network";
+import {
+  allowedOrigins,
+  managedOrigins,
+  observations,
+  observe,
+  peerReads,
+} from "@frontend-chaos/network";
 
 export const configFile = "frontend-chaos.config.ts";
 const file = z.string().min(1);
@@ -21,6 +27,13 @@ const schema = z.strictObject({
   storageState: file.optional(),
   startPath: path.optional(),
   nextDebug: z.boolean().optional(),
+  // Loopback APIs on another port or hostname. GET and HEAD only.
+  allowOrigins: z.array(file).max(8).optional(),
+  // Blocked requests the page does not need, as a path or origin prefix.
+  ignoreBlocked: z
+    .array(z.string().regex(/^(?:\/|https?:\/\/)/))
+    .max(30)
+    .optional(),
 });
 export type ProjectConfig = z.infer<typeof schema>;
 
@@ -43,7 +56,7 @@ export function readProject(): ProjectConfig | undefined {
     throw Error(
       "Invalid " +
         configFile +
-        " (expected origin, optional app, startPath, caFile, storageState and nextDebug)",
+        " (expected origin, optional app, startPath, caFile, storageState, nextDebug, allowOrigins and ignoreBlocked)",
     );
   return detectNext(result.data);
 }
@@ -138,18 +151,32 @@ export function scopedState(data: State, url: URL): State {
     throw Error("No matching active cookies or origin storage in storageState");
   return result;
 }
-export async function verifyProject(input: ProjectConfig) {
-  const config = schema.parse(input);
-  const url = new URL(config.origin);
+async function resolveOrigin(value: string) {
+  const url = new URL(value);
   if (
     !["http:", "https:"].includes(url.protocol) ||
-    config.origin.replace(/\/$/, "") !== url.origin ||
+    value.replace(/\/$/, "") !== url.origin ||
     url.hostname.endsWith(".")
   )
     throw Error("Use an exact local HTTP or HTTPS origin without a path");
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const addresses = await lookup(host, { all: true });
-  const address = verifyAddresses(addresses.map((a) => a.address));
+  return { url, address: verifyAddresses(addresses.map((a) => a.address)) };
+}
+export async function verifyProject(input: ProjectConfig) {
+  const config = schema.parse(input);
+  const { url, address } = await resolveOrigin(config.origin);
+  // Pin every extra origin to a verified loopback address too.
+  const allowed = new Map<string, string>();
+  for (const value of config.allowOrigins ?? []) {
+    const extra = await resolveOrigin(value).catch(() => {
+      throw Error(
+        "allowOrigins accepts exact loopback origins only. Check " + value,
+      );
+    });
+    if (extra.url.origin !== url.origin)
+      allowed.set(extra.url.origin, extra.address);
+  }
   let ca: string | undefined;
   if (config.caFile) {
     if (url.protocol !== "https:") throw Error("caFile requires HTTPS");
@@ -160,7 +187,7 @@ export async function verifyProject(input: ProjectConfig) {
   const storageState = config.storageState
     ? stateFor(config.storageState, url)
     : undefined;
-  return { origin: url.origin, address, ca, storageState };
+  return { origin: url.origin, address, ca, storageState, allowed };
 }
 type Target = Awaited<ReturnType<typeof verifyProject>>;
 
@@ -184,14 +211,37 @@ function explain(error: unknown) {
     return "Server timed out. Warm the development route and retry.";
   return "Local navigation failed. Verify the server and project origin.";
 }
-async function forward(route: Route, target: Target, interactive: boolean) {
-  const response = await localResponse(
-    route,
-    target,
-    interactive,
-    new URL(route.request().url()),
-  );
-  if (!response) return route.abort();
+async function forward(
+  route: Route,
+  target: Target,
+  interactive: boolean,
+  page: Page,
+) {
+  const request = route.request();
+  const url = new URL(request.url());
+  const seen = observations.get(page);
+  let response;
+  try {
+    response = await localResponse(route, target, interactive, url);
+  } catch (error) {
+    if (!page.isClosed())
+      seen?.block(
+        request,
+        error instanceof Error && /redirect/i.test(error.message)
+          ? "redirect"
+          : "failed",
+      );
+    throw error;
+  }
+  if (!response) {
+    seen?.block(
+      request,
+      url.origin === target.origin || target.allowed.has(url.origin)
+        ? "write"
+        : "cross-origin",
+    );
+    return route.abort();
+  }
   await route.fulfill(response);
 }
 async function localResponse(
@@ -201,13 +251,17 @@ async function localResponse(
   url: URL,
 ) {
   const req = route.request();
+  const own = new URL(req.url()).origin === target.origin;
+  const address = own
+    ? target.address
+    : target.allowed.get(new URL(req.url()).origin);
   if (
-    !req.url().startsWith(target.origin + "/") ||
+    !address ||
     (!["GET", "HEAD"].includes(req.method()) &&
-      !(interactive && req.method() === "POST"))
+      !(own && interactive && req.method() === "POST"))
   )
     return;
-  if (url.origin !== target.origin) return;
+  if (url.origin !== new URL(req.url()).origin) return;
   const headers = await req.allHeaders();
   for (const key of Object.keys(headers))
     if (
@@ -236,9 +290,8 @@ async function localResponse(
         headers,
         ca: target.ca,
         rejectUnauthorized: true,
-        family: isIP(target.address),
-        lookup: (_host, _options, cb) =>
-          cb(null, target.address, isIP(target.address)),
+        family: isIP(address),
+        lookup: (_host, _options, cb) => cb(null, address, isIP(address)),
         signal: AbortSignal.timeout(15000),
       },
       (res) => {
@@ -312,15 +365,20 @@ async function openPage(
     serviceWorkers: "block",
     storageState: target.storageState,
   });
+  observations.set(page, observe(page, target.origin, config.ignoreBlocked));
+  allowedOrigins.set(page, new Set(target.allowed.keys()));
   try {
     await page.context().route("**/*", (route) =>
-      forward(route, target, interactive).catch((error) => {
+      forward(route, target, interactive, page).catch((error) => {
         if (route.request().isNavigationRequest())
           navigationErrors.set(page, explain(error));
         return route.abort().catch(() => {});
       }),
     );
-    await page.context().routeWebSocket("**/*", (ws) => ws.close());
+    await page.context().routeWebSocket("**/*", (ws) => {
+      observations.get(page)?.socket(ws.url());
+      return ws.close();
+    });
     if (config.nextDebug) await allowNextDebug(page, target);
     peerReads.set(page, async (route, url) => {
       const res = await localResponse(route, target, false, url);

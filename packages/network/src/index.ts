@@ -52,3 +52,13 @@ export function installStreams(feeds: Feed[]) {
 // Only pages created with the pinned project transport can use a custom host.
 export const managedOrigins = new WeakMap<import("playwright").Page, string>();
 export { procedures, trpcRead, peerReads } from "./trpc.js";
+export {
+  observe,
+  impactOf,
+  cleanText,
+  observations,
+  allowedOrigins,
+  type Blocked,
+  type FailedResponse,
+  type Observed,
+} from "./observe.js";

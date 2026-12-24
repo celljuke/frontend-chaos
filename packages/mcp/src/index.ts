@@ -109,7 +109,7 @@ function imageContent(path: string) {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "1.3.1" },
+    { name: "frontend-chaos", version: "1.3.2" },
     {
       instructions:
         "For authorized protected tasks, use chaos_login on login_required. Tell the user to sign in only in the browser, wait with action wait until verified, then retry the same request once. Never request credentials. Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -592,7 +592,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "1.3.1",
+      version: "1.3.2",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),

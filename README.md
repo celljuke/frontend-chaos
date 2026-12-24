@@ -123,6 +123,16 @@ When a turn changes UI files, the agent cannot finish until `verify` returns PAS
 
 The hook adds entries to `.claude/settings.json` or `.codex/hooks.json`. It keeps file hashes under `.frontend-chaos/turns` and stores no source text. It is a reminder, not a security boundary, because an agent that can edit files can also edit the hook. If the hook itself fails, the agent is allowed to stop.
 
+## Upgrading to 1.3.2
+
+Run `npx frontend-chaos update` after installing, then restart your agent. If it says that the MCP server is missing, run the `init` command it prints.
+
+- **Smaller scan results.** `chaos_scan` used to return so much text that Claude Code could save it to a file and hide the image lines from the agent. Results now stay within 40,000 characters. Full evidence is in the local report and in `chaos_investigate`.
+- **Image lines come first.** If your own code reads MCP results, `content[0]` can now be image lines instead of JSON. Look for the text item that holds JSON.
+- **Hidden alerts.** Empty alerts and alerts only for screen readers no longer count as visible errors. Name one as `errorMarker` to check it.
+- **Login.** A login that times out now says what was missing, such as the sign-in or the ready marker.
+- **Paths.** Scan tools and `chaos_replay` accept the absolute path of a scan or run from the same session.
+
 ## Upgrading to 1.3.0
 
 Run `npx frontend-chaos update` after installing, then restart your agent. Some results change.

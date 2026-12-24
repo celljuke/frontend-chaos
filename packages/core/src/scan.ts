@@ -82,6 +82,10 @@ export const scanShape = {
   graphql: operation.optional(),
   api: path.optional(),
   endpoint: path.optional(),
+  // A loopback API listed in allowOrigins, and query keys that change per load.
+  apiOrigin: z.string().url().optional(),
+  ignoreQuery: z.array(z.string().min(1).max(200)).max(20).optional(),
+  networkOnly: z.boolean().optional(),
   slowMs: z.number().int().min(1).max(10000).optional(),
   timeoutMs: z.number().int().min(250).max(30000).optional(),
   expect: selector.optional(),
@@ -107,6 +111,10 @@ export const scanSchema = z.strictObject(scanShape).superRefine((v, ctx) => {
     error(
       "Dialog activation requires keyboard and an anonymous synthetic fixture.",
     );
+  if ((v.apiOrigin || v.ignoreQuery) && !v.api)
+    error("apiOrigin and ignoreQuery require api.");
+  if (v.networkOnly && !(v.trpc || v.graphql || v.api))
+    error("networkOnly requires a read operation.");
   if (v.endpoint && !(v.graphql || v.trpc))
     error("endpoint requires trpc or graphql.");
   if (v.endpoint?.includes("?"))
@@ -189,7 +197,7 @@ export function planScan(raw: unknown) {
     input,
     automatic,
     checks: [
-      ...checks,
+      ...(input.networkOnly ? [] : checks),
       ...(input.slowMs
         ? [{ name: "slow" as const, width: 1280, stress: undefined }]
         : []),

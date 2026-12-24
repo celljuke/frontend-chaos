@@ -254,6 +254,18 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
       case "click":
         await page.locator(s.selector).click({ timeout });
         break;
+      case "doubleClick":
+        await page.locator(s.selector).dblclick({ timeout });
+        break;
+      case "hover":
+        await page.locator(s.selector).hover({ timeout });
+        break;
+      case "select":
+        await page.locator(s.selector).selectOption(s.value, { timeout });
+        break;
+      case "reload":
+        await page.reload({ waitUntil: "domcontentloaded", timeout });
+        break;
       case "fill":
         await page.locator(s.selector).fill(s.value, { timeout });
         break;
@@ -435,7 +447,9 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
             ? s.selector
             : "ids" in s
               ? s.ids.join(",")
-              : s.width),
+              : "width" in s
+                ? s.width
+                : ""),
     );
     record(s.op, "id" in s ? s.id : undefined);
   }
@@ -444,6 +458,17 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     if ("count" in expect) {
       expected = expect.count;
       actual = counts.get(key(expect.method, expect.url)) ?? 0;
+      pass = actual === expected;
+    } else if ("visible" in expect) {
+      expected = expect.visible;
+      const target = page.locator(expect.selector).filter({ visible: true });
+      actual = await target
+        .first()
+        .waitFor({ state: expected ? "visible" : "hidden", timeout })
+        .then(
+          () => expect.visible,
+          () => !expect.visible,
+        );
       pass = actual === expected;
     } else {
       const target = page.locator(expect.selector);
@@ -560,6 +585,7 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     events,
     timeline,
     observed,
+    count: (method: string, url: string) => counts.get(key(method, url)) ?? 0,
   };
 }
 export async function executePlan(
@@ -581,12 +607,22 @@ export async function executePlan(
             ? step.selector
             : "ids" in step
               ? step.ids.join(",")
-              : step.width);
+              : "width" in step
+                ? step.width
+                : "");
       await session.step(step);
     }
     stage = "assert";
     return await session.check(plan.expect);
   } catch (e) {
+    // Extra requests already prove the failure, even if a later step got stuck.
+    const { expect } = plan;
+    if (
+      session &&
+      "count" in expect &&
+      session.count(expect.method, expect.url) > expect.count
+    )
+      return await session.check(expect);
     return {
       name: plan.name,
       status: "error" as const,

@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { serve } from "../../dist/apps/playground/server.js";
+// Image lines for the person come before the data.
+const data = (r) =>
+  JSON.parse(
+    r.content.find((c) => c.text?.startsWith("{") || c.text?.startsWith("["))
+      .text,
+  );
+
 describe("MCP stdio", () => {
   let server;
   const wire = [];
@@ -30,7 +37,7 @@ describe("MCP stdio", () => {
   const call = async (name, args = {}) => {
     const r = await client.callTool({ name: "chaos_" + name, arguments: args });
     assert.ok(!r.isError, r.content[0].text);
-    return JSON.parse(r.content[0].text);
+    return data(r);
   };
   test("discovery, validation and export", async () => {
     const tools = (await client.listTools()).tools;
@@ -109,7 +116,7 @@ describe("MCP stdio", () => {
         { onprogress: (p) => updates.push(p) },
       );
       assert.ok(!reply.isError, reply.content[0].text);
-      const scan = JSON.parse(reply.content[0].text);
+      const scan = data(reply);
       assert.equal(wire.at(-1), "reply");
       assert.ok(
         wire.at(-2)?.includes("finished") && wire.at(-2)?.includes(scan.dir),
@@ -157,7 +164,7 @@ describe("MCP stdio", () => {
         })
         .finally(() => restarted.close());
       assert.ok(!response.isError, response.content[0].text);
-      const again = JSON.parse(response.content[0].text);
+      const again = data(response);
       assert.match(again.rows[0].comparison, /retained/);
     }
     assert.ok(

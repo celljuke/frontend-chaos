@@ -64,6 +64,7 @@ import {
   save,
   spec,
 } from "@frontend-chaos/reporter";
+import { scanResult, fitChecks } from "./scan-result.js";
 
 const screenshotsOff =
   'Images are disabled. screenshots is "off" in frontend-chaos.config.ts.';
@@ -295,8 +296,7 @@ export async function start() {
             result instanceof WithImages ? result : new WithImages(result, []);
           return {
             content: [
-              { type: "text", text: json(value) },
-              ...files.map(imageContent),
+              // First, so the lines survive if a client shortens the result.
               ...(show.length
                 ? [
                     {
@@ -305,6 +305,8 @@ export async function start() {
                     },
                   ]
                 : []),
+              { type: "text", text: JSON.stringify(value) },
+              ...files.map(imageContent),
             ],
           };
         } catch (err) {
@@ -373,9 +375,7 @@ export async function start() {
     // A signed-in page can show real data, so send its images only on request.
     const signedIn = input.auth || project?.storageState;
     const images = signedIn && !input.screenshot ? [] : closeups(report);
-    // Keep the full evidence local even for pages with hundreds of groups.
-    const value = {
-      ...report,
+    const value = scanResult(report, {
       ...(images.length ? { attachedImages: images } : {}),
       ...(input.auth &&
       report.rows.some(
@@ -385,36 +385,7 @@ export async function start() {
       )
         ? { authentication: loginRequired("sign-in-required") }
         : {}),
-      controlGroups: report.controlGroups?.slice(0, 20),
-      defects: report.defects?.slice(0, 10),
-      totalDefects: report.defects?.length,
-      totalControlGroups: report.controlGroups?.length,
-      stopped: report.stopped,
-      rows: report.rows.map((row) => ({
-        ...row,
-        list: row.list && {
-          ...row.list,
-          issues: row.list.issues.slice(0, 10),
-          totalIssues: row.list.issues.length,
-        },
-        totalWindowFiles: row.windowFiles?.length,
-        windowFiles: row.windowFiles?.slice(0, 3),
-        geometry: row.geometry
-          ? {
-              counts: row.geometry.counts,
-              suppressed: row.geometry.suppressed,
-              scrollable: row.geometry.scrollable,
-              problems: row.geometry.problems.slice(0, 5),
-              errors: row.geometry.errors.slice(0, 10),
-              totalErrors: row.geometry.errors.length,
-            }
-          : undefined,
-        findings: row.findings?.slice(0, 10),
-        missing: row.missing?.slice(0, 10),
-        omitted: Math.max(0, (row.findings?.length ?? 0) - 10),
-        omittedMissing: Math.max(0, (row.missing?.length ?? 0) - 10),
-      })),
-    };
+    });
     return new WithImages(value, images, scanImages(report, input.screenshot));
   }
   tool(
@@ -475,7 +446,7 @@ export async function start() {
             transitions: report.transitions,
             widths: report.rows.map((r) => r.width),
           };
-        return report.rows
+        const checks = report.rows
           .filter((r) => !check || r.name === check)
           .map((r) => {
             const g = r.geometry;
@@ -519,6 +490,7 @@ export async function start() {
                 name === "investigate" ? r.findings?.slice(0, 5) : undefined,
             };
           });
+        return fitChecks(checks);
       },
     );
   }

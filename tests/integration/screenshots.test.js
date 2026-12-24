@@ -284,10 +284,10 @@ test("agents receive close-ups of confirmed defects unless images are off", asyn
   configure({});
   await session(async (call) => {
     const bad = await call("scan", { path: "/", depth: "quick" });
-    expect(types(bad)).toEqual(["text", "image", "text"]);
-    expect(JSON.parse(bad.content[0].text).attachedImages).toHaveLength(1);
+    expect(types(bad)).toEqual(["text", "text", "image"]);
+    expect(JSON.parse(bad.content[1].text).attachedImages).toHaveLength(1);
     // The person sees images only through absolute paths in the answer.
-    const lines = bad.content[2].text.match(/^!\[.*$/gm);
+    const lines = bad.content[0].text.match(/^!\[.*$/gm);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("-annotated.png");
     expect(lines[1]).toContain("Save blocked by");
@@ -301,7 +301,7 @@ test("agents receive close-ups of confirmed defects unless images are off", asyn
       expect: { selector: "button", text: "Other" },
     };
     const failed = await call("run", { scenario });
-    expect(failed.content.at(-1).text).toContain("/screen.png)");
+    expect(failed.content[0].text).toContain("/screen.png)");
     expect(types(await call("scan", { path: "/ok", depth: "quick" }))).toEqual([
       "text",
     ]);
@@ -335,8 +335,8 @@ test("agents receive close-ups of confirmed defects unless images are off", asyn
       ready: "main",
     });
     expect(types(bad)).toEqual(["text", "text"]);
-    expect(bad.content[1].text).toContain("were not sent");
-    expect(bad.content[1].text.match(/^!\[/gm)).toHaveLength(2);
+    expect(bad.content[0].text).toContain("were not sent");
+    expect(bad.content[0].text.match(/^!\[/gm)).toHaveLength(2);
   });
   configure({ screenshots: "off" });
   await session(async (call) => {

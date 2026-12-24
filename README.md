@@ -323,7 +323,7 @@ The JSON summary gives check counts, skipped and intermittent checks, network ou
 - **Review one suspected cause at a time.** The HTML and JSON reports group related control observations across widths and rows by component, failure type and likely cause. Repeated high-confidence evidence ranks first. Each candidate includes a suggested fix and examples. Use the detailed groups to check whether one change really addresses all observations.
 - **Read the image directly.** The numbered key below each annotated image describes up to six findings. Overlap measures shared area. Blocked hits measure sampled pointer positions. A fully overlapping control can still receive input. Raw screenshots still need masks for sensitive content.
 - **Check scrolling.** Open the horizontal probes to see which containers moved. The scanner restores each offset in turn to check whether that movement was necessary with the others held fixed. A reachable control may still require sideways scrolling.
-- **Check recovery.** Before the first matching response, the browser remembers visible alerts by node, text and accessible label attribute. The timeline records counts. An unchanged generic alert alone permits a pass after successful recovery. An unchanged explicit `errorMarker` still warrants review. A new or changed alert persisting through follow-up samples warrants review too. Replaced nodes count as new. Timing alone cannot prove that the injected fault caused a message.
+- **Check recovery.** Before the first matching response, the browser remembers visible alerts by node, text and accessible label attribute. Alerts that are empty or only available to screen readers are ignored unless you name one as `errorMarker`. The timeline records counts. An unchanged generic alert alone permits a pass after successful recovery. An unchanged explicit `errorMarker` still warrants review. A new or changed alert persisting through follow-up samples warrants review too. Replaced nodes count as new. Timing alone cannot prove that the injected fault caused a message.
 
 ## Control evidence in 0.11.0
 
@@ -376,7 +376,7 @@ After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_
 
 | MCP tool | Input and purpose |
 | --- | --- |
-| `chaos_investigate`, `chaos_reachability`, `chaos_hit_test` | Pass the scan `dir`, optional `check` name and zero-based `offset` for ten control findings at a time. |
+| `chaos_investigate`, `chaos_reachability`, `chaos_hit_test` | Pass the scan `dir`, optional `check` name and zero-based `offset` for ten control findings at a time. `chaos_scan` returns shortened rows so that agents do not cut the result off. These tools and the local report hold the rest. |
 | `chaos_breakpoints`, `chaos_network_timeline` | Pass `dir` for discovered widths, transitions or observed GET events. |
 | `chaos_keyboard` | Takes a scan plan and adds a bounded focus audit. |
 | `chaos_fixture` | Takes `count`, optional `seed` and a field map. Returns synthetic rows. |

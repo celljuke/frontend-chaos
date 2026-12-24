@@ -67,6 +67,16 @@ Masking has limits. It cannot recognize names, postal addresses or account balan
 
 A plan saved before 1.3.0 may contain `"screenshot": false`. That still means no images. Remove the line to use the project setting.
 
+### What a control name can contain
+
+Reports name controls so that you can find them. A name comes from one of these:
+
+- **The control's label**, if every word is on a fixed list of common interface words such as “alerts”, “priority” or “saved”. Digits and punctuation are left out. This includes labels that people typed, such as a saved filter or folder called “My open cases”. A label with any other word, such as a person or company name, is not used.
+- **Names from the code:** a test id or `name` attribute without digits, the first part of a link's route, or a React component. Component names end in “component”.
+- **A general description**, such as “Menu” or “Action”.
+
+In table and list rows, a label is used only if it matches a short list of actions, such as “Open” or “Assign”. Navigation lists follow the first rule. Names are saved in the local report and included in the tool results your agent reads.
+
 ## Verify a change
 
 `verify` answers one question. Is the change you or your agent just made safe to call done? Start your app, then run
@@ -129,7 +139,7 @@ Run `npx frontend-chaos update` after installing, then restart your agent. Some 
 
 - **Missing error messages.** A scan that names a request (`--api`, `--trpc` or `--graphql`) has a new check, such as `fails-503`. It fails the request until the page stops trying again. If the page then shows no data and no error message, that is a confirmed defect and the scan exits with 1. It was incomplete with no defects before. `verify` uses the same check.
 - **Longer scans.** The new check waits for the last retry. It usually adds 5 to 30 seconds, and it runs twice when it finds a defect.
-- **Control names.** Controls are named by their label when it uses only common interface words, such as “Severity” or “Saved filters”. Other text is kept out of reports. Those controls are named after their test id, route or React component, for example “Filter chip component (button)”. A wrapper and the button inside it are counted once. Start a fresh baseline, because names and counts changed.
+- **Control names.** Controls are named by their label when every word in it is on a fixed list of common interface words, such as “Severity” or “Saved filters”. See [what a control name can contain](#what-a-control-name-can-contain). Other controls are named after their test id, route or React component, for example “Filter chip component (button)”. A wrapper and the button inside it are counted once. Start a fresh baseline, because names and counts changed.
 - **Keyboard warnings.** They name the control. A warning that does not repeat is listed as unstable and is no longer a finding.
 - **Smaller `chaos_investigate` results.** Pass `check` to get the full tab order of one check.
 
@@ -339,7 +349,7 @@ npx frontend-chaos report scan-ID --summary
 
 The JSON summary gives check counts, skipped and intermittent checks, network outcomes, an example of restored reachability when available, and up to three priority actions. In Cursor, Claude Code or Codex, ask the agent to call `chaos_investigate` with `{"dir":".frontend-chaos/scan-ID","summaryOnly":true}` in the same MCP session. This includes ten candidate defects per page. Pass `offset: 10` for the next page. Run a fresh scan for evidence missing from older reports.
 
-- **Start with the affected control.** A label like “Set status (button) · row 7” uses the DOM row index. The scanner matches a fixed vocabulary against accessible labels, text and structural hints. A label is used when all of its words are common interface words. Give an icon button a meaningful accessible name or use a recognized hint such as `data-chaos-control="assignee"`. Unknown actions get a generic name to keep arbitrary app text out of control labels.
+- **Start with the affected control.** A label like “Set status (button) · row 7” uses the DOM row index. The scanner matches a fixed vocabulary against accessible labels, text and structural hints. Give an icon button a meaningful accessible name or use a recognized hint such as `data-chaos-control="assignee"`. Unknown actions get a generic name. See [what a control name can contain](#what-a-control-name-can-contain).
 - **Review one suspected cause at a time.** The HTML and JSON reports group related control observations across widths and rows by component, failure type and likely cause. Repeated high-confidence evidence ranks first. Each candidate includes a suggested fix and examples. Use the detailed groups to check whether one change really addresses all observations.
 - **Read the image directly.** The numbered key below each annotated image describes up to six findings. Overlap measures shared area. Blocked hits measure sampled pointer positions. A fully overlapping control can still receive input. Raw screenshots still need masks for sensitive content.
 - **Check scrolling.** Open the horizontal probes to see which containers moved. The scanner restores each offset in turn to check whether that movement was necessary with the others held fixed. A reachable control may still require sideways scrolling.

@@ -67,9 +67,27 @@ export function measureControls(
     const name = component(el);
     return name && words(name) + " component";
   }
+  // Text as the app wrote it, without what a stress check added.
+  const originals = (
+    window as unknown as Record<
+      symbol,
+      WeakMap<Node, { before: string; after: string }> | undefined
+    >
+  )[Symbol.for("frontend-chaos.original-text")];
+  function textOf(el: Element | null | undefined) {
+    if (!el || !originals) return el?.textContent;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let text = "";
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      const known = originals.get(node);
+      text += known && known.after === node.data ? known.before : node.data;
+    }
+    return text;
+  }
   // Common words in app controls. Words that are also first names are left out.
   const uiWords = new Set(
-    "a about accept access account accounts action actions active activities activity add admin advanced again agent agents alert alerts all analysis analytics and any api app application applications apply approve approved archive archived area arrange article articles as asc ascending asset assets assign assigned assignee assignees at attachments audit author automation automations away back backlog bar basic batch before between billing board boards bookmarks browse bulk by calendar campaign campaigns cancel cart case cases catalog categories category change changes channel channels chart charts chat check checkout choose clear click close closed code collapse collections color column columns comment comments companies company compare complete completed condition config configuration configure confirm connect connections connector connectors contact contacts content copy cost count counts country create created creator critical current custom customer customers customize daily dark dashboard dashboards data database date dates day days default delete deleted delivery deny department desc descending description design detail details detection detections device devices disable disabled discard display docs document documentation documents done down download draft drafts due duplicate duration edit email emails empty enable enabled end endpoint endpoints entities entity entries entry environment environments error errors escalate escalated event events evidence exclude exit expand explore export failed false favorites feature features feed feedback fields file files filter filtered filters find finish first folder folders for forward from full general go graph grid group grouped groups guide guides health help hide high history home hour hours id import in inactive inbox incident incidents include incoming info information insights install integration integrations inventory invite invoice invoices issue issues item items job jobs keys kind knowledge label labels language languages last latest layout learn less level library light like link links list lists live load location locations log logout login logs low mail main manage management manager map maximum media medium member members menu merge message messages metrics minimum minutes missing mode model models monitor monitoring month monthly more move ms my name names navigation network never new newest news next no none not note notes notifications number of off offline oldest on online only open options or order orders organization organizations other outgoing overview owner owners page pages paid panel parent password paste path pause paused payment payments pending people per percent performance period permissions personal phone pin pinned pipeline pipelines plan plans platform play playbook playbooks policies policy popular position posts preferences preview previous print priority private process product products profile progress project projects properties property public publish published quantity queries query queue quick range rate rating read recent records redo refresh region reject rejected related release releases remove rename reopen reorder replace reply report reports request requests reset resolution resolve resolved resource resources response restart restore results resume retry return review reviews risk role roles rule rules run running runs sales save saved schedule scheduled schema score search section security see select selected send sent server servers service services session sessions set settings setup severity share shared shipping show sidebar sign size skip snooze snoozed sort source sources space spam start started state statistics stats status step steps stop storage store subject submit subscribe subscription subscriptions suggestions summary support switch sync system systems table tables tab tabs tag tags target task tasks team teams template templates tenant terminal test tests text theme threat threats ticket tickets time timeline timezone title to today toggle tools top total trash triage trigger triggers true turn type types unassigned undo unread up update updated updates upload upgrade usage use user username users value values vendor verify version versions view viewed views visibility visible warning warnings watch watchlist web webhook webhooks week weekly welcome widget widgets window with workflow workflows workspace workspaces year yes yesterday you your zone zoom".split(
+    "a about accept access account accounts action actions active activities activity add admin advanced again agent agents alert alerts all analysis analytics and any api app application applications apply approve approved archive archived area arrange article articles as asc ascending asset assets assign assigned assignee assignees at attachments audit author automation automations away back backlog bar basic batch before between billing board boards bookmarks browse bulk by calendar campaign campaigns cancel cart case cases catalog categories category change changes channel channels chart charts chat check checkout choose clear click close closed code collapse collections color column columns comment comments companies company compare complete completed condition config configuration configure confirm connect connections connector connectors contact contacts content copy cost count country counts create created creator critical current custom customer customers customize daily dark dashboard dashboards data database date dates day days default delete deleted delivery deny department desc descending description design detail details detection detections device devices disable disabled discard display docs document documentation documents done down download draft drafts due duplicate duration edit email emails empty enable enabled end endpoint endpoints entities entity entries entry environment environments error errors escalate escalated event events evidence exclude exit expand explore export failed false faq favorites feature features feed feedback fields file files filter filtered filters find finish first folder folders for forward from full general go graph grid group grouped groups guide guides health help hide high history home hour hours id import in inactive inbox incident incidents include incoming info information insights install integration integrations inventory invite invoice invoices ioc iocs ip issue issues item items job jobs keys kind knowledge label labels language languages last latest layout learn less level library light like link links list lists live load location locations log login logout logs low mail main manage management manager map maximum media medium member members menu merge message messages metrics minimum minutes missing mode model models monitor monitoring month monthly more move ms my name names navigation network never new newest news next no none not note notes notifications number of off offline oldest on online only open options or order orders organization organizations other outgoing overview owner owners page pages paid panel parent password paste path pause paused payment payments pending people per percent performance period permissions personal phone pin pinned pipeline pipelines plan plans platform play playbook playbooks policies policy popular position posts preferences preview previous print priority private process product products profile progress project projects properties property public publish published quantity queries query queue quick range rate rating read recent records redo refresh region registry reject rejected related release releases remove rename reopen reorder replace reply report reports request requests reset resolution resolve resolved resource resources response restart restore results resume retry return review reviews risk role roles rule rules run running runs sales save saved schedule scheduled schema score search section security see select selected send sent server servers service services session sessions set settings setup severity share shared shipping show sidebar sign size skip sla slas snooze snoozed sort source sources space spam start started state statistics stats status step steps stop storage store subject submit subscribe subscription subscriptions suggestions summary support switch sync system systems tab table tables tabs tag tags target task tasks team teams template templates tenant terminal test tests text theme threat threats ticket tickets time timeline timezone title to today toggle tools top total trash triage trigger triggers true turn type types unassigned undo unread up update updated updates upgrade upload url urls usage use user username users value values vendor verify version versions view viewed views visibility visible warning warnings watch watchlist web webhook webhooks week weekly welcome widget widgets window with workflow workflows workspace workspaces year yes yesterday you your zone zoom".split(
       " ",
     ),
   );
@@ -82,7 +100,13 @@ export function measureControls(
       .trim()
       .split(/\s+/);
     if (found.length <= 5 && found.every((word) => uiWords.has(word)))
-      return found.join(" ");
+      return found
+        .map((word) =>
+          word.replace(/^(api|faq|id|ioc|ip|sla|url)(?=s?$)/, (short) =>
+            short.toUpperCase(),
+          ),
+        )
+        .join(" ");
   }
   function label(el: Element) {
     const kind = el.matches("button,input,textarea,select,a,summary")
@@ -91,7 +115,7 @@ export function measureControls(
     const referenced = el
       .getAttribute("aria-labelledby")
       ?.split(/\s+/)
-      .map((id) => document.getElementById(id)?.textContent)
+      .map((id) => textOf(document.getElementById(id)))
       .join(" ")
       .trim();
     // Only emit a fixed vocabulary. Try other hints when the accessible
@@ -116,9 +140,9 @@ export function measureControls(
       el.getAttribute("data-chaos-control"),
       el.getAttribute("title"),
       icon?.getAttribute("aria-label"),
-      icon?.querySelector("title")?.textContent,
+      textOf(icon?.querySelector("title")),
       el.querySelector("img[alt]")?.getAttribute("alt"),
-      el.querySelector(".sr-only,[data-visually-hidden]")?.textContent,
+      textOf(el.querySelector(".sr-only,[data-visually-hidden]")),
       el.getAttribute("data-tooltip"),
       circularTrigger
         ? undefined
@@ -128,10 +152,10 @@ export function measureControls(
       el instanceof HTMLInputElement ||
       el instanceof HTMLSelectElement ||
       el instanceof HTMLTextAreaElement
-        ? el.labels?.[0]?.textContent
+        ? textOf(el.labels?.[0])
         : circularTrigger
           ? undefined
-          : el.textContent,
+          : textOf(el),
       el.getAttribute("placeholder"),
     ];
     for (const value of candidates) {
@@ -192,7 +216,7 @@ export function measureControls(
         role === "combobox" &&
         el.closest('header,nav,[role="banner"]') &&
         el.querySelector("svg,img") &&
-        /^[a-z]{2}(?:\s+[a-z]{1,2})?$/i.test(el.textContent?.trim() ?? "")
+        /^[a-z]{2}(?:\s+[a-z]{1,2})?$/i.test(textOf(el)?.trim() ?? "")
       )
         return "Language";
       if (el.matches("a[href]") && el.closest("nav,header,[role=navigation]"))

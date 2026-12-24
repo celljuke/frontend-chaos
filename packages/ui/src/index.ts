@@ -70,10 +70,18 @@ export function stress(input: Element | string, mode: string) {
         el.style.setProperty("font-size", 2 * sizes[i] + "px", "important"),
     );
   }
+  // Controls keep the names they had before the text changed.
+  const originals = ((
+    window as unknown as Record<
+      symbol,
+      WeakMap<Node, { before: string; after: string }> | undefined
+    >
+  )[Symbol.for("frontend-chaos.original-text")] ??= new WeakMap());
   for (const el of scope) {
     if (el.closest("script,style,textarea,svg,noscript,template")) continue;
     for (const n of el.childNodes) {
       if (!(n instanceof Text) || !n.data.trim()) continue;
+      const before = n.data;
       if (modes.includes("expand")) {
         const text = n.data.trim();
         const words = text.split(/\s+/u);
@@ -96,6 +104,7 @@ export function stress(input: Element | string, mode: string) {
       if (modes.includes("unicode")) n.data += " 東京 • القاهرة • İzmir 🧭";
       if (modes.includes("names")) n.data = "Alexandria".repeat(8);
       if (modes.includes("empty")) n.data = "";
+      originals.set(n, { before, after: n.data });
     }
   }
   return true;

@@ -5,7 +5,10 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { scan, readableScan } from "../../dist/packages/reporter/src/index.js";
 import { focusAudit } from "../../dist/packages/reporter/src/probes.js";
-import { measureControls } from "../../dist/packages/playwright/src/index.js";
+import {
+  measureControls,
+  stress,
+} from "../../dist/packages/playwright/src/index.js";
 
 async function setup(t, pages) {
   const browser = await chromium.launch();
@@ -202,4 +205,34 @@ test("a real focus trap is still reported", async (t) => {
   expect((await focusAudit(page)).issues).toEqual([
     "Possible focus cycle at Open (button) · button #2",
   ]);
+});
+
+test("stress text never becomes part of a control name", async (t) => {
+  const { browser } = await setup(t, {});
+  const page = await browser.newPage();
+  const names = async (mode) => {
+    await page.setContent(
+      "<!doctype html><style>div{overflow:hidden;width:60px;height:50px;position:relative}button,a{position:absolute;left:80px;width:120px;height:40px}</style>" +
+        [
+          "<button>New <b>Alerts</b></button>",
+          "<button role=combobox>SLA Priority</button>",
+          '<a href="/x9">IOC Registry</a>',
+          "<a href=#main>Skip to main content</a>",
+        ]
+          .map((html) => `<div>${html}</div>`)
+          .join("") +
+        "<main id=main></main>",
+    );
+    if (mode) await page.locator("body").evaluate(stress, mode);
+    return (await page.evaluate(measureControls)).problems.map((p) => p.name);
+  };
+  const expected = [
+    "New alerts (button)",
+    "SLA priority (button)",
+    "IOC registry (a)",
+    "Skip to main content (a)",
+  ];
+  expect(await names()).toEqual(expected);
+  for (const mode of ["expand", "unicode", "names"])
+    expect(await names(mode), mode).toEqual(expected);
 });

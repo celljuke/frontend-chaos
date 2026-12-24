@@ -187,6 +187,19 @@ const controlOutline = (page: Page) =>
         }),
     }))
     .then((v) => controlMap(v.width, v.height, v.rects));
+// When a page reads through tRPC GETs, its POSTs are mutations such as presence
+// or mark as seen. The page did not wait for one to get its data, so list it for
+// review. Without such GETs a POST may be a read, and stays incomplete.
+const backgroundWrite = (
+  b: NonNullable<Observed["blocked"]>[number],
+  origin: string,
+  input: ScanInput,
+) =>
+  b.reason === "write" &&
+  b.method === "POST" &&
+  b.target.startsWith("/") &&
+  procedures(new URL(b.target, origin), input.trpc ? input.endpoint : undefined)
+    .length > 0;
 async function attempt(
   browser: Browser,
   project: ProjectConfig,
@@ -555,7 +568,17 @@ async function attempt(
     return { row };
   } finally {
     const seen = observations.get(page)?.summary();
-    if (seen && Object.keys(seen).length) row.runtime = seen;
+    if (seen && Object.keys(seen).length)
+      row.runtime = observedReads.size
+        ? {
+            ...seen,
+            blocked: seen.blocked?.map((b) =>
+              backgroundWrite(b, url.origin, input)
+                ? { ...b, impact: "review" }
+                : b,
+            ),
+          }
+        : seen;
     if (observedReads.size) row.trpcReads = [...observedReads].sort();
     await page.close().catch(() => {});
   }
@@ -1151,10 +1174,11 @@ export async function scan(
       }
     }
   }
-  const status = rows.some((r) => r.status === "incomplete")
-    ? "incomplete"
-    : rows.some((r) => r.status === "confirmed")
-      ? "confirmed"
+  // A repeated defect is a result, even if another check could not finish.
+  const status = rows.some((r) => r.status === "confirmed")
+    ? "confirmed"
+    : rows.some((r) => r.status === "incomplete")
+      ? "incomplete"
       : rows.some((r) => r.status === "review")
         ? "review"
         : "pass";

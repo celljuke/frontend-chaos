@@ -22,11 +22,14 @@ The runner blocks writes, redirects and other origins, so the page you test can 
 | Observed while the page loads | Scan result |
 | --- | --- |
 | A blocked or failed `fetch`, XHR or event stream to your app or another local port | Incomplete, exit 2 |
+| A blocked tRPC `POST` on a page that reads through tRPC `GET` requests, such as a presence heartbeat | Review, exit 0 |
 | An uncaught exception in every attempt | Confirmed, exit 1 |
 | An uncaught exception when a request was also blocked, or in only some attempts | Review, exit 0 |
 | A blocked `fetch` to an external service, or an HTTP 5xx reply | Review, exit 0 |
 | No controls measured, or controls inside an iframe or open shadow DOM | Review, exit 0 |
 | Console errors, HTTP 4xx replies, beacons, external scripts, fonts and images | Listed only |
+
+A confirmed defect decides the result even if other checks are incomplete, so exit 1 can also mean that something went unchecked. The report lists both. Before 1.3.1 such a scan exited with 2.
 
 `scan --changed` exits with 2 when no changed file maps to a page. In CI, read the status as well as the exit code if review should block a merge.
 
@@ -532,7 +535,7 @@ The terminal prints one line per check and the local HTML report path. Each repo
 | Confirmed | A declared text mismatch, uncaught exception or high-confidence control finding reproduced in fresh contexts | 1 |
 | Incomplete | Blocked page data, missing readiness, navigation, retry evidence or another execution failure | 2 |
 
-Incomplete takes precedence in the exit code. A layout count is evidence for review. Existing `run` and `suite` commands still enforce their original `maxIssues` and severity thresholds.
+Confirmed defects take precedence in the exit code, then incomplete checks. A layout count is evidence for review. Existing `run` and `suite` commands still enforce their original `maxIssues` and severity thresholds.
 
 ```sh
 npx frontend-chaos scan /orders --ready='#loaded' --expect='#status' --text='Complete'

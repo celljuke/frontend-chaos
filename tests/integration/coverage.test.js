@@ -304,3 +304,38 @@ test("scan --changed does not succeed when no page was checked", (t) => {
   expect(result.stderr).toContain("No page checked");
   expect(run("--plan").status).toBe(0);
 });
+
+const covered = `<div style="position:relative;height:60px"><button style="width:120px;height:40px">Save</button><div style="position:absolute;inset:0;background:#ccc">Footer</div></div>`;
+const heartbeat = `<script>fetch("/api/trpc/presence.heartbeat",{method:"POST"}).catch(()=>{});fetch("/api/trpc/a.seen,b.save?batch=1",{method:"POST"}).catch(()=>{})</script>`;
+const trpcRead = `<script>fetch("/api/trpc/alert.list?input=1").catch(()=>{})</script>`;
+
+test("tRPC background writes are listed without hiding the verdict", async (t) => {
+  const { run } = await setup(t, {
+    "/api/trpc/alert.list?input=1": "{}",
+    "/ok": "<button>Go</button>" + trpcRead + heartbeat,
+    "/bad": covered + trpcRead + heartbeat,
+    // Without a GET read, a POST could be the page's data.
+    "/unknown": "<button>Go</button>" + heartbeat,
+    "/other":
+      "<button>Go</button>" + trpcRead + load("/orders", ',{method:"POST"}'),
+  });
+  const ok = await run("/ok");
+  expect(ok.status).toBe("review");
+  const text = readableScan(ok);
+  expect(text).toContain("POST /api/trpc/presence.heartbeat (blocked write)");
+  expect(text).toContain("POST /api/trpc/a.seen,b.save (blocked write)");
+  expect((await run("/bad")).status).toBe("confirmed");
+  expect((await run("/unknown")).status).toBe("incomplete");
+  expect((await run("/other")).status).toBe("incomplete");
+});
+
+test("a confirmed defect is reported even when page data was blocked", async (t) => {
+  const { run } = await setup(t, {
+    "/": covered + load("/orders", ',{method:"POST"}'),
+  });
+  const report = await run("/");
+  expect(report.status).toBe("confirmed");
+  expect(report.rows[0].detail).toContain("other problems may be hidden");
+  expect(report.summary.next).toContain("did not receive all of its data");
+  expect(readableScan(report)).toContain("POST /orders (blocked write)");
+});

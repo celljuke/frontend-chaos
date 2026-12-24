@@ -62,7 +62,11 @@ function notes(row: Row) {
 }
 export function readableScan(report: ScanReport) {
   return [
-    "Frontend Chaos · " + report.status.toUpperCase(),
+    "Frontend Chaos · " +
+      report.status.toUpperCase() +
+      (report.status === "confirmed" && report.summary?.counts.incomplete
+        ? " · " + report.summary.counts.incomplete + " checks incomplete"
+        : ""),
     ...(report.summary
       ? [
           report.summary.headline,

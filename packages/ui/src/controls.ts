@@ -63,8 +63,26 @@ export function measureControls(
       el.closest("nav,aside,header,[role=navigation]") &&
       el.getAttribute("href")?.match(/^\/([a-z]+(?:-[a-z]+)*)(?:[/?#]|$)/)?.[1];
     if (route) return "link to /" + route;
+    // Say where it comes from, because it can differ from the visible text.
     const name = component(el);
-    return name && words(name);
+    return name && words(name) + " component";
+  }
+  // Common words in app controls. Words that are also first names are left out.
+  const uiWords = new Set(
+    "a about accept access account accounts action actions active activities activity add admin advanced again agent agents alert alerts all analysis analytics and any api app application applications apply approve approved archive archived area arrange article articles as asc ascending asset assets assign assigned assignee assignees at attachments audit author automation automations away back backlog bar basic batch before between billing board boards bookmarks browse bulk by calendar campaign campaigns cancel cart case cases catalog categories category change changes channel channels chart charts chat check checkout choose clear click close closed code collapse collections color column columns comment comments companies company compare complete completed condition config configuration configure confirm connect connections connector connectors contact contacts content copy cost count counts country create created creator critical current custom customer customers customize daily dark dashboard dashboards data database date dates day days default delete deleted delivery deny department desc descending description design detail details detection detections device devices disable disabled discard display docs document documentation documents done down download draft drafts due duplicate duration edit email emails empty enable enabled end endpoint endpoints entities entity entries entry environment environments error errors escalate escalated event events evidence exclude exit expand explore export failed false favorites feature features feed feedback fields file files filter filtered filters find finish first folder folders for forward from full general go graph grid group grouped groups guide guides health help hide high history home hour hours id import in inactive inbox incident incidents include incoming info information insights install integration integrations inventory invite invoice invoices issue issues item items job jobs keys kind knowledge label labels language languages last latest layout learn less level library light like link links list lists live load location locations log logout login logs low mail main manage management manager map maximum media medium member members menu merge message messages metrics minimum minutes missing mode model models monitor monitoring month monthly more move ms my name names navigation network never new newest news next no none not note notes notifications number of off offline oldest on online only open options or order orders organization organizations other outgoing overview owner owners page pages paid panel parent password paste path pause paused payment payments pending people per percent performance period permissions personal phone pin pinned pipeline pipelines plan plans platform play playbook playbooks policies policy popular position posts preferences preview previous print priority private process product products profile progress project projects properties property public publish published quantity queries query queue quick range rate rating read recent records redo refresh region reject rejected related release releases remove rename reopen reorder replace reply report reports request requests reset resolution resolve resolved resource resources response restart restore results resume retry return review reviews risk role roles rule rules run running runs sales save saved schedule scheduled schema score search section security see select selected send sent server servers service services session sessions set settings setup severity share shared shipping show sidebar sign size skip snooze snoozed sort source sources space spam start started state statistics stats status step steps stop storage store subject submit subscribe subscription subscriptions suggestions summary support switch sync system systems table tables tab tabs tag tags target task tasks team teams template templates tenant terminal test tests text theme threat threats ticket tickets time timeline timezone title to today toggle tools top total trash triage trigger triggers true turn type types unassigned undo unread up update updated updates upload upgrade usage use user username users value values vendor verify version versions view viewed views visibility visible warning warnings watch watchlist web webhook webhooks week weekly welcome widget widgets window with workflow workflows workspace workspaces year yes yesterday you your zone zoom".split(
+      " ",
+    ),
+  );
+  // Accessible or visible text is used only when every word is a common one.
+  function plainText(value: string) {
+    const found = value
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .toLowerCase()
+      .replace(/[\d.,:…()+*/&|_-]+/g, " ")
+      .trim()
+      .split(/\s+/);
+    if (found.length <= 5 && found.every((word) => uiWords.has(word)))
+      return found.join(" ");
   }
   function label(el: Element) {
     const kind = el.matches("button,input,textarea,select,a,summary")
@@ -133,6 +151,19 @@ export function measureControls(
           matched.charAt(0).toUpperCase() + matched.slice(1) + " (" + kind + ")"
         );
     }
+    // Text inside data rows can be a record, so it needs an exact match above.
+    if (
+      !el.closest(rowSelector) ||
+      (el.closest("nav,header,aside,[role=navigation],[role=toolbar]") &&
+        !el.closest("[data-index],[aria-rowindex],[data-chaos-row],tr"))
+    )
+      for (const value of candidates) {
+        const text = value && value.length <= 60 && plainText(value);
+        if (text)
+          return (
+            text.charAt(0).toUpperCase() + text.slice(1) + " (" + kind + ")"
+          );
+      }
     const hint = [
       el.getAttribute("data-testid"),
       el.getAttribute("name"),
@@ -1104,29 +1135,33 @@ export function measureControls(
     const inner = [...outer.querySelectorAll(selector)].filter(visible);
     if (inner.length !== 1) continue;
     const j = targets.indexOf(inner[0]);
+    if (j < 0) continue;
     const size = (e: Element) => {
       const b = e.getBoundingClientRect();
       return b.width * b.height;
     };
-    const bad = (p: Problem) => /visible|unreachable/.test(p.kind);
+    const text = (e: Element) => e.textContent?.replace(/\s+/g, " ").trim();
     if (
-      j < 0 ||
-      bad(problems[i]) !== bad(problems[j]) ||
-      size(inner[0]) < size(outer) * 0.5
+      size(inner[0]) < size(outer) * 0.5 &&
+      (!text(outer) || text(outer) !== text(inner[0]))
     )
       continue;
-    // Keep the stronger evidence for the control that is left.
-    if (problems[i].confidence === "high" && problems[j].confidence !== "high")
-      continue;
+    // Report the inner control, unless only the wrapper has strong evidence.
+    const weight = (p: Problem) =>
+      (p.confidence === "high" ? 2 : 0) +
+      (/visible|unreachable/.test(p.kind) ? 1 : 0);
+    const [keep, drop] =
+      weight(problems[i]) > weight(problems[j]) ? [i, j] : [j, i];
     // Either of the two may have the better name.
-    const vague = /^(Action|Popup|Menu|Field|Search field action) /;
-    if (vague.test(problems[j].name) && !vague.test(problems[i].name)) {
-      errors[j] = errors[j].replace(problems[j].name, () => problems[i].name);
-      problems[j].name = problems[i].name;
+    const vague =
+      /^(Action|Popup|Menu|Field|Search field action|.* component) \(/;
+    const better = problems[drop].name;
+    if (vague.test(problems[keep].name) && !vague.test(better)) {
+      errors[keep] = errors[keep].replace(problems[keep].name, () => better);
+      problems[keep].name = better;
     }
-    problems.splice(i, 1);
-    errors.splice(i, 1);
-    targets.splice(i, 1);
+    for (const found of [problems, errors, targets]) found.splice(drop, 1);
+    if (drop < i) i--;
     skip("wrapper of a reported control");
   }
   return {

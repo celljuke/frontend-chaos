@@ -103,6 +103,14 @@ export function scanResult(report: ScanReport, extra: object = {}): object {
     standalone: report.standalone,
     breakpoints: report.breakpoints?.slice(0, 20),
     transitions: report.transitions?.slice(0, 10),
+    names: / component \(/.test(
+      JSON.stringify([
+        report.defects,
+        report.rows.map((r) => r.geometry?.errors),
+      ]),
+    )
+      ? "A name ending in component is the React component. The control's own text has uncommon words and is kept out of reports, so find it by selector."
+      : undefined,
     more: "Rows are shortened. Call chaos_investigate with dir and check for controls, clips and measurements, or chaos_network_timeline for request events.",
   };
   const rows = report.rows.map(brief);

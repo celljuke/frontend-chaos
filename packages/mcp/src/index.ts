@@ -564,7 +564,8 @@ export async function start() {
       const file =
         row &&
         {
-          annotated: row.annotated,
+          // Checks without measured controls have a plain page image only.
+          annotated: row.annotated ?? row.image,
           "window-capture": row.windowFiles?.find(
             (w) => w.attempt === attempt && w.index === index,
           )?.image,
@@ -579,7 +580,25 @@ export async function start() {
           repeat: row.repeatImage,
         }[variant];
       if (!file || !/^[a-z0-9-]+\.png$/.test(file))
-        throw Error("Image unavailable. Request screenshots when scanning.");
+        throw Error(
+          !row
+            ? "Unknown check. Use a name from the scan rows."
+            : row.image || row.crops?.length
+              ? "This check has no " +
+                variant +
+                " image. Available: " +
+                [
+                  row.image && "annotated, original",
+                  row.crops?.length && "closeup",
+                  row.before && "before",
+                  row.repeatImage && "repeat",
+                  row.pair && "comparison",
+                ]
+                  .filter(Boolean)
+                  .join(", ") +
+                "."
+              : "Image unavailable. Request screenshots when scanning.",
+        );
       const path = join(localDir(dir), file);
       return {
         content: [

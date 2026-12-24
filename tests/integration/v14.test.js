@@ -121,7 +121,7 @@ document.getElementById("react").__reactFiber$x={_debugOwner:own("Button",own("T
   expect(g.problems.map((p) => p.name)).toEqual([
     "Severity filter (control)",
     expect.stringMatching(/^(Action|Menu) \(button\)$/),
-    "Bulk assign panel (button)",
+    "Bulk assign panel component (button)",
   ]);
   expect(g.errors).toHaveLength(3);
   expect(g.suppressed["wrapper of a reported control"]).toBe(1);
@@ -161,3 +161,45 @@ test("a keyboard warning that comes and goes is marked unstable", async (t) => {
   expect(row.keyboard.issues, row.detail).toEqual([]);
   expect(row.keyboard.unstable.join()).toContain("Open (button)");
 }, 60000);
+
+test("a common label is the name, and other text is withheld", async (t) => {
+  const { browser } = await setup(t, {});
+  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  const own = `n=>{for(const e of document.querySelectorAll('button,a,[aria-haspopup]'))e.__reactFiber$x={_debugOwner:{type:{name:n}}}}`;
+  await page.setContent(
+    "<!doctype html><style>.cut{overflow:hidden;width:60px;height:50px;position:relative}button,a{display:block;width:120px;height:40px;margin-left:80px}</style>" +
+      [
+        // A wide wrapper with the same text as the button inside it.
+        '<div aria-haspopup="dialog" style="width:900px"><button>Severity <b>3</b></button></div>',
+        "<button role=combobox>Last updated</button>",
+        "<button>Jane Case</button>",
+        "<nav><ul><li><a href=/x9>Threat reports</a></li></ul></nav>",
+        "<table><tr><td><button>Failed login alert</button></td></tr></table>",
+      ]
+        .map((html) => `<div class=cut>${html}</div>`)
+        .join("") +
+      `<script>(${own})("FilterChip")</script>`,
+  );
+  const g = await page.evaluate(measureControls);
+  expect(g.problems.map((p) => p.name)).toEqual([
+    "Severity (button)",
+    "Last updated (button)",
+    "Filter chip component (button)",
+    "Threat reports (a) · list",
+    "Filter chip component (button) · list",
+  ]);
+  expect(JSON.stringify(g)).not.toMatch(/Jane|login/i);
+});
+
+test("a real focus trap is still reported", async (t) => {
+  const { browser } = await setup(t, {});
+  const page = await browser.newPage();
+  await page.setContent(
+    `<!doctype html><button>Search</button><button id=a>Open</button><button id=b>Close</button><button>Save</button>
+<script>b.addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();a.focus()}})</script>`,
+  );
+  await page.evaluate(measureControls);
+  expect((await focusAudit(page)).issues).toEqual([
+    "Possible focus cycle at Open (button) · button #2",
+  ]);
+});

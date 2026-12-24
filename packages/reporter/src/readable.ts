@@ -32,6 +32,17 @@ export function readable(plan: Scenario) {
       case "click":
         steps.push("await " + loc + ".click();");
         break;
+      case "doubleClick":
+        steps.push("await " + loc + ".dblclick();");
+        break;
+      case "hover":
+        steps.push("await " + loc + ".hover();");
+        break;
+      case "select":
+        steps.push(
+          "await " + loc + ".selectOption(" + literal(step.value) + ");",
+        );
+        break;
       case "press":
         steps.push("await " + loc + ".press(" + literal(step.key) + ");");
         break;

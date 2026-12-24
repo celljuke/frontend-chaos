@@ -9,8 +9,8 @@ const summary = z.object({
   browser: z.string().optional(),
   fingerprint: z.string().optional(),
   screenshot: z.boolean().optional(),
-  actual: z.union([z.string(), z.number()]).optional(),
-  expected: z.union([z.string(), z.number()]).optional(),
+  actual: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  expected: z.union([z.string(), z.number(), z.boolean()]).optional(),
   issues: z
     .array(
       z.object({

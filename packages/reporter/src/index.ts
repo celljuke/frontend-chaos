@@ -281,3 +281,23 @@ export { compareRow } from "./diagnosis.js";
 export { explainScroll } from "./triage.js";
 
 export { campaign } from "./campaign.js";
+
+export {
+  verifyChange,
+  planVerify,
+  readResult,
+  judge,
+  exitCode,
+  type VerifyResult,
+  type VerifyItem,
+} from "./verify.js";
+export { readableVerify } from "./verify-report.js";
+export {
+  approveChecklist,
+  checklistDigest,
+  checklistFile,
+  checklistText,
+  isApproved,
+  proposeChecklist,
+  readChecklist,
+} from "./checklist.js";

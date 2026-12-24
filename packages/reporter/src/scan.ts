@@ -16,7 +16,7 @@ import {
   verifyProject,
   type ProjectConfig,
 } from "./project.js";
-import { watchRead } from "./recovery.js";
+import { watchRead, type FailureUi } from "./recovery.js";
 import { diagnose, readBaseline, compareRow } from "./diagnosis.js";
 import { newDir, save, json, digest } from "./index.js";
 import {
@@ -65,6 +65,8 @@ export type Row = {
   }[];
   trpcReads?: string[];
   recovery?: string;
+  // Set when an injected failure was never retried.
+  failure?: FailureUi;
   readiness?: {
     reason:
       "missing" | "hidden" | "disappeared" | "redirect" | "invalid" | "timeout";
@@ -254,10 +256,21 @@ async function attempt(
     row.detail =
       "Ready marker missing. Check hydration, the selector and the session.";
     if (read) {
-      const ok = await read.success;
+      const { ok, failure } = await read.outcome();
       await read.record(ok ? "response" : "timeout", ok?.status());
       row.network = read.timeline();
       if (fault) row.injected = read.injected();
+      if (failure) row.failure = failure;
+      if (failure?.kind === "error-shown") {
+        row.image = await picture(page, dir, captureName, input);
+        row.status = "pass";
+        row.recovery = "error-shown";
+        row.detail =
+          "The failed request was not retried and the page showed an error message" +
+          (failure.lines?.length ? " · " + failure.lines[0] : "") +
+          ".";
+        return { row };
+      }
       if (!ok) {
         row.detail =
           fault && row.injected
@@ -650,6 +663,13 @@ export async function scan(
   const { input, checks, automatic } = planScan(raw);
   let breakpoints: number[] | undefined;
   const project = await scanProject(config, input);
+  if (
+    input.apiOrigin &&
+    !project.allowOrigins?.some(
+      (value) => new URL(value).origin === input.apiOrigin,
+    )
+  )
+    throw Error("apiOrigin must be listed in allowOrigins.");
   const fingerprint = digest({
     layoutVersion: 7,
     origin: project.origin,
@@ -942,6 +962,7 @@ export async function scan(
           "recovered",
           "transient-alert-cleared",
           "unchanged-alert",
+          "error-shown",
         ].includes(row.recovery)
       )
         row.status = "review";

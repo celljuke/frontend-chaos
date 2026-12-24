@@ -75,6 +75,11 @@ export const feed = z.strictObject({
 export const action = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("fill"), ...selector, value: z.string() }),
   z.strictObject({ op: z.literal("click"), ...selector }),
+  // Two real clicks without waiting, so a control that locks itself is handled.
+  z.strictObject({ op: z.literal("doubleClick"), ...selector }),
+  z.strictObject({ op: z.literal("hover"), ...selector }),
+  z.strictObject({ op: z.literal("select"), ...selector, value: z.string() }),
+  z.strictObject({ op: z.literal("reload") }),
   z.strictObject({ op: z.literal("hold"), id }),
   z.strictObject({ op: z.literal("cancelled"), id }),
   z.strictObject({ op: z.literal("release"), id }),
@@ -111,6 +116,7 @@ export const assertion = z.union([
     required: z.array(str).max(32).default([]),
   }),
   z.strictObject({ ...selector, text: z.string() }),
+  z.strictObject({ ...selector, visible: z.boolean() }),
   z.strictObject({
     ...selector,
     maxIssues: count.max(
@@ -158,6 +164,13 @@ export function parseScenario(input: unknown) {
       throw Error("Invalid hold/release order: " + s.id);
     ids.set(s.id, s.op === "hold" ? "held" : "released");
   }
+  // An empty or unloaded page also hides everything.
+  if (
+    "visible" in plan.expect &&
+    !plan.expect.visible &&
+    !plan.steps.some((s) => s.op === "wait")
+  )
+    throw Error("Add a wait step before expecting something to be hidden");
   if ([...ids.values()].some((x) => x !== "released"))
     throw Error("Hold and release or confirm cancellation of every request");
   return plan;

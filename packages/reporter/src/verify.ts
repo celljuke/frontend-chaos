@@ -1,0 +1,889 @@
+import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
+import { basename, join } from "node:path";
+import type { Browser } from "playwright";
+import { z } from "zod/v4";
+import {
+  parseScenario,
+  sendsData,
+  testsDoubleClick,
+  verifySchema,
+  type ScenarioPlan,
+  type VerifyInput,
+} from "@frontend-chaos/core";
+import { classify } from "./campaign.js";
+import {
+  hashFile,
+  isUi,
+  mapPages,
+  matchesRoute,
+  readChange,
+  type Change,
+  type PageMap,
+} from "./change.js";
+import { checkPath } from "./check-path.js";
+import { checklistFile, isApproved, readChecklist } from "./checklist.js";
+import { discover, type Read } from "./discover.js";
+import { configFile, type ProjectConfig } from "./project.js";
+import {
+  scan,
+  scanProject,
+  type ProgressHandler,
+  type Row,
+  type ScanReport,
+} from "./scan.js";
+import { execute, json, newDir, save } from "./index.js";
+import { renderVerify } from "./verify-report.js";
+
+export type ItemStatus = "passed" | "broke" | "look-at" | "not-checked";
+export type VerifyItem = {
+  id: string;
+  source: "built-in" | "scenario" | "request";
+  page?: string;
+  title: string;
+  status: ItemStatus;
+  reason?: string;
+  next?: string;
+  evidence: string[];
+  before?: ItemStatus;
+};
+export type Verdict = "PASS" | "FAIL" | "INCOMPLETE";
+export type VerifyResult = {
+  schemaVersion: 1;
+  dir: string;
+  verdict: Verdict;
+  finishedAt: string;
+  previous?: string;
+  base?: string;
+  // Content of every changed file and of the inputs that shaped the checks.
+  files: Record<string, string>;
+  inputs: Record<string, string>;
+  pages: string[];
+  fixed: number;
+  checklist: "none" | "approved" | "not-approved";
+  items: VerifyItem[];
+};
+export const exitCode = { PASS: 0, FAIL: 1, INCOMPLETE: 2 } as const;
+
+// The order matters. A failure is never hidden behind an unfinished check.
+export function judge(items: VerifyItem[], pagesChecked: number): Verdict {
+  if (items.some((i) => i.status === "broke")) return "FAIL";
+  if (!pagesChecked || items.some((i) => i.status === "not-checked"))
+    return "INCOMPLETE";
+  return "PASS";
+}
+const sentence = (text: string) => text.trim().replace(/[.\s]*$/, ".");
+const localResult = /^\.frontend-chaos\/verify-[\w-]+$/;
+export function readResult(dir: string): VerifyResult {
+  if (!localResult.test(dir)) throw Error("Expected a local verify result");
+  checkPath(join(dir, "result.json"));
+  const result = JSON.parse(readFileSync(join(dir, "result.json"), "utf8"));
+  if (result.schemaVersion !== 1 || result.dir !== dir)
+    throw Error("Unsupported verify result");
+  return result;
+}
+
+type Loaded = { file?: string; plan: ScenarioPlan };
+function loadScenarios(input: (string | Record<string, unknown>)[]) {
+  const found: Loaded[] = [],
+    problems: { file: string; reason: string }[] = [];
+  const files = new Set<string>();
+  const add = (file: string, chosen: boolean) => {
+    const name = file.replace(/^\.\//, "");
+    if (files.has(name)) return;
+    files.add(name);
+    try {
+      checkPath(name);
+      const plan = parseScenario(JSON.parse(readFileSync(name, "utf8")));
+      // Built-in checks already cover layout. Setup writes strict layout starters
+      // that would turn every advisory measurement into a failure.
+      if (!chosen && "maxIssues" in plan.expect) return;
+      found.push({ file: name, plan });
+    } catch (error) {
+      problems.push({
+        file: name,
+        reason:
+          error instanceof SyntaxError
+            ? "It is not valid JSON."
+            : (error as NodeJS.ErrnoException).code === "ENOENT"
+              ? "The file does not exist."
+              : error instanceof z.ZodError
+                ? "It is not a valid scenario. " +
+                  sentence(
+                    [error.issues[0].path.join("."), error.issues[0].message]
+                      .filter(Boolean)
+                      .join(" · "),
+                  )
+                : error instanceof Error
+                  ? sentence(error.message)
+                  : "It could not be read.",
+      });
+    }
+  };
+  for (const item of input)
+    if (typeof item === "string") add(item, true);
+    else found.push({ plan: parseScenario(item) });
+  if (lstatSync("chaos", { throwIfNoEntry: false })?.isDirectory())
+    for (const entry of readdirSync("chaos", { withFileTypes: true }))
+      if (entry.isFile() && entry.name.endsWith(".json"))
+        add("chaos/" + entry.name, false);
+  return { found, problems };
+}
+
+export function planVerify(raw: VerifyInput, startPath = "/") {
+  const input = verifySchema.parse(raw);
+  let change: Change = { base: "", files: {} };
+  let map: PageMap = { pages: [], dynamic: [], unmapped: [], ignored: [] };
+  let gitProblem: string | undefined;
+  try {
+    change = readChange(input.base);
+    map = mapPages(Object.keys(change.files));
+  } catch (error) {
+    if (!input.pages.length || input.base) throw error;
+    gitProblem = error instanceof Error ? error.message : "Git is unavailable.";
+  }
+  const pathOf = (p: string) => p.split("?")[0];
+  const pages = input.pages.map((page) => ({
+    ...page,
+    named: true,
+    files: [...map.pages, ...map.dynamic]
+      .filter((r) => matchesRoute(r.path, page.path))
+      .flatMap((r) => r.files),
+  }));
+  const extra = map.pages.filter(
+    (r) => !pages.some((p) => pathOf(p.path) === r.path),
+  );
+  // Without file routes, look at the start page and see what it really loads.
+  const probe =
+    !pages.length &&
+    !extra.length &&
+    !map.dynamic.length &&
+    map.unmapped.length > 0;
+  const room = Math.max(0, input.maxPages - pages.length);
+  return {
+    input,
+    change,
+    gitProblem,
+    probe,
+    pages: [
+      ...pages,
+      ...extra
+        .slice(0, room)
+        .map((r) => ({ path: r.path, files: r.files, named: false })),
+      ...(probe ? [{ path: startPath, files: [], named: false }] : []),
+    ] as (VerifyInput["pages"] extends (infer P)[] | undefined
+      ? P & { files: string[]; named: boolean }
+      : never)[],
+    skipped: extra.slice(room).map((r) => r.path),
+    dynamic: map.dynamic.filter(
+      (r) => !input.pages.some((p) => matchesRoute(r.path, p.path)),
+    ),
+    unmapped: map.unmapped,
+    ignored: map.ignored,
+  };
+}
+
+export async function verifyChange(
+  browser: Browser,
+  config: ProjectConfig,
+  raw: VerifyInput,
+  {
+    previous,
+    progress,
+  }: { previous?: string; progress?: ProgressHandler } = {},
+): Promise<VerifyResult> {
+  const plan = planVerify(raw, config.startPath);
+  const { input, change } = plan;
+  const before = previous ? readResult(previous) : undefined;
+  const { found: scenarios, problems } = loadScenarios(input.scenarios);
+  const checklistPath = input.checklist ?? checklistFile;
+  const checklist = readChecklist(checklistPath);
+  if (input.checklist && !checklist)
+    throw Error("No checklist at " + input.checklist);
+  const inputs = Object.fromEntries(
+    [
+      configFile,
+      ...(checklist ? [checklistPath] : []),
+      ...scenarios.flatMap((s) => (s.file ? [s.file] : [])),
+    ]
+      .filter((f) => existsSync(f))
+      .map((f) => [f, hashFile(f)]),
+  );
+  const dir = newDir("verify");
+  save(
+    join(dir, "plan.json"),
+    json({
+      ...input,
+      base: change.base && input.base ? change.base : undefined,
+    }),
+  );
+  const items: VerifyItem[] = [];
+  const add = (item: Omit<VerifyItem, "evidence"> & { evidence?: string[] }) =>
+    items.push({
+      ...item,
+      reason: item.reason && sentence(item.reason),
+      evidence: item.evidence ?? [],
+    });
+  let done = 0,
+    checked = 0;
+  const step = async (check: string) =>
+    progress?.({
+      dir,
+      completed: done++,
+      total: done + 1,
+      check,
+      attempt: 1,
+    });
+  const loaded = new Set<string>();
+  const authPages: string[] = [];
+
+  for (const page of plan.pages) {
+    await step(page.path + " · opening");
+    const base = { source: "built-in" as const, page: page.path };
+    const id = (name: string) => page.path + "#" + name;
+    const opens = "Opens without errors";
+    if (page.auth) authPages.push(page.path.split("?")[0]);
+    let project: ProjectConfig, seen;
+    try {
+      project = await scanProject(config, {
+        path: page.path,
+        auth: page.auth,
+        ready: page.ready ?? "body",
+      });
+      seen = await discover(browser, project, {
+        path: page.path,
+        ready: page.ready,
+        loading: page.loading,
+        timeoutMs: input.timeoutMs,
+      });
+    } catch (error) {
+      add({
+        ...base,
+        id: id("opens"),
+        title: opens,
+        status: "not-checked",
+        reason: error instanceof Error ? error.message : "Could not open it.",
+      });
+      continue;
+    }
+    if (seen.problem) {
+      add({
+        ...base,
+        id: id("opens"),
+        title: opens,
+        status: "not-checked",
+        reason: seen.problem,
+      });
+      continue;
+    }
+    checked++;
+    for (const m of seen.modules) loaded.add(m);
+    // Saved state needs a marker that only a signed-in page shows.
+    const ready =
+      seen.ready ?? (project.storageState || page.auth ? undefined : page.ready);
+    const common = {
+      path: page.path,
+      ready,
+      auth: page.auth,
+      timeoutMs: input.timeoutMs,
+    };
+    const run = (extra: object) =>
+      scan(browser, config, { ...common, ...extra }, undefined, (event) =>
+        event.attempt === 0
+          ? undefined
+          : progress?.({
+              dir,
+              completed: done,
+              total: done + 1,
+              check: page.path + " · " + event.check,
+              attempt: event.attempt,
+            }),
+      );
+    try {
+      await layoutChecks(await run({ profiles: ["desktop", "mobile", "expand"] }));
+    } catch (error) {
+      add({
+        ...base,
+        id: id("opens"),
+        title: opens,
+        status: "not-checked",
+        reason: error instanceof Error ? error.message : "The scan failed.",
+        next:
+          project.storageState && !ready
+            ? "Give a ready marker that only a signed-in page shows."
+            : undefined,
+      });
+      continue;
+    }
+    for (const read of seen.reads.slice(0, input.maxReads)) {
+      await step(page.path + " · " + read.label);
+      await readChecks(read);
+    }
+    for (const read of seen.reads.slice(input.maxReads))
+      add({
+        ...base,
+        id: id("read-" + read.id),
+        title: "Slow and failed " + read.label,
+        status: "not-checked",
+        reason:
+          "The page makes " +
+          seen.reads.length +
+          " requests and the limit is " +
+          input.maxReads,
+        next: "Run again with --max-reads=" + seen.reads.length + ".",
+      });
+
+    async function layoutChecks(report: ScanReport) {
+      const link = report.dir + "/report.html";
+      const names: Record<string, string> = {
+        desktop: "Controls work at 1280px",
+        mobile: "Controls work at 375px",
+        expand: "Long text fits",
+      };
+      const errors = [
+        ...new Set(report.rows.flatMap((r) => r.confirmedErrors ?? [])),
+      ];
+      const blocked = report.rows
+        .flatMap((r) => r.runtime?.blocked ?? [])
+        .find((b) => b.impact === "incomplete");
+      const seenErrors = report.rows.flatMap((r) => r.runtime?.pageErrors ?? []);
+      const server = report.rows
+        .flatMap((r) => r.runtime?.failedResponses ?? [])
+        .find((r) => r.status >= 500);
+      add({
+        ...base,
+        id: id("opens"),
+        title: opens,
+        status: errors.length
+          ? "broke"
+          : blocked
+            ? "not-checked"
+            : seenErrors.length || server
+              ? "look-at"
+              : "passed",
+        reason: errors.length
+          ? "Uncaught exception on every load · " + errors[0]
+          : blocked
+            ? blocked.method +
+              " " +
+              blocked.target +
+              " was blocked, so the page did not get all of its data"
+            : seenErrors.length
+              ? "Uncaught exception on some loads · " + seenErrors[0]
+              : server
+                ? server.method +
+                  " " +
+                  server.target +
+                  " returned " +
+                  server.status
+                : undefined,
+        next: blocked && !errors.length ? report.summary?.next : undefined,
+        evidence: [link],
+      });
+      for (const row of report.rows)
+        add({
+          ...base,
+          id: id(row.name),
+          title: names[row.name] ?? row.name,
+          ...judgeLayout(row, report),
+        });
+    }
+    async function readChecks(read: Read) {
+      const title = {
+        slow: "Slow " + read.label,
+        failed: "Failed " + read.label,
+      };
+      const scanRead = () =>
+        run({
+          ...read.input,
+          networkOnly: true,
+          slowMs: input.slowMs,
+          loading: page.loading,
+          errorMarker: page.errorMarker,
+          profiles: ["desktop"],
+        });
+      let first: ScanReport;
+      try {
+        first = await scanRead();
+      } catch (error) {
+        add({
+          ...base,
+          id: id("read-" + read.id),
+          title: "Slow and failed " + read.label,
+          status: "not-checked",
+          reason: error instanceof Error ? error.message : "The scan failed.",
+        });
+        return;
+      }
+      const context = {
+        ready: !!ready,
+        optional: page.optionalReads?.includes(read.path) ?? false,
+        notices: seen!.notices,
+      };
+      const judgeBoth = (report: ScanReport) => ({
+        slow: judgeRead(
+          report.rows.find((r) => r.name === "slow"),
+          context,
+        ),
+        failed: judgeRead(
+          report.rows.find((r) => r.name.startsWith("retry-")),
+          context,
+        ),
+      });
+      const results = judgeBoth(first);
+      const suspicious =
+        results.slow.status === "broke" || results.failed.status === "broke";
+      // A failure only counts when it happens again.
+      const again = suspicious ? judgeBoth(await scanRead()) : undefined;
+      for (const kind of ["slow", "failed"] as const) {
+        let found: Judged = results[kind];
+        if (found.status === "broke" && again?.[kind].status !== "broke")
+          found = {
+            status: "not-checked",
+            reason: "It failed once and not the second time. " + found.reason,
+            next: "Run verify again.",
+          };
+        add({
+          ...base,
+          id: id(kind + "-" + read.id),
+          title: title[kind],
+          ...found,
+          evidence: [first.dir + "/report.html"],
+        });
+      }
+    }
+  }
+
+  // Development servers that serve modules one by one show what a page uses.
+  const unproven = plan.unmapped.filter(
+    (f) => ![...loaded].some((m) => m.endsWith("/" + f)),
+  );
+  const named = plan.pages.some((p) => p.named);
+  if (unproven.length)
+    add({
+      id: "change#unmapped",
+      source: "built-in",
+      title:
+        unproven.length === 1
+          ? unproven[0]
+          : unproven.length + " changed files, such as " + unproven[0],
+      status: named ? "look-at" : "not-checked",
+      reason: named
+        ? "No page could be matched to it. Only the pages you named were checked"
+        : "No checked page uses it",
+      next: named
+        ? undefined
+        : "Name the page that shows it, for example frontend-chaos verify /orders.",
+    });
+  for (const route of plan.dynamic)
+    add({
+      id: route.path + "#opens",
+      source: "built-in",
+      page: route.path,
+      title: "Opens without errors",
+      status: "not-checked",
+      reason: "This page needs a real address",
+      next: "Name one that exists in your test data.",
+    });
+  if (plan.skipped.length)
+    add({
+      id: "change#limit",
+      source: "built-in",
+      title: plan.skipped.length + " more affected pages",
+      status: "not-checked",
+      reason:
+        "The limit is " +
+        input.maxPages +
+        " pages. Skipped " +
+        plan.skipped.slice(0, 5).join(", "),
+      next:
+        "Run again with --max-pages=" +
+        Math.min(50, plan.pages.length + plan.skipped.length) +
+        ".",
+    });
+  if (plan.gitProblem)
+    add({
+      id: "change#git",
+      source: "built-in",
+      title: "Changed files",
+      status: "look-at",
+      reason: plan.gitProblem + " Only the named pages were checked",
+    });
+  if (!plan.pages.length && !plan.dynamic.length)
+    add({
+      id: "change#none",
+      source: "built-in",
+      title: "Pages affected by the change",
+      status: "not-checked",
+      reason: "No changed UI file was found",
+      next: "Name a page, or choose another base with --base.",
+    });
+
+  // Scenarios run once, and again if they do not pass.
+  const paths = plan.pages.map((p) => p.path.split("?")[0]);
+  const changed = Object.keys(change.files);
+  const touches = (s: ScenarioPlan) =>
+    s.files.some((x) =>
+      changed.some((f) => (x.endsWith("/") ? f.startsWith(x) : f === x)),
+    );
+  const linked = new Set(checklist?.items.flatMap((i) => i.scenarios) ?? []);
+  const chosen = scenarios.filter(
+    (s) =>
+      !s.file ||
+      input.scenarios.includes(s.file) ||
+      (!linked.has(s.file) &&
+        (paths.includes(s.plan.path.split("?")[0]) || touches(s.plan))),
+  );
+  const outcomes = new Map<Loaded, Judged>();
+  async function runScenario(s: Loaded) {
+    const old = outcomes.get(s);
+    if (old) return old;
+    await step("scenario · " + s.plan.name);
+    const auth =
+      authPages.includes(s.plan.path.split("?")[0]) && !config.storageState;
+    const project = auth
+      ? { ...config, storageState: ".frontend-chaos/session/state.json" }
+      : config;
+    let result: Judged;
+    try {
+      const trials = [];
+      for (let i = 0; i < 2; i++) {
+        trials.push(
+          await execute(
+            browser,
+            new URL(config.origin).origin,
+            s.plan as unknown as object,
+            { project },
+          ),
+        );
+        if (trials[0].status === "pass") break;
+      }
+      const evidence = [trials[0].dir + "/report.html"];
+      const verdict =
+        trials[0].status === "pass" ? "pass" : classify(trials);
+      const failed = trials.find((t) => t.status === "fail");
+      const stuck = trials.find((t) => t.status === "error");
+      result =
+        verdict === "pass"
+          ? { status: "passed", evidence }
+          : verdict === "fail"
+            ? {
+                status: "broke",
+                reason:
+                  failed && "expected" in failed
+                    ? "Expected " +
+                      String(failed.expected) +
+                      ("count" in s.plan.expect
+                        ? " " + s.plan.expect.method + " " + s.plan.expect.url
+                        : "") +
+                      ", got " +
+                      String(failed.actual) +
+                      ". Repeated 2 of 2"
+                    : "The assertion failed twice",
+                evidence,
+              }
+            : {
+                status: "not-checked",
+                reason:
+                  stuck && "error" in stuck
+                    ? "It stopped at " + stuck.stage + ". " + stuck.error
+                    : "The result changed between two runs",
+                next: "Fix the scenario or the page, then run verify again.",
+                evidence,
+              };
+    } catch (error) {
+      result = {
+        status: "not-checked",
+        reason: error instanceof Error ? error.message : "It could not run.",
+      };
+    }
+    outcomes.set(s, result);
+    return result;
+  }
+  for (const s of chosen)
+    add({
+      id: "scenario#" + s.plan.name,
+      source: "scenario",
+      page: s.plan.path,
+      title: s.plan.name,
+      ...(await runScenario(s)),
+    });
+  for (const p of problems)
+    add({
+      id: "scenario#" + basename(p.file, ".json"),
+      source: "scenario",
+      title: p.file,
+      status: "not-checked",
+      reason: p.reason,
+    });
+
+  // Ask for a double-click test wherever changed code sends data.
+  for (const file of changed) {
+    if (change.files[file] === "deleted") continue;
+    const users = plan.pages.filter(
+      (p) => p.files.includes(file) || [...loaded].some((m) => m.endsWith("/" + file)),
+    );
+    if (!isUi(file) && !users.length) continue;
+    if (!/\.([cm]?[jt]sx?|vue|svelte|astro|html)$/i.test(file)) continue;
+    const sends = sendsData(readFileSync(file, "utf8"));
+    if (sends === "no") continue;
+    const tests = [...outcomes.keys()].filter(
+      (s) =>
+        testsDoubleClick(s.plan) &&
+        (s.plan.files.includes(file) ||
+          users.some((p) => p.path.split("?")[0] === s.plan.path.split("?")[0])),
+    );
+    if (tests.length) continue;
+    add({
+      id: file + "#double-click",
+      source: "built-in",
+      page: users[0]?.path,
+      title: "Double click on save",
+      status: sends === "yes" ? "not-checked" : "look-at",
+      reason:
+        sends === "yes"
+          ? file + " sends data and no scenario double-clicks it"
+          : file +
+            " contains a form. If it sends data, nothing tests a double click",
+      next:
+        "Add a scenario in chaos/ with a doubleClick step that expects one request" +
+        (users.length ? "." : ', and list "' + file + '" under files.'),
+    });
+  }
+
+  if (checklist) {
+    if (!isApproved(checklist))
+      add({
+        id: "request#approval",
+        source: "request",
+        title: "Checklist approval",
+        status: "not-checked",
+        reason: checklist.approval
+          ? "The checklist changed after it was approved"
+          : "The developer has not approved the checklist",
+        next: "The developer runs frontend-chaos checklist approve.",
+      });
+    for (const item of checklist.items) {
+      const results: Judged[] = [];
+      for (const file of item.scenarios) {
+        const name = file.replace(/^\.\//, "");
+        const known =
+          scenarios.find((s) => s.file === name) ??
+          loadScenarios([name]).found.find((s) => s.file === name);
+        results.push(
+          known
+            ? await runScenario(known)
+            : { status: "not-checked", reason: name + " could not be read" },
+        );
+      }
+      const worst =
+        results.find((r) => r.status === "broke") ??
+        results.find((r) => r.status === "not-checked");
+      add({
+        id: "request#" + item.id,
+        source: "request",
+        title: item.text,
+        status: !results.length ? "not-checked" : (worst?.status ?? "passed"),
+        reason: results.length ? worst?.reason : "No scenario tests it",
+        next: results.length ? worst?.next : "Link a scenario to this item.",
+        evidence: results.flatMap((r) => r.evidence ?? []),
+      });
+    }
+  }
+
+  let fixed = 0;
+  if (before) {
+    for (const item of items) {
+      item.before = before.items.find((i) => i.id === item.id)?.status;
+      // Passing after the test itself was edited is not evidence of a fix.
+      const file = scenarios.find(
+        (s) => item.id === "scenario#" + s.plan.name,
+      )?.file;
+      if (
+        item.before === "broke" &&
+        item.status === "passed" &&
+        file &&
+        before.inputs[file] !== inputs[file]
+      ) {
+        item.status = "look-at";
+        item.reason = "It failed last time, and the scenario was edited since.";
+      }
+      if (item.before === "broke" && item.status === "passed") fixed++;
+    }
+    // A check that vanished proves nothing. Missing advice is not a gap.
+    for (const old of before.items)
+      if (
+        !items.some((i) => i.id === old.id) &&
+        (old.status === "passed" || old.status === "broke")
+      )
+        add({
+          ...old,
+          status: "not-checked",
+          before: old.status,
+          reason: "This check ran last time but not now",
+          next: "If it was removed on purpose, start a new verify without the old result.",
+          evidence: [],
+        });
+  }
+  const result: VerifyResult = {
+    schemaVersion: 1,
+    dir,
+    verdict: judge(items, checked),
+    finishedAt: new Date().toISOString(),
+    previous,
+    base: change.base || undefined,
+    files: change.files,
+    inputs,
+    pages: plan.pages.map((p) => p.path),
+    fixed,
+    checklist: !checklist
+      ? "none"
+      : isApproved(checklist)
+        ? "approved"
+        : "not-approved",
+    items,
+  };
+  // An edit during the run would make the result describe code that never ran.
+  if (!plan.gitProblem) {
+    const now = readChange(input.base ? change.base : undefined);
+    if (JSON.stringify(now.files) !== JSON.stringify(change.files)) {
+      add({
+        id: "change#edited",
+        source: "built-in",
+        title: "Changed files",
+        status: "not-checked",
+        reason: "Files changed while the checks were running",
+        next: "Run verify again.",
+      });
+      result.verdict = judge(items, checked);
+    }
+  }
+  save(join(dir, "result.json"), json(result));
+  save(join(dir, "report.html"), renderVerify(result));
+  await progress?.({
+    dir,
+    completed: done,
+    total: done,
+    check: result.verdict,
+    attempt: 0,
+  });
+  return result;
+}
+
+type Judged = {
+  status: ItemStatus;
+  reason?: string;
+  next?: string;
+  evidence?: string[];
+};
+export function judgeLayout(row: Row, report: ScanReport): Judged {
+  const evidence = [report.dir + "/report.html"];
+  const defects = (report.defects ?? []).filter(
+    (d) => d.confirmed && d.checks.includes(row.name),
+  );
+  const crops = (row.crops ?? []).map((c) => report.dir + "/" + c);
+  if (row.controlsStatus === "confirmed")
+    return {
+      status: "broke",
+      reason:
+        defects
+          .slice(0, 3)
+          .map((d) => d.title)
+          .join(". ") +
+        " at " +
+        row.width +
+        "px. Repeated " +
+        (row.reproduction?.attempts ?? 2) +
+        " of " +
+        (row.reproduction?.attempts ?? 2),
+      next: defects[0]?.fix,
+      evidence: [...evidence, ...crops],
+    };
+  if (row.status === "incomplete")
+    return { status: "not-checked", reason: row.detail, evidence };
+  if (row.geometry && !row.geometry.evaluated)
+    return {
+      status: "not-checked",
+      reason: "No controls were found on the page",
+      next: "Give a ready marker that appears once the page has loaded.",
+      evidence,
+    };
+  // Exceptions are reported by the page check.
+  const layout =
+    row.geometry?.errors.length || row.findings?.length || row.unmeasured;
+  if (row.status === "review" || row.status === "confirmed")
+    return layout || !row.runtime?.pageErrors
+      ? { status: "look-at", reason: row.detail, evidence }
+      : { status: "passed", evidence };
+  return { status: "passed", evidence };
+}
+export function judgeRead(
+  row: Row | undefined,
+  {
+    ready,
+    optional,
+    notices,
+  }: { ready: boolean; optional: boolean; notices: string[] },
+): Judged {
+  if (!row) return { status: "not-checked", reason: "The check did not run." };
+  const slow = row.name === "slow";
+  const soften = (found: Judged): Judged =>
+    optional
+      ? {
+          ...found,
+          status: "look-at",
+          reason: "Marked as optional. " + found.reason,
+        }
+      : found;
+  let failure = row.failure;
+  // Words that are always on the page say nothing about this failure.
+  if (failure?.via === "text") {
+    const lines = failure.lines?.filter((l) => !notices.includes(l)) ?? [];
+    failure = lines.length ? { ...failure, lines } : { kind: "silent" };
+  }
+  if (failure)
+    switch (failure.kind) {
+      case "blank":
+        return {
+          status: "broke",
+          reason: "The page went blank after one failed request",
+          next: "Catch the error and show a message with a way to try again.",
+        };
+      case "stuck-loading":
+        return soften({
+          status: "broke",
+          reason: "The page kept loading and never showed an error",
+          next: "Show a message when the request fails.",
+        });
+      case "silent":
+        return soften({
+          status: "not-checked",
+          reason:
+            "The request failed, and the page did not retry or show an error message",
+          next: "Show a message. If it already does, give its selector as the error marker. If users do not need to know, list the request under optionalReads.",
+        });
+      case "error-shown":
+        return row.runtime?.pageErrors
+          ? {
+              status: "look-at",
+              reason:
+                "It shows an error, but also throws · " +
+                row.runtime.pageErrors[0],
+            }
+          : { status: "passed" };
+    }
+  if (slow && !ready)
+    return {
+      status: "not-checked",
+      reason: "Nothing on the page proves that the data arrived",
+      next: "Give a ready marker that appears once the data is shown.",
+    };
+  if (row.status === "incomplete")
+    return { status: "not-checked", reason: row.detail };
+  if (row.recovery === "persistent-loading")
+    return soften({
+      status: "broke",
+      reason: "The page was still loading after the data had arrived",
+    });
+  if (row.status === "pass") return { status: "passed" };
+  return { status: "look-at", reason: row.detail };
+}

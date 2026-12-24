@@ -1,9 +1,53 @@
+import { cleanText } from "@frontend-chaos/network";
 import type { ScanInput } from "@frontend-chaos/core";
 import type { JSHandle, Page, Request, Response } from "playwright";
 
+// What the page did about a failed request that was never retried.
+export type FailureUi = {
+  kind: "error-shown" | "stuck-loading" | "blank" | "silent";
+  // How it was recognized. Text is a guess that needs a second look.
+  via?: "marker" | "alert" | "text";
+  lines?: string[];
+};
+// Visible lines that read like an error or a loading message.
+export function noticeLines() {
+  const pick = (expression: RegExp) => [
+    ...new Set(
+      document.body.innerText
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line && line.length <= 300 && expression.test(line)),
+    ),
+  ];
+  return {
+    errors: pick(
+      /\b(errors?|failed|failure|unable|wrong|problem|unavailable|try again|retry|reload|offline|oops|sorry)\b|\b(could|can|did|was)( not|n['’]t)\b|\bcannot\b/i,
+    ).slice(0, 20),
+    loading: pick(/^(loading|please wait)\b/i).slice(0, 20),
+    blank:
+      !document.body.innerText.trim() &&
+      ![...document.querySelectorAll("button,input,canvas,img,svg,video")].some(
+        (e) =>
+          e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+      ),
+  };
+}
+const withoutKeys = (value: string, ignored: string[]) => {
+  const url = new URL(value, "http://localhost");
+  for (const key of ignored) url.searchParams.delete(key);
+  url.searchParams.sort();
+  return url.pathname + url.search;
+};
+
 // Keep query inputs in memory only. tRPC may reorder or split the retry batch.
 export function matchRead(url: URL, origin: string, input: ScanInput) {
-  if (url.origin !== origin) return;
+  if (url.origin !== (input.apiOrigin ?? origin)) return;
+  if (input.api && input.ignoreQuery) {
+    const key = withoutKeys(url.href, input.ignoreQuery);
+    return key === withoutKeys(input.api, input.ignoreQuery)
+      ? { key, index: 0 }
+      : undefined;
+  }
   if (input.api && url.pathname + url.search === input.api)
     return { key: input.api, index: 0 };
   if (
@@ -46,6 +90,7 @@ export async function watchRead(
     .filter({ visible: true });
   let baseline: JSHandle<WeakMap<Element, string>> | undefined;
   let baselineCount: number | undefined;
+  let baselineErrors: string[] = [];
   const events: {
     stage: string;
     ms: number;
@@ -113,6 +158,7 @@ export async function watchRead(
           );
         return nodes.length;
       }, baseline);
+      baselineErrors = (await page.evaluate(noticeLines)).errors;
       await record("before-response");
     } catch {
       baseline = undefined;
@@ -266,8 +312,77 @@ export async function watchRead(
       { timeout: input.timeoutMs ?? 15000 },
     )
     .catch(() => null);
+  // Wait for a retry, or for an error message that stays on screen.
+  async function outcome(): Promise<{
+    ok: Response | null;
+    failure?: FailureUi;
+  }> {
+    if (!fault) return { ok: await success };
+    let ok: Response | null | undefined;
+    void success.then((r) => (ok = r));
+    let shown: FailureUi | undefined,
+      since = 0,
+      seen = 0,
+      last: FailureUi = { kind: "silent" };
+    while (ok === undefined) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (sent.size < amount || page.isClosed()) continue;
+      const now = await look().catch(() => undefined);
+      if (!now) continue;
+      last = now;
+      if (now.kind !== "error-shown" || attempts.length !== seen) {
+        shown = undefined;
+        seen = attempts.length;
+        if (now.kind !== "error-shown") continue;
+      }
+      if (!shown) since = performance.now();
+      shown = now;
+      // Leave room for an app that shows an error and then retries by itself.
+      if (performance.now() - since >= 1500) return { ok: null, failure: now };
+    }
+    return ok || sent.size < amount ? { ok } : { ok, failure: last };
+  }
+  async function look(): Promise<FailureUi> {
+    const text = await page.evaluate(noticeLines);
+    const clean = (lines: string[]) => lines.slice(0, 5).map(cleanText);
+    if (text.blank) return { kind: "blank" };
+    const busy = await page
+      .locator(input.loading ?? '[aria-busy="true"],[role="progressbar"]')
+      .filter({ visible: true })
+      .count();
+    if (busy) return { kind: "stuck-loading", via: "marker" };
+    const alert = await alerts.evaluateAll(
+      (nodes, prior) =>
+        nodes
+          .filter(
+            (n) =>
+              prior?.get(n) !==
+              (n.textContent ?? "") + "\0" + (n.getAttribute("aria-label") ?? ""),
+          )
+          .map((n) =>
+            n instanceof HTMLElement ? n.innerText.trim() : "",
+          ),
+      baseline,
+    );
+    if (alert.some((line) => line || input.errorMarker))
+      return {
+        kind: "error-shown",
+        via: input.errorMarker ? "marker" : "alert",
+        lines: clean(alert.filter(Boolean)),
+      };
+    const fresh = text.errors.filter((l) => !baselineErrors.includes(l));
+    if (fresh.length && !input.errorMarker)
+      return { kind: "error-shown", via: "text", lines: clean(fresh) };
+    if (text.loading.length)
+      return {
+        kind: "stuck-loading",
+        via: "text",
+        lines: clean(text.loading),
+      };
+    return { kind: "silent" };
+  }
   return {
-    success,
+    outcome,
     record,
     timeline,
     settleRecovery,

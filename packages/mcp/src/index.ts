@@ -1,6 +1,6 @@
 import { agentLogin, loginSchema, loginRequired, needsLogin } from "./login.js";
 import { campaign } from "@frontend-chaos/reporter";
-import { explore } from "@frontend-chaos/core";
+import { explore, verifyShape } from "@frontend-chaos/core";
 import { readFileSync, lstatSync } from "node:fs";
 import type { ScanInput } from "@frontend-chaos/core";
 import {
@@ -32,6 +32,17 @@ import {
   response,
 } from "@frontend-chaos/core";
 import {
+  approveChecklist,
+  checklistDigest,
+  checklistFile,
+  checklistText,
+  isApproved,
+  planVerify,
+  proposeChecklist,
+  readableVerify,
+  readChecklist,
+  readResult,
+  verifyChange,
   closeups,
   description,
   explainScroll,
@@ -763,6 +774,147 @@ export async function start() {
     async () => {
       await stop();
       return { closed: true };
+    },
+  );
+  tool(
+    "verify_change",
+    "Check the pages a code change touches and return PASS, FAIL or INCOMPLETE. Call it after UI edits, before saying the work is done. Finds changed pages from Git. Add pages for real addresses such as /orders/42, with a ready selector that appears once data is shown. Only PASS means verified. After a fix pass the result dir as rerun. plan true lists the pages without opening a browser. Request auth only when the user authorizes it.",
+    {
+      ...verifyShape,
+      rerun: z
+        .string()
+        .regex(/^\.frontend-chaos\/verify-[\w-]+$/)
+        .optional()
+        .describe("Earlier result dir. Repeats its pages and tests."),
+      plan: z.boolean().default(false),
+    },
+    async ({ rerun, plan, ...args }, progress) => {
+      const config = project ?? { origin };
+      let input = args;
+      if (rerun) {
+        readResult(rerun);
+        const saved = JSON.parse(
+          readFileSync(join(rerun, "plan.json"), "utf8"),
+        ) as typeof args;
+        input = {
+          ...saved,
+          base: args.base ?? saved.base,
+          checklist: args.checklist ?? saved.checklist,
+          maxPages: Math.max(args.maxPages, saved.maxPages),
+          maxReads: Math.max(args.maxReads, saved.maxReads),
+          pages: [
+            ...saved.pages.filter(
+              (p) => !args.pages.some((n) => n.path === p.path),
+            ),
+            ...args.pages.map((n) => ({
+              ...saved.pages.find((p) => p.path === n.path),
+              ...n,
+            })),
+          ],
+          scenarios: [...saved.scenarios, ...args.scenarios],
+        };
+      }
+      if (plan) {
+        const {
+          change,
+          input: _input,
+          ...rest
+        } = planVerify(input, project?.startPath);
+        return { origin, base: change.base, ...rest };
+      }
+      if (
+        input.pages.some((p) => p.auth) &&
+        !config.storageState &&
+        (await needsLogin(config))
+      )
+        return loginRequired("missing-or-invalid");
+      const result = await verifyChange(await ensure(), config, input, {
+        previous: rerun,
+        progress,
+      });
+      // A signed-in page can show real data, so its images stay local.
+      const images =
+        config.storageState || input.pages.some((p) => p.auth)
+          ? []
+          : [...new Set(result.items.flatMap((i) => i.evidence))]
+              .filter((f) => f.endsWith(".png"))
+              .slice(0, 3);
+      const value = {
+        verdict: result.verdict,
+        dir: result.dir,
+        fixed: result.fixed,
+        checklist: result.checklist,
+        summary: readableVerify(result).slice(0, 20000),
+        open: result.items
+          .filter((i) => i.status === "broke" || i.status === "not-checked")
+          .slice(0, 30),
+        ...(images.length ? { attachedImages: images } : {}),
+      };
+      return images.length ? new WithImages(value, images) : value;
+    },
+  );
+  tool(
+    "checklist",
+    "Turn the user's request into short testable statements before judging the work. propose saves request and items, written from the user's words and not from the code, then asks the user to approve. show returns the current list. Link scenario files per item. Never claim approval on the user's behalf.",
+    {
+      action: z.enum(["show", "propose"]).default("show"),
+      request: z.string().max(4000).optional(),
+      items: z
+        .array(
+          z.strictObject({
+            id: z.string(),
+            text: z.string(),
+            scenarios: z.array(z.string()).optional(),
+          }),
+        )
+        .max(40)
+        .optional(),
+    },
+    async ({ action, request, items }) => {
+      if (action === "propose") proposeChecklist({ request, items });
+      const list = readChecklist();
+      if (!list) return { file: checklistFile, checklist: "none" };
+      const command = "npx frontend-chaos checklist approve";
+      if (
+        action === "propose" &&
+        !isApproved(list) &&
+        server.server.getClientCapabilities()?.elicitation
+      ) {
+        const digest = checklistDigest(list);
+        const answer = await server.server
+          .elicitInput(
+            {
+              message:
+                "Does this list describe what you asked for?\n\n" +
+                checklistText(list),
+              requestedSchema: {
+                type: "object",
+                properties: {
+                  approve: {
+                    type: "boolean",
+                    title: "Approve this checklist",
+                    default: false,
+                  },
+                },
+                required: ["approve"],
+              },
+            },
+            { timeout: 10 * 60 * 1000 },
+          )
+          .catch(() => undefined);
+        if (answer?.action === "accept" && answer.content?.approve === true)
+          approveChecklist(digest);
+      }
+      const saved = readChecklist()!;
+      return {
+        file: checklistFile,
+        approved: isApproved(saved),
+        ...(isApproved(saved)
+          ? {}
+          : { next: "Ask the user to review the list and run " + command }),
+        request: saved.request,
+        items: saved.items,
+      };
     },
   );
   const transport = new StdioServerTransport();

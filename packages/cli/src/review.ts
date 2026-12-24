@@ -108,10 +108,10 @@ export async function review(cmd: string, args: string[]) {
       const dir = join(".frontend-chaos", name),
         stat = lstatSync(dir);
       if (
-        !/^scan-[\w-]+$/.test(name) ||
+        !/^(?:scan|verify)-[\w-]+$/.test(name) ||
         !stat.isDirectory() ||
         Date.now() - stat.mtimeMs < days * 86400000 ||
-        !existsSync(join(dir, "report.json"))
+        !["report.json", "result.json"].some((f) => existsSync(join(dir, f)))
       )
         continue;
       if (args.includes("--apply")) rmSync(dir, { recursive: true });

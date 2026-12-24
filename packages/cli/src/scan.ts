@@ -7,6 +7,7 @@ import {
   json,
   readProject,
   scanProject,
+  type ProjectConfig,
 } from "@frontend-chaos/reporter";
 import { discover } from "./workspace.js";
 import { login, logout } from "./login.js";
@@ -26,6 +27,15 @@ export const scanProgress: import("@frontend-chaos/reporter").ProgressHandler =
     );
   };
 
+export function guessProject(origin?: string): ProjectConfig {
+  const app = existsSync("package.json") ? discover() : undefined;
+  return {
+    origin:
+      origin ??
+      (app ? app.scheme + "://localhost:" + app.port : "http://localhost:3000"),
+    nextDebug: app?.framework === "Next.js",
+  };
+}
 export async function workflow(command: string, args: string[]) {
   if (command === "logout") {
     if (args.length) throw Error("logout takes no arguments");
@@ -135,13 +145,7 @@ export async function workflow(command: string, args: string[]) {
     new URL(current.origin).origin !== opt("origin")
   )
     throw Error("Origin differs from frontend-chaos.config.ts");
-  const app = !current && existsSync("package.json") ? discover() : undefined;
-  const config = current ?? {
-    origin:
-      opt("origin") ??
-      (app ? app.scheme + "://localhost:" + app.port : "http://localhost:3000"),
-    nextDebug: app?.framework === "Next.js",
-  };
+  const config = current ?? guessProject(opt("origin"));
   if (opt("storage-state")) {
     if (flags.has("auth") || config.storageState)
       throw Error("Choose only one session source.");

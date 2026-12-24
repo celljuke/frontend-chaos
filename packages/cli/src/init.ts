@@ -29,8 +29,9 @@ import {
 } from "./setup-files.js";
 
 import { cursorSetup, cursorMode } from "./cursor.js";
+import { stopHookMode, stopHookSetup } from "./stop-setup.js";
 import { apply } from "./sync.js";
-const help = `frontend-chaos init [--cursor-mode=natural|explicit|automatic] [--yes] [--dry-run] [--agent=claude,cursor,codex|all]
+const help = `frontend-chaos init [--cursor-mode=natural|explicit|automatic] [--stop-hook=on|off] [--yes] [--dry-run] [--agent=claude,cursor,codex|all]
   [--app=apps/web] [--write-config] [--next-debug|--no-next-debug] [--ca=local.crt] [--storage-state=auth.json]
   [--origin=http://localhost:3000] [--skip-browser] [--no-mcp]
 Run in an app with package.json. Review changes before confirming.
@@ -140,7 +141,7 @@ export async function initialize(root: string, args: string[]) {
         "--next-debug",
         "--no-next-debug",
       ].includes(a) &&
-      !/^--(agent|cursor-mode|origin|app|ca|storage-state|start-path)=.+$/.test(
+      !/^--(agent|cursor-mode|stop-hook|origin|app|ca|storage-state|start-path)=.+$/.test(
         a,
       )
     )
@@ -211,6 +212,10 @@ export async function initialize(root: string, args: string[]) {
   const integration = selected.includes("cursor")
     ? cursorSetup(mode)
     : undefined;
+  const stopMode = stopHookMode(args, selected);
+  const stopEdits = stopMode
+    ? selected.flatMap((c) => stopHookSetup(c, stopMode))
+    : [];
   const paths = selected.flatMap(skillTargets);
   const plans = [
     starter("mobile-layout", 375, false, config.startPath),
@@ -270,6 +275,9 @@ export async function initialize(root: string, args: string[]) {
             ...integration.edits.map((e) => "Configure " + e.file),
           ]
         : []),
+      ...stopEdits.map(
+        (e) => "Turn verify stop hook " + stopMode + " in " + e.file,
+      ),
       ...configs.flatMap((c) => (c ? ["Configure " + c.file] : [])),
       ...plans.map((p) => (existsSync(p.file) ? "Keep " : "Create ") + p.file),
       ...(addIgnore ? ["Ignore .frontend-chaos/ in Git"] : []),
@@ -314,6 +322,7 @@ export async function initialize(root: string, args: string[]) {
     );
   for (const path of paths) installSkill(root, path, false);
   if (integration) apply(integration.edits);
+  apply(stopEdits);
   for (const edit of configs) {
     if (!edit) continue;
     const { file, before, after } = edit;

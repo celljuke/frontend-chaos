@@ -20,8 +20,9 @@ import { project, select, addDependency } from "./init.js";
 import { inspectSkill, apply, type Edit } from "./sync.js";
 
 import { cursorSetup, cursorMode } from "./cursor.js";
+import { stopHookMode, stopHookSetup } from "./stop-setup.js";
 const help = `frontend-chaos doctor [--agent=cursor,claude,codex|all] [--offline] [--json]
-frontend-chaos update [--agent=cursor,claude,codex|all] [--dry-run] [--latest] [--refresh-mcp] [--cursor-mode=natural|explicit|automatic]
+frontend-chaos update [--agent=cursor,claude,codex|all] [--dry-run] [--latest] [--refresh-mcp] [--cursor-mode=natural|explicit|automatic] [--stop-hook=on|off]
 Update synchronizes installed skill resources. Use --latest to also upgrade the npm or pnpm development dependency.`;
 const local = "node_modules/frontend-chaos";
 const cli = join(local, "src/cli.js");
@@ -117,6 +118,8 @@ async function probe(entry: unknown, installed: string) {
       "chaos_evidence",
       "chaos_reproduce",
       "chaos_verify_fix",
+      "chaos_verify_change",
+      "chaos_checklist",
       "chaos_catalog",
       "chaos_plan",
       "chaos_scan",
@@ -207,7 +210,7 @@ export async function maintain(
       (a) =>
         !options.includes(a) &&
         !a.startsWith("--agent=") &&
-        (doctor || !a.startsWith("--cursor-mode=")),
+        (doctor || !/^--(cursor-mode|stop-hook)=/.test(a)),
     )
   )
     throw Error(help);
@@ -216,6 +219,7 @@ export async function maintain(
     (args.some((a) => a.startsWith("--cursor-mode=")) ? "cursor" : undefined);
   const selected = agent === undefined ? all : select(agent);
   const mode = cursorMode(args, selected);
+  const stopMode = stopHookMode(args, selected);
   if (args.includes("--refresh-mcp") && !selected.includes("cursor"))
     throw Error("--refresh-mcp requires Cursor");
   const checks: Check[] = [];
@@ -447,6 +451,8 @@ export async function maintain(
           );
         else add("ok", "Cursor mode", setup.mode);
       }
+      if (stopMode && (detected || agent !== undefined))
+        edits.push(...stopHookSetup(client, stopMode));
       targets++;
       for (const path of paths) {
         const scan = inspectSkill(root, path);

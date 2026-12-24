@@ -52,7 +52,7 @@ import {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "1.1.0" },
+    { name: "frontend-chaos", version: "1.2.0" },
     {
       instructions:
         "For authorized protected tasks, use chaos_login on login_required. Tell the user to sign in only in the browser, wait with action wait until verified, then retry the same request once. Never request credentials. Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -276,13 +276,23 @@ export async function start() {
       .sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
       .slice(0, 20)
       .map(
-        ({ name, width, status, detail, comparison, findings, geometry }) => ({
+        ({
+          name,
+          width,
+          status,
+          detail,
+          comparison,
+          findings,
+          geometry,
+          runtime,
+        }) => ({
           controls: geometry?.errors.slice(0, 5),
           name,
           width,
           status,
           detail,
           comparison,
+          runtime,
           findings: findings?.slice(0, 5),
         }),
       );
@@ -334,7 +344,7 @@ export async function start() {
   }
   tool(
     "scan",
-    "Run a local scan and return grouped evidence and local Playwright source path. Omit profiles to discover responsive breakpoints, or supply widths for a matrix. Use the input object from chaos_plan. Only request auth or screenshots when the user authorizes them.",
+    "Run a local scan and return grouped evidence and local Playwright source path. Omit profiles to discover responsive breakpoints, or supply widths for a matrix. Use the input object from chaos_plan. Only request auth or screenshots when the user authorizes them. Never report incomplete or review as a pass. summary.coverage lists blocked requests, exceptions and unmeasured areas.",
     {
       ...scanShape,
       compare: z
@@ -422,6 +432,8 @@ export async function start() {
                 .map((c) => ({ ...c, explanation: explainScroll(c) })),
               totalHorizontalChecks: g?.horizontalChecks?.length,
               readiness: r.readiness,
+              runtime: r.runtime,
+              unmeasured: r.unmeasured,
               review: r.reproduction,
               total: all.length,
               controls: all.slice(offset, offset + 10),
@@ -532,7 +544,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "1.1.0",
+      version: "1.2.0",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),

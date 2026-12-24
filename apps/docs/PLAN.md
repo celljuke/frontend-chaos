@@ -11,6 +11,10 @@
 | 0.17 | Confirm baseline failures, rerun after the agent edits the app and review standalone specs. A removed required control must fail verification. |
 | 1.0 RC | Run browser, package, setup, demo and repeat checks. Verify 29 tools in a real editor, test a representative app, audit masks and review exported tests before stable release. |
 
+## 1.2.0 · Trustworthy results
+
+A pass must mean the page was seen. Scans report blocked requests, uncaught exceptions, server errors and unmeasured controls. Follow-ups are measuring open shadow roots and same-origin iframes, matching GraphQL POST reads, and recognizing a handled error with a manual retry button, which is still reported as incomplete.
+
 ## 0.10.0 · Interaction testing
 
 The release focuses on answering which controls a user can reach, which element receives the pointer and whether a repair preserves the original controls. The scan, CLI, MCP and generated specs reuse the same browser measurement function.

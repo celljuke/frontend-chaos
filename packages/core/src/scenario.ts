@@ -133,6 +133,8 @@ export const schema = z.strictObject({
   expect: assertion,
   mask: z.array(str).default([]),
   files: z.array(str).default([]),
+  // Leave this absent by default so saved scenario fingerprints stay valid.
+  strict: z.boolean().optional(),
 });
 export function parseScenario(input: unknown) {
   const plan = schema.parse(input);

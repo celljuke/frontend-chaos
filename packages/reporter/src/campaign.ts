@@ -57,7 +57,19 @@ export function trialEvidence(trials: Trial[]) {
       r.isolation ? [{ run: t.dir, id: r.id, ...r.isolation }] : [],
     ),
   );
+  const blocked = [
+    ...new Set(
+      trials.flatMap((t) =>
+        (t.blocked ?? [])
+          .filter((b) => b.impact !== "note")
+          .map((b) => b.method + " " + b.target),
+      ),
+    ),
+  ];
+  const pageErrors = [...new Set(trials.flatMap((t) => t.pageErrors ?? []))];
   return {
+    ...(blocked.length ? { blocked } : {}),
+    ...(pageErrors.length ? { pageErrors } : {}),
     ...(controls.length
       ? {
           controls: {

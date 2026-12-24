@@ -12,6 +12,7 @@ import {
   clients,
   readConfig,
   serverKey,
+  type Client,
   cursorRefresh,
   record,
   skillTargets,
@@ -154,6 +155,18 @@ async function probe(entry: unknown, installed: string) {
     );
   } finally {
     await client.close();
+  }
+}
+const missingServer = (client: Client) =>
+  "No project MCP server, so the agent may have no chaos tools. To add it, run npx frontend-chaos init --agent=" +
+  client +
+  ". Skill-only use is supported.";
+function hasServer(client: Client) {
+  try {
+    return serverKey(client, readConfig(client).servers) !== undefined;
+  } catch {
+    // Doctor reports an invalid file. Do not suggest init, which would refuse it.
+    return true;
   }
 }
 function upgrade(installed: string, args: string[]) {
@@ -480,13 +493,10 @@ export async function maintain(
       }
       if (doctor) {
         if (entry === undefined)
-          add(
-            "warn",
-            name + " MCP",
-            "No project configuration. Skill-only use is supported.",
-          );
+          add("warn", name + " MCP", missingServer(client));
         else add("ok", name + " MCP", await probe(entry, installed));
-      }
+      } else if (!args.includes("--refresh-mcp") && !hasServer(client))
+        add("warn", name + " MCP", missingServer(client));
     } catch (e) {
       add("error", name, e instanceof Error ? e.message : "Check setup");
     }

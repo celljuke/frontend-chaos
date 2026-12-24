@@ -19,15 +19,15 @@ Use a trusted, local development app with synthetic data. The CLI and MCP create
 
 The runner blocks writes, redirects and other origins, so the page you test can differ from the page you use. Reports now list what was blocked, and a scan that could not see the real page no longer passes.
 
-| Observed while the page loads | Scan result |
-| --- | --- |
-| A blocked or failed `fetch`, XHR or event stream to your app or another local port | Incomplete, exit 2 |
-| A blocked tRPC `POST` on a page that reads through tRPC `GET` requests, such as a presence heartbeat | Review, exit 0 |
-| An uncaught exception in every attempt | Confirmed, exit 1 |
-| An uncaught exception when a request was also blocked, or in only some attempts | Review, exit 0 |
-| A blocked `fetch` to an external service, or an HTTP 5xx reply | Review, exit 0 |
-| No controls measured, or controls inside an iframe or open shadow DOM | Review, exit 0 |
-| Console errors, HTTP 4xx replies, beacons, external scripts, fonts and images | Listed only |
+| Observed while the page loads                                                                        | Scan result        |
+| ---------------------------------------------------------------------------------------------------- | ------------------ |
+| A blocked or failed `fetch`, XHR or event stream to your app or another local port                   | Incomplete, exit 2 |
+| A blocked tRPC `POST` on a page that reads through tRPC `GET` requests, such as a presence heartbeat | Review, exit 0     |
+| An uncaught exception in every attempt                                                               | Confirmed, exit 1  |
+| An uncaught exception when a request was also blocked, or in only some attempts                      | Review, exit 0     |
+| A blocked `fetch` to an external service, or an HTTP 5xx reply                                       | Review, exit 0     |
+| No controls measured, or controls inside an iframe or open shadow DOM                                | Review, exit 0     |
+| Console errors, HTTP 4xx replies, beacons, external scripts, fonts and images                        | Listed only        |
 
 A confirmed defect decides the result even if other checks are incomplete, so exit 1 can also mean that something went unchecked. The report lists both. Before 1.3.1 such a scan exited with 2.
 
@@ -51,11 +51,11 @@ A scan now keeps images of confirmed defects without being asked. Each one has t
 
 Choose what to keep with `screenshots` in `frontend-chaos.config.ts`, then restart MCP.
 
-| Value | Images kept |
-| --- | --- |
-| `"failures"` (default) | Confirmed scan defects and failed scenarios |
-| `"all"` | Every check, the same as adding `--screenshots` |
-| `"off"` | None. This overrides every flag and agent request |
+| Value                  | Images kept                                       |
+| ---------------------- | ------------------------------------------------- |
+| `"failures"` (default) | Confirmed scan defects and failed scenarios       |
+| `"all"`                | Every check, the same as adding `--screenshots`   |
+| `"off"`                | None. This overrides every flag and agent request |
 
 **You see the images in the answer.** Tool results include an image line for the page and up to three close-ups, and the skill tells your agent to paste them into its answer. Your client draws them from the local files. This includes signed-in pages, because only the file path reaches the AI provider. A client that cannot draw local images, such as a plain terminal, shows the path instead. After upgrading from 1.3.0, run `npx frontend-chaos update` and restart MCP to get the new instructions.
 
@@ -77,11 +77,11 @@ npx frontend-chaos verify
 
 It reads the changed files from Git, finds the pages that show them, and checks each page. It opens the page, checks its controls at 1280px and 375px, tries longer text, and makes each `GET` request slow and then fail. It ends with one verdict and one page of evidence.
 
-| Verdict | Meaning | Exit |
-| --- | --- | --- |
-| PASS | Every required check ran and nothing broke | 0 |
-| FAIL | Something broke, and it broke again when repeated | 1 |
-| INCOMPLETE | Something could not be checked. The report says what to add | 2 |
+| Verdict    | Meaning                                                     | Exit |
+| ---------- | ----------------------------------------------------------- | ---- |
+| PASS       | Every required check ran and nothing broke                  | 0    |
+| FAIL       | Something broke, and it broke again when repeated           | 1    |
+| INCOMPLETE | Something could not be checked. The report says what to add | 2    |
 
 A PASS covers these checks only. Without a request checklist, it does not say whether the change does what you asked for.
 
@@ -221,22 +221,22 @@ For an editable suite, run `npx frontend-chaos suite chaos http://localhost:3000
 
 ## Setup options
 
-| Command | Purpose |
-| --- | --- |
-| `npx frontend-chaos init --dry-run` | Preview without writing project files |
-| `npx frontend-chaos init --agent=claude,cursor --origin=http://localhost:8080` | Select specific tools and a loopback origin |
-| `npx frontend-chaos init --agent=all --yes` | Set up all three clients without a confirmation prompt |
-| `npx frontend-chaos init --skip-browser` | Manage the Playwright browser download separately |
-| `npx frontend-chaos init --no-mcp` | Skip MCP configuration |
-| `npx frontend-chaos init claude` | Copy only the Claude Code skills, preserving the legacy command |
+| Command                                                                        | Purpose                                                         |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| `npx frontend-chaos init --dry-run`                                            | Preview without writing project files                           |
+| `npx frontend-chaos init --agent=claude,cursor --origin=http://localhost:8080` | Select specific tools and a loopback origin                     |
+| `npx frontend-chaos init --agent=all --yes`                                    | Set up all three clients without a confirmation prompt          |
+| `npx frontend-chaos init --skip-browser`                                       | Manage the Playwright browser download separately               |
+| `npx frontend-chaos init --no-mcp`                                             | Skip MCP configuration                                          |
+| `npx frontend-chaos init claude`                                               | Copy only the Claude Code skills, preserving the legacy command |
 
 The wizard uses project markers and home-directory folder names. If none match, it selects the shared `.agents/skills` layout and Codex. Override that guess with `--agent=claude`, `--agent=cursor` or `--agent=codex`. The default port is 3000 for Next.js and Nuxt, 5173 for Vite and SvelteKit, 4200 for Angular and 3000 otherwise. Check the actual dev server address.
 
-| Client | Project skill | Project MCP file |
-| --- | --- | --- |
-| Claude Code | `.claude/skills/frontend-chaos` and `.claude/skills/chaos` | `.mcp.json` |
-| Cursor | `.cursor/skills/frontend-chaos` and `.cursor/skills/chaos` | `.cursor/mcp.json` |
-| Codex | `.agents/skills/frontend-chaos` | `.codex/config.toml` |
+| Client      | Project skill                                              | Project MCP file     |
+| ----------- | ---------------------------------------------------------- | -------------------- |
+| Claude Code | `.claude/skills/frontend-chaos` and `.claude/skills/chaos` | `.mcp.json`          |
+| Cursor      | `.cursor/skills/frontend-chaos` and `.cursor/skills/chaos` | `.cursor/mcp.json`   |
+| Codex       | `.agents/skills/frontend-chaos`                            | `.codex/config.toml` |
 
 Restart the editor, trust the project if appropriate and approve the server when prompted. Launch from the project root so the relative CLI path resolves. Setup preserves existing skills, starter files and named MCP entries. When there is no project config, edit the server's `CHAOS_ORIGIN` in the file above. Review the changes before committing. Keep private configuration out of Git.
 
@@ -287,7 +287,6 @@ For routes containing a query, set `CHAOS_PATH` to the original relative route. 
 
 Expansion repeats complete whitespace-delimited words, including the whole label for a single token. It approximates 60% growth. A transparent native checkbox or radio proxy is ignored only when it is hidden from assistive technology and pointer input, outside the tab order and paired with a visible, matching control in the same form.
 
-
 ## Scan reliability in 0.10.1
 
 A ready marker can match both desktop and mobile elements. Scans, generated geometry tests and login wait for any visible match. Choose a marker that proves data has loaded. Include a visible empty state if an empty result is valid.
@@ -337,9 +336,14 @@ In Cursor, Claude Code or Codex, ask the agent to call `chaos_plan` and then `ch
 
 ```json
 {
-  "path": "/inbox", "ready": "[data-index]",
-  "profiles": ["desktop", "expand"], "widths": [320, 1024, 1280],
-  "virtualized": true, "maxRows": 50, "repeat": 2, "controlsOnly": true
+  "path": "/inbox",
+  "ready": "[data-index]",
+  "profiles": ["desktop", "expand"],
+  "widths": [320, 1024, 1280],
+  "virtualized": true,
+  "maxRows": 50,
+  "repeat": 2,
+  "controlsOnly": true
 }
 ```
 
@@ -374,14 +378,14 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.3.0 registers 32 tools, including `chaos_login`, `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
-| MCP tool | Input and purpose |
-| --- | --- |
-| `chaos_investigate`, `chaos_reachability`, `chaos_hit_test` | Pass the scan `dir`, optional `check` name and zero-based `offset` for ten control findings at a time. |
-| `chaos_breakpoints`, `chaos_network_timeline` | Pass `dir` for discovered widths, transitions or observed GET events. |
-| `chaos_keyboard` | Takes a scan plan and adds a bounded focus audit. |
-| `chaos_fixture` | Takes `count`, optional `seed` and a field map. Returns synthetic rows. |
-| `chaos_reproduce`, `chaos_verify_fix` | Pass `dir` to repeat the original plan and compare results under the same permissions. |
-| `chaos_evidence` | Pass `dir`, `check` and a variant of `annotated`, `original`, `before`, `repeat`, `comparison`, `paired-closeup` or `closeup`. Close-up index starts at 0. Returns a local path and PNG content up to 4 MB. |
+| MCP tool                                                    | Input and purpose                                                                                                                                                                                           |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chaos_investigate`, `chaos_reachability`, `chaos_hit_test` | Pass the scan `dir`, optional `check` name and zero-based `offset` for ten control findings at a time.                                                                                                      |
+| `chaos_breakpoints`, `chaos_network_timeline`               | Pass `dir` for discovered widths, transitions or observed GET events.                                                                                                                                       |
+| `chaos_keyboard`                                            | Takes a scan plan and adds a bounded focus audit.                                                                                                                                                           |
+| `chaos_fixture`                                             | Takes `count`, optional `seed` and a field map. Returns synthetic rows.                                                                                                                                     |
+| `chaos_reproduce`, `chaos_verify_fix`                       | Pass `dir` to repeat the original plan and compare results under the same permissions.                                                                                                                      |
+| `chaos_evidence`                                            | Pass `dir`, `check` and a variant of `annotated`, `original`, `before`, `repeat`, `comparison`, `paired-closeup` or `closeup`. Close-up index starts at 0. Returns a local path and PNG content up to 4 MB. |
 
 These lookups use the last ten scans in the running server. Retrieving an image sends it to your MCP client. Review private evidence locally first. Missing variants require a matching scan or comparison. Do not rerun authenticated checks or request images without permission.
 
@@ -438,12 +442,20 @@ npx frontend-chaos scan /inbox --api=/api/messages --ready='#loaded' --slow=3000
 Use `400,401,403,404,429,500,502,503,504,timeout,offline,empty,invalid,partial` as individual fault choices. The last five simulate a request abort or a synthetic payload. These target matching reads only. The recovery check requires another matching successful GET. Use a scenario for apps that display an error without retrying. Timings are observed intervals between matching requests. Loading and error markers are sampled, so brief states may be missed. A matching request can also come from polling. Use explicit scenarios for cancelled requests, held responses, mocked saves, streams and sockets.
 
 ```ts
-import { fixture } from "frontend-chaos"
+import { fixture } from "frontend-chaos";
 const rows = fixture({
-  count: 50, seed: 42,
-  fields: { id: "id", title: "long-text", tags: "many-tags", status: "long-label" }
-})
-await page.route("**/api/messages", route => route.fulfill({json: {items: rows}}))
+  count: 50,
+  seed: 42,
+  fields: {
+    id: "id",
+    title: "long-text",
+    tags: "many-tags",
+    status: "long-label",
+  },
+});
+await page.route("**/api/messages", (route) =>
+  route.fulfill({ json: { items: rows } }),
+);
 ```
 
 Other field generators include long-name, hash, url, number, empty, null, date and unicode. Map the generated rows to your actual response envelope in a test fixture. The library never imports private production data to infer that envelope.
@@ -451,7 +463,6 @@ Other field generators include long-name, hash, url, number, empty, null, date a
 ### Evidence privacy
 
 Passing checks need `--screenshots` or `--screenshot` to keep an image. Inputs, selects, textareas, editable content marked true and `[data-chaos-private]` are masked in scans. Add one `--mask` per required selector. Missing required masks stop capture. For numeric geometry rendered on a blank canvas use `--controls-only`. Raw screenshots may contain other page content. Plans, selectors, routes and screenshots can be sensitive. Keep the whole .frontend-chaos directory local and ignored by Git.
-
 
 ### Find and verify a layout repair
 
@@ -476,8 +487,6 @@ To compare images, add `--screenshot` and any required `--mask=SELECTOR` options
 
 > Review the new clipping in the last chaos_scan. Find the responsible component and check whether truncation is intentional. Propose a failing Playwright test and a minimal fix. Wait for approval before edits. After the repair repeat chaos_scan with the same input and compare set to the original dir. Explain any new findings.
 
-
-
 ### Capture virtualized windows
 
 Add `--virtualized --screenshot --window-screenshots` to capture every sampled window, including windows without findings. In MCP set `virtualized`, `screenshot` and `windowScreenshots` to true. Use `chaos_evidence` with variant `window-capture`, a one-based attempt and a zero-based index. The `window` variant remains a geometry map. Each capture uses the same masks as the main screenshot. Add masks for names and other private labels. Use `--controls-only` for geometry without app pixels.
@@ -488,7 +497,7 @@ Add `--virtualized --screenshot --window-screenshots` to capture every sampled w
 
 The agent can start `chaos_login` with `{"path":"/sign-in","verify":"/inbox","ready":"[data-testid=inbox-loaded]"}`. The MCP server needs a local desktop. Enter credentials only in the browser. Verification runs in a separate read-only browser even if the sign-in page stalls. No terminal confirmation is required.
 
-The agent calls `chaos_login` with `{"action":"wait"}` until verified, then retries the original authorized request once. Each wait returns within ten seconds. Use `status` for an immediate update or `cancel` to stop. Refresh a saved session with `replace: true`. The tool remembers the verified target and selector for that origin and sign-in path. The login window closes after verification or a five-minute timeout. Use a marker that also appears for an empty account.
+The agent calls `chaos_login` with `{"action":"wait"}` until verified, then retries the original authorized request once. Each wait returns within ten seconds. Use `status` for an immediate update or `cancel` to stop. If verification times out, the message says whether no sign-in was detected, the app still asked for sign-in, or the marker did not appear. Refresh a saved session with `replace: true`. The tool remembers the verified target and selector for that origin and sign-in path. The login window closes after verification or a five-minute timeout. Use a marker that also appears for an empty account.
 
 ### CLI alternative
 
@@ -515,12 +524,12 @@ npx frontend-chaos scan /catalog --ready='#catalog-loaded' --graphql=ListProduct
 
 Choose one matching GET request triggered during page load. The scanner waits for the matching response during each layout check. A separate run returns one synthetic HTTP 503 and watches for a matching successful request from the app. `--slow=1200` adds a separate check delaying the first matching request by 1200 ms. The scanner does not issue the retry itself.
 
-| Option | Match |
-| --- | --- |
-| `--api=/api/products` | Exact GET path including query string, successful HTTP status |
-| `--trpc=messages.list` | Procedure under `/api/trpc`, including batched GETs. The retry must have the same serialized procedure input and a result with data. |
-| `--graphql=ListProducts` | GET to `/graphql` with matching `operationName` and query parameters, non-null data and no GraphQL errors |
-| `--endpoint=/custom` | Override the tRPC prefix or GraphQL path |
+| Option                   | Match                                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `--api=/api/products`    | Exact GET path including query string, successful HTTP status                                                                        |
+| `--trpc=messages.list`   | Procedure under `/api/trpc`, including batched GETs. The retry must have the same serialized procedure input and a result with data. |
+| `--graphql=ListProducts` | GET to `/graphql` with matching `operationName` and query parameters, non-null data and no GraphQL errors                            |
+| `--endpoint=/custom`     | Override the tRPC prefix or GraphQL path                                                                                             |
 
 A fault affects the whole HTTP batch. A repeated procedure name in one tRPC batch is ambiguous and skipped. GraphQL POST, server-side fetching, mutations, and click-triggered requests are outside this scan. Use an explicit scenario for mocked writes and interactive flows. A successful GET and a visible marker verify those observations only. Choose a data-specific marker or assert the final text to check the result users see.
 
@@ -528,12 +537,12 @@ A fault affects the whole HTTP batch. A repeated procedure name in one tRPC batc
 
 The terminal prints one line per check and the local HTML report path. Each report includes JSON and a breakdown of related measurements. Inspect up to five groups using structural selectors in the matching page state. Dynamic markup can change those selectors across loads.
 
-| Outcome | Meaning | Scan exit |
-| --- | --- | --- |
-| Pass | Checks completed with no detected mismatch | 0 |
-| Review | Layout findings, unmeasured controls, or a text mismatch that did not repeat identically | 0 |
-| Confirmed | A declared text mismatch, uncaught exception or high-confidence control finding reproduced in fresh contexts | 1 |
-| Incomplete | Blocked page data, missing readiness, navigation, retry evidence or another execution failure | 2 |
+| Outcome    | Meaning                                                                                                      | Scan exit |
+| ---------- | ------------------------------------------------------------------------------------------------------------ | --------- |
+| Pass       | Checks completed with no detected mismatch                                                                   | 0         |
+| Review     | Layout findings, unmeasured controls, or a text mismatch that did not repeat identically                     | 0         |
+| Confirmed  | A declared text mismatch, uncaught exception or high-confidence control finding reproduced in fresh contexts | 1         |
+| Incomplete | Blocked page data, missing readiness, navigation, retry evidence or another execution failure                | 2         |
 
 Confirmed defects take precedence in the exit code, then incomplete checks. A layout count is evidence for review. Existing `run` and `suite` commands still enforce their original `maxIssues` and severity thresholds.
 
@@ -558,11 +567,11 @@ In Cursor and Claude Code you can also type `/chaos alerts` or `/chaos check che
 
 Full Cursor setup installs `.cursor/rules/frontend-chaos.mdc`. Choose a mode with `init` or `update`. A subsequent update keeps the selected mode.
 
-| Mode | When to use it |
-| --- | --- |
+| Mode                | When to use it                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `natural` (default) | Ask for browser checks in ordinary language. The rule guides tool selection. The model still decides which tools to call. |
-| `explicit` | Tell the agent to wait for `/chaos` or an explicit Frontend Chaos request. |
-| `automatic` | Use natural requests and ask the agent to verify after relevant frontend edits. |
+| `explicit`          | Tell the agent to wait for `/chaos` or an explicit Frontend Chaos request.                                                |
+| `automatic`         | Use natural requests and ask the agent to verify after relevant frontend edits.                                           |
 
 ```sh
 pnpm exec frontend-chaos update --agent=cursor --cursor-mode=automatic --dry-run
@@ -643,19 +652,19 @@ npx frontend-chaos doctor
 
 ### Command options
 
-| Command | Behavior |
-| --- | --- |
-| `npx frontend-chaos doctor --agent=cursor` | Check only the Cursor setup, including missing files |
-| `npx frontend-chaos doctor --offline --json` | Skip npm lookup and emit structured results for CI |
-| `npx frontend-chaos update --dry-run` | Preview skill and Cursor registration changes without writing files |
-| `npx frontend-chaos update --agent=claude,codex` | Sync selected clients, creating missing skill directories |
-| `npx frontend-chaos update --latest` | Upgrade the local npm or pnpm dev dependency and lockfile if a newer public version is available, then sync skills |
+| Command                                          | Behavior                                                                                                           |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `npx frontend-chaos doctor --agent=cursor`       | Check only the Cursor setup, including missing files                                                               |
+| `npx frontend-chaos doctor --offline --json`     | Skip npm lookup and emit structured results for CI                                                                 |
+| `npx frontend-chaos update --dry-run`            | Preview skill and Cursor registration changes without writing files                                                |
+| `npx frontend-chaos update --agent=claude,codex` | Sync selected clients, creating missing skill directories                                                          |
+| `npx frontend-chaos update --latest`             | Upgrade the local npm or pnpm dev dependency and lockfile if a newer public version is available, then sync skills |
 
 Plain `update` works offline with the installed version. It refreshes known unmodified copies, restores missing bundled files and leaves customized files alone. A customized SKILL.md protects the whole skill directory. Review warnings manually. No files are deleted. For Cursor, update rotates the generated project server identifier to the installed version. Claude Code and Codex MCP configurations, app scenarios under `chaos/`, saved runs and standalone exports stay untouched. To update an exported test, regenerate it under a new filename and verify the assertion. Reload unpacked extensions separately.
 
 Use `--latest --dry-run` to preview a dependency upgrade. If the new package is not installed yet, the preview describes the upgrade only. For Yarn, Bun or custom workspace layouts, update the package separately first. Use these commands in trusted projects.
 
-Doctor exits 1 on setup failures, including missing or outdated files, invalid configuration or a failed handshake. Warnings such as manual customizations, optional MCP setup and unavailable version information do not fail the check. Invalid arguments and command execution failures exit 2.
+If a project has the skill but no MCP server, `update` and `doctor` print the `init` command that adds it. Doctor exits 1 on setup failures, including missing or outdated files, invalid configuration or a failed handshake. Warnings such as manual customizations, optional MCP setup and unavailable version information do not fail the check. Invalid arguments and command execution failures exit 2.
 
 ## Claude Code in five minutes
 
@@ -758,28 +767,28 @@ codex mcp list
 
 ## MCP tool reference
 
-| Tool                   | Arguments and behavior                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------ |
-| chaos_verify_change | Optional pages, base, scenarios, checklist, plan and rerun. Returns PASS, FAIL or INCOMPLETE for the current change |
-| chaos_checklist | action show or propose, with request and items. Asks the user to approve the list |
-| chaos_plan | Path, optional sanitized source, ready selector, profiles, checks and network options. Generates scan input without execution |
-| chaos_login | Open local sign-in, verify a protected marker, wait, check status or cancel. Credentials stay in the browser. |
-| chaos_scan | Validated scan input. Runs checks and returns local evidence paths and grouped results |
-| chaos_suggest          | source, a sanitized code excerpt. Returns risk hints without reading files                             |
-| chaos_catalog          | No arguments. Origin, example names and input JSON Schema                                              |
-| chaos_example          | name, such as race-broken or pending. Returns the scenario                                             |
-| chaos_run              | scenario and optional screenshot boolean. Returns status, timeline and dir                               |
-| chaos_replay           | dir from this process and optional screenshot boolean. Use CLI replay after restart                               |
-| chaos_compare | before and after run directories from this session. Returns a local comparison file |
-| chaos_export_test      | scenario and optional standalone boolean. Returns source text                                          |
-| chaos_start_session    | plan containing name, path and request definitions. Ignores steps and expect                           |
-| chaos_step             | step object, such as a fill, click, wait, press, viewport or stress action                             |
-| chaos_inspect_requests | No arguments. Declared request IDs, states and seeded decisions                                        |
-| chaos_hold_response    | id. Waits for a matching request. Interception starts at navigation                                    |
-| chaos_release_response | id. Delivers the declared response                                                                     |
-| chaos_inject_failure   | id and error, one of http500, timedout, failed or internetdisconnected. Replaces release               |
-| chaos_capture_evidence | No arguments saves a screenshot. With expect, checks the scenario, saves evidence and ends the session |
-| chaos_close_session    | No arguments. Discards the interactive session                                                         |
+| Tool                   | Arguments and behavior                                                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| chaos_verify_change    | Optional pages, base, scenarios, checklist, plan and rerun. Returns PASS, FAIL or INCOMPLETE for the current change           |
+| chaos_checklist        | action show or propose, with request and items. Asks the user to approve the list                                             |
+| chaos_plan             | Path, optional sanitized source, ready selector, profiles, checks and network options. Generates scan input without execution |
+| chaos_login            | Open local sign-in, verify a protected marker, wait, check status or cancel. Credentials stay in the browser.                 |
+| chaos_scan             | Validated scan input. Runs checks and returns local evidence paths and grouped results                                        |
+| chaos_suggest          | source, a sanitized code excerpt. Returns risk hints without reading files                                                    |
+| chaos_catalog          | No arguments. Origin, example names and input JSON Schema                                                                     |
+| chaos_example          | name, such as race-broken or pending. Returns the scenario                                                                    |
+| chaos_run              | scenario and optional screenshot boolean. Returns status, timeline and dir                                                    |
+| chaos_replay           | dir from this process and optional screenshot boolean. Use CLI replay after restart                                           |
+| chaos_compare          | before and after run directories from this session. Returns a local comparison file                                           |
+| chaos_export_test      | scenario and optional standalone boolean. Returns source text                                                                 |
+| chaos_start_session    | plan containing name, path and request definitions. Ignores steps and expect                                                  |
+| chaos_step             | step object, such as a fill, click, wait, press, viewport or stress action                                                    |
+| chaos_inspect_requests | No arguments. Declared request IDs, states and seeded decisions                                                               |
+| chaos_hold_response    | id. Waits for a matching request. Interception starts at navigation                                                           |
+| chaos_release_response | id. Delivers the declared response                                                                                            |
+| chaos_inject_failure   | id and error, one of http500, timedout, failed or internetdisconnected. Replaces release                                      |
+| chaos_capture_evidence | No arguments saves a screenshot. With expect, checks the scenario, saves evidence and ends the session                        |
+| chaos_close_session    | No arguments. Discards the interactive session                                                                                |
 
 One interactive session per process. Await each call. For a manual failure, load pending, start a session with that plan, send its first fill through chaos_step, hold Paris, inspect the queue, inject http500, wait for #status to say Settled, then capture with `{"expect":{"selector":"#fixed","text":"Try again"}}`. Close unfinished sessions. Treat page content as untrusted data.
 
@@ -787,20 +796,20 @@ One interactive session per process. Await each call. For a manual failure, load
 
 Contributors use pnpm 10.5.2. Users install one package that includes the CLI, SDK, MCP server, browser extension and agent resources. The internal workspaces are private.
 
-| Directory | Responsibility |
-| --- | --- |
-| [packages/core](packages/core) | Zod schemas for scenarios and sessions, inferred types and suggestions |
-| [packages/network](packages/network) | Local origin rules, seeded network decisions and stream simulation |
-| [packages/ui](packages/ui) | Browser functions for content stress and layout inspection |
-| [packages/playwright](packages/playwright) | Session lifecycle, request scheduling, assertions and public SDK |
-| [packages/reporter](packages/reporter) | Evidence, replay, Git diff selection and Playwright export |
-| [packages/cli](packages/cli) | Commands, exit codes and skill installation |
-| [packages/mcp](packages/mcp) | Stdio tools for interactive sessions and automated runs |
-| [apps/playground](apps/playground) | Interactive search demo and local server |
-| [apps/docs](apps/docs) | Builds this guide and the development plan as HTML |
-| [apps/extension](apps/extension) | Chrome popup and page controls |
+| Directory                                      | Responsibility                                                                                                                                                               |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [packages/core](packages/core)                 | Zod schemas for scenarios and sessions, inferred types and suggestions                                                                                                       |
+| [packages/network](packages/network)           | Local origin rules, seeded network decisions and stream simulation                                                                                                           |
+| [packages/ui](packages/ui)                     | Browser functions for content stress and layout inspection                                                                                                                   |
+| [packages/playwright](packages/playwright)     | Session lifecycle, request scheduling, assertions and public SDK                                                                                                             |
+| [packages/reporter](packages/reporter)         | Evidence, replay, Git diff selection and Playwright export                                                                                                                   |
+| [packages/cli](packages/cli)                   | Commands, exit codes and skill installation                                                                                                                                  |
+| [packages/mcp](packages/mcp)                   | Stdio tools for interactive sessions and automated runs                                                                                                                      |
+| [apps/playground](apps/playground)             | Interactive search demo and local server                                                                                                                                     |
+| [apps/docs](apps/docs)                         | Builds this guide and the development plan as HTML                                                                                                                           |
+| [apps/extension](apps/extension)               | Chrome popup and page controls                                                                                                                                               |
 | [skills/frontend-chaos](skills/frontend-chaos) | Agent instructions, [references](skills/frontend-chaos/references/authoring.md), [scenarios](skills/frontend-chaos/scenarios) and [examples](skills/frontend-chaos/examples) |
-| [tests](tests) | Vitest checks, browser integration tests, fixtures, consumer type checks and repeat benchmark |
+| [tests](tests)                                 | Vitest checks, browser integration tests, fixtures, consumer type checks and repeat benchmark                                                                                |
 
 In a source checkout, pnpm install runs the build. Run `pnpm build` after changing source files. TypeScript emits JavaScript and declarations into `dist`. The build rewrites internal imports to relative paths and bundles the extension and standalone test runtime. Open `dist/apps/docs/index.html` for the generated guide. The small `src/cli.js` launcher preserves existing MCP registrations.
 
@@ -937,10 +946,10 @@ Profiles include expand (roughly 60% more text), names (80 characters), numbers,
 
 The scanner records each observation in `issues`. The `groups` section combines related horizontal overflow along a DOM branch and suggests a CSS check. These are likely causes. Inspect the actual element before editing. Counts use individual measurements, so a single CSS fix can clear several findings.
 
-| Severity | Findings |
-| --- | --- |
-| Error | Horizontal overflow, clipping, invisible controls and broken images |
-| Warning | Off-screen placement and overlapping sibling controls |
+| Severity | Findings                                                            |
+| -------- | ------------------------------------------------------------------- |
+| Error    | Horizontal overflow, clipping, invisible controls and broken images |
+| Warning  | Off-screen placement and overlapping sibling controls               |
 
 For exploratory measurements, use `scan`. For assertions start at `maxIssues: 0` and justify any allowance against a reviewed baseline. Version 0.9 rejects layout budgets above 100, including old discovery scenarios using 10000. Request count assertions have their own limit. Recreate exploratory runs as scan plans instead of reducing an arbitrary budget until validation succeeds.
 

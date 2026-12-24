@@ -103,12 +103,30 @@ export function loginCheck(
   return { start, target, ready };
 }
 
+// Fixed texts, safe to return to an agent. They hold no URL or page content.
+const unfinished = {
+  idle: "No sign-in was detected.",
+  "no-session":
+    "The sign-in window was used, but no session for this app was found.",
+  "signed-out":
+    "The protected page redirected or still asked for sign-in. Finish sign-in, or check the account and the protected path.",
+  marker:
+    "The protected page opened, but the ready marker did not appear. Check the marker, or finish sign-in if guests can open this page.",
+};
+export class LoginTimeout extends Error {
+  constructor(reason: keyof typeof unfinished) {
+    super(
+      "Verification timed out. " + unfinished[reason] + " Session not saved.",
+    );
+  }
+}
+
 async function protectedContent(
   page: Page,
   origin: string,
   check: LoginCheck,
   timeout: number,
-) {
+): Promise<"ready" | "signed-out" | "marker"> {
   const url = new URL(check.target, origin);
   const response = await page
     .goto(url.href, { waitUntil: "domcontentloaded", timeout: 15000 })
@@ -118,25 +136,25 @@ async function protectedContent(
         "Verification page unavailable. Check your development server and --verify.",
       );
     });
-  if (!response || [401, 403].includes(response.status())) return false;
+  if (!response || [401, 403].includes(response.status())) return "signed-out";
   if (!response.ok())
     throw Error(
       "Check --verify. The page returned HTTP " + response.status() + ".",
     );
   const marker = page.locator(check.ready).filter({ visible: true }).first();
   await marker.waitFor({ state: "visible", timeout }).catch(() => {});
-  if (!(await marker.isVisible())) return false;
-  await page.waitForTimeout(300);
+  if (await marker.isVisible()) await page.waitForTimeout(300);
   const current = new URL(page.url());
-  return (
-    current.origin === origin &&
-    current.pathname === url.pathname &&
-    (await marker.isVisible()) &&
-    !(await page
+  if (
+    current.origin !== origin ||
+    current.pathname !== url.pathname ||
+    (await page
       .locator("input[type=password]")
       .filter({ visible: true })
       .count())
-  );
+  )
+    return "signed-out";
+  return (await marker.isVisible()) ? "ready" : "marker";
 }
 
 export async function checkAnonymous(
@@ -147,7 +165,12 @@ export async function checkAnonymous(
   const guest = await createVerificationPage(browser, config);
   try {
     if (
-      await protectedContent(guest, new URL(config.origin).origin, check, 2000)
+      (await protectedContent(
+        guest,
+        new URL(config.origin).origin,
+        check,
+        2000,
+      )) === "ready"
     )
       throw Error(
         "The ready marker is visible before sign-in. Choose a protected marker.",
@@ -173,7 +196,8 @@ export async function verifyLogin(
   const origin = new URL(config.origin).origin;
   let submissions = 0,
     previous = "",
-    lastTry = 0;
+    lastTry = 0,
+    reason: keyof typeof unfinished = "idle";
   const end = Date.now() + timeout;
   const submitted = (r: import("playwright").Response) => {
     if (r.request().method() === "POST" && r.ok()) submissions++;
@@ -197,6 +221,7 @@ export async function verifyLogin(
       try {
         snapshot = scopedState(state, new URL(origin));
       } catch {
+        reason = "no-session";
         continue;
       }
       const key = JSON.stringify([submissions, snapshot]);
@@ -209,7 +234,8 @@ export async function verifyLogin(
       );
       const probe = await createVerificationPage(browser, config, snapshot);
       try {
-        if (await protectedContent(probe, origin, check, 10000)) {
+        const outcome = await protectedContent(probe, origin, check, 10000);
+        if (outcome === "ready") {
           if (signal?.aborted || page.isClosed() || Date.now() >= end) break;
           await storeSession(
             probe.context(),
@@ -224,19 +250,14 @@ export async function verifyLogin(
           );
           return;
         }
-        notify(
-          "Protected content is not ready. Finish sign-in or check the account. Retrying automatically.",
-          "waiting",
-        );
+        reason = outcome;
+        notify(unfinished[reason] + " Retrying automatically.", "waiting");
       } finally {
         await probe.close();
       }
     }
-    throw Error(
-      page.isClosed()
-        ? "Cancelled. Session not saved."
-        : "Verification timed out. Check --verify and --ready. Session not saved.",
-    );
+    if (page.isClosed()) throw Error("Cancelled. Session not saved.");
+    throw new LoginTimeout(reason);
   } finally {
     page.off("response", submitted);
   }

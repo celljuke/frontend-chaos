@@ -292,3 +292,24 @@ test("Cursor installs natural requests and /chaos, switches modes and preserves 
   expect(read(rule)).toBe("my local rule");
   expect(read(shortcut)).toBe("my shortcut");
 }, 30000);
+
+test("update and doctor say how to add a missing MCP server", (t) => {
+  const { run, at, read } = fixture(t);
+  const command = "npx frontend-chaos init --agent=claude";
+  expect(run("update", "--agent=claude").stdout).not.toContain(command);
+  rmSync(at(".mcp.json"));
+  const update = run("update", "--dry-run");
+  expect(update.status, update.stdout).toBe(0);
+  expect(update.stdout).toContain("[warn] Claude Code MCP");
+  expect(update.stdout.split(command)).toHaveLength(2);
+  expect(update.stdout).not.toContain("init --agent=cursor");
+  const doctor = run("doctor", "--offline", "--agent=claude");
+  expect(doctor.status, doctor.stdout).toBe(0);
+  expect(doctor.stdout).toContain(command);
+  // The suggested command works, and the warning goes away.
+  expect(run("init", "--agent=claude", "--yes", "--skip-browser").status).toBe(
+    0,
+  );
+  expect(read(".mcp.json")).toContain("frontend-chaos");
+  expect(run("update", "--agent=claude").stdout).not.toContain("[warn]");
+}, 30000);

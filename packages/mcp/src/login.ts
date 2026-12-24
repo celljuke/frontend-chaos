@@ -1,6 +1,7 @@
 import { path } from "@frontend-chaos/core";
 import {
   loginCheck,
+  LoginTimeout,
   prepareLogin,
   verifyLogin,
   withLoginWindow,
@@ -112,11 +113,7 @@ export function agentLogin(config: ProjectConfig) {
             "failed",
             "Marker visible before sign-in. Choose a protected marker.",
           );
-        else if (reason.startsWith("Verification timed out"))
-          update(
-            "failed",
-            "Verification timed out. Check the protected path and marker.",
-          );
+        else if (err instanceof LoginTimeout) update("failed", err.message);
         else
           update(
             "failed",

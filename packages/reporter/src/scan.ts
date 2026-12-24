@@ -4,12 +4,12 @@ import {
   type Observed,
 } from "@frontend-chaos/network";
 import { applyCoverage, mergeRuntime } from "./coverage.js";
-import { maskedScreenshot } from "./privacy.js";
+import { hidePrivate, maskedScreenshot } from "./privacy.js";
 import type { Browser, Page } from "playwright";
 import { planScan, type ScanInput } from "@frontend-chaos/core";
 import { inspect, stress, summarize } from "@frontend-chaos/playwright";
 import { renameSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   createLocalPage,
   navigationHint,
@@ -187,6 +187,19 @@ const controlOutline = (page: Page) =>
         }),
     }))
     .then((v) => controlMap(v.width, v.height, v.rects));
+// When a page reads through tRPC GETs, its POSTs are mutations such as presence
+// or mark as seen. The page did not wait for one to get its data, so list it for
+// review. Without such GETs a POST may be a read, and stays incomplete.
+const backgroundWrite = (
+  b: NonNullable<Observed["blocked"]>[number],
+  origin: string,
+  input: ScanInput,
+) =>
+  b.reason === "write" &&
+  b.method === "POST" &&
+  b.target.startsWith("/") &&
+  procedures(new URL(b.target, origin), input.trpc ? input.endpoint : undefined)
+    .length > 0;
 async function attempt(
   browser: Browser,
   project: ProjectConfig,
@@ -555,7 +568,17 @@ async function attempt(
     return { row };
   } finally {
     const seen = observations.get(page)?.summary();
-    if (seen && Object.keys(seen).length) row.runtime = seen;
+    if (seen && Object.keys(seen).length)
+      row.runtime = observedReads.size
+        ? {
+            ...seen,
+            blocked: seen.blocked?.map((b) =>
+              backgroundWrite(b, url.origin, input)
+                ? { ...b, impact: "review" }
+                : b,
+            ),
+          }
+        : seen;
     if (observedReads.size) row.trpcReads = [...observedReads].sort();
     await page.close().catch(() => {});
   }
@@ -614,8 +637,8 @@ export async function scanProject(config: ProjectConfig, input: ScanInput) {
   return project;
 }
 // Pick one close-up for each distinct confirmed defect, most important first.
-export function closeups(report: ScanReport, limit = 3) {
-  const files: string[] = [];
+function confirmedImages(report: ScanReport, limit: number) {
+  const files: (ShownImage & { row: Row })[] = [];
   for (const defect of report.defects ?? []) {
     if (files.length >= limit) break;
     if (!defect.confirmed) continue;
@@ -626,9 +649,53 @@ export function closeups(report: ScanReport, limit = 3) {
     // Only problems with a position have a close-up.
     const file =
       row.crops[row.geometry!.problems.filter((p) => p.rect).indexOf(problem)];
-    if (file) files.push(join(report.dir, file));
+    if (file)
+      files.push({
+        file: join(report.dir, file),
+        label: defect.title + " at " + row.width + "px",
+        row,
+      });
   }
   return files;
+}
+export const closeups = (report: ScanReport, limit = 3) =>
+  confirmedImages(report, limit).map(({ file }) => file);
+export type ShownImage = { file: string; label: string };
+// What a person needs to see: the page with the most important defect, then
+// each defect up close. Without defects, only images that were asked for.
+export function scanImages(report: ScanReport, requested = false) {
+  const found = confirmedImages(report, 3);
+  const images: ShownImage[] = found.map(({ file, label }) => ({
+    file,
+    label,
+  }));
+  const page = found[0]?.row;
+  if (page?.annotated)
+    images.unshift({
+      file: join(report.dir, page.annotated),
+      label: "Page at " + page.width + "px with numbered findings",
+    });
+  if (images.length) return images;
+  return report.rows
+    .filter((r) => r.image && (requested || r.status === "confirmed"))
+    .slice(0, 4)
+    .map((r) => ({
+      file: join(report.dir, (r.annotated ?? r.image)!),
+      label: r.name + " at " + r.width + "px",
+    }));
+}
+// Chat clients draw a local image only from an absolute path in the answer.
+export function imageLine({ file, label }: ShownImage) {
+  const path = resolve(file)
+    .replaceAll("\\", "/")
+    .replace(/^(?=[a-z]:)/i, "/");
+  return (
+    "![" +
+    hidePrivate(label).replace(/[\[\]\\\r\n`<>!]/g, " ") +
+    "](" +
+    (/[\s()]/.test(path) ? "<" + path + ">" : path) +
+    ")"
+  );
 }
 // Aggregate by structural slot while retaining individual row evidence.
 export function groupControls(rows: Row[]) {
@@ -1107,10 +1174,11 @@ export async function scan(
       }
     }
   }
-  const status = rows.some((r) => r.status === "incomplete")
-    ? "incomplete"
-    : rows.some((r) => r.status === "confirmed")
-      ? "confirmed"
+  // A repeated defect is a result, even if another check could not finish.
+  const status = rows.some((r) => r.status === "confirmed")
+    ? "confirmed"
+    : rows.some((r) => r.status === "incomplete")
+      ? "incomplete"
       : rows.some((r) => r.status === "review")
         ? "review"
         : "pass";

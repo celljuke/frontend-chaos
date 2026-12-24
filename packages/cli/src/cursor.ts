@@ -13,7 +13,14 @@ const hooks = {
   afterFileEdit: { command: command + " edit" },
   stop: { command: command + " stop", loop_limit: 1 },
 };
-function rule(mode: Mode) {
+const approval = {
+  current:
+    "Testing alone does not authorize code changes or writes. When a result includes image lines, paste each one unchanged into the answer next to its finding. The user sees nothing from a file name alone.",
+  // Installed by 1.1.0 to 1.3.0. Recognize it so an update can replace it.
+  legacy:
+    "Testing alone does not authorize code changes, writes or screenshots.",
+};
+function rule(mode: Mode, version: keyof typeof approval = "current") {
   const intent =
     mode === "explicit"
       ? "Use Frontend Chaos only when explicitly requested by name or via /chaos."
@@ -23,7 +30,7 @@ description: Frontend Chaos browser testing (${mode})
 alwaysApply: true
 ---
 ${intent}
-During Frontend Chaos testing, resolve the local route and a visible readiness marker. Use chaos_catalog, chaos_plan, chaos_scan and chaos_investigate. For authorized protected routes use chaos_login if needed, wait for verification and retry once. Keep credentials in the browser. Report evidence and gaps. Testing alone does not authorize code changes, writes or screenshots.
+During Frontend Chaos testing, resolve the local route and a visible readiness marker. Use chaos_catalog, chaos_plan, chaos_scan and chaos_investigate. For authorized protected routes use chaos_login if needed, wait for verification and retry once. Keep credentials in the browser. Report evidence and gaps. ${approval[version]}
 `;
 }
 export function cursorMode(args: string[], selected: Client[]) {
@@ -43,12 +50,13 @@ function read(file: string) {
 export function cursorSetup(requested?: Mode) {
   const edits: Edit[] = [];
   const before = read(ruleFile);
+  const installed = before?.replaceAll("\r\n", "\n");
   const current = modes.find(
-    (m) => rule(m) === before?.replaceAll("\r\n", "\n"),
+    (m) => rule(m) === installed || rule(m, "legacy") === installed,
   );
   const mode = requested ?? current ?? "natural";
   const custom = before !== undefined && !current;
-  if (!custom && mode !== current)
+  if (!custom && rule(mode) !== installed)
     edits.push({ file: ruleFile, before, after: rule(mode) });
   if (custom && requested)
     throw Error(

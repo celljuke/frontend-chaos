@@ -97,9 +97,12 @@ export function applyCoverage(row: Row, repeated: string[], injected: boolean) {
     review("The page may differ from normal use · " + label(partial[0]));
   const hidden = blocked.filter((b) => b.impact === "incomplete");
   if (hidden.length) {
-    row.status = "incomplete";
+    const known = row.status === "confirmed";
+    if (!known) row.status = "incomplete";
     notes.unshift(
-      "Page data was blocked, so this result is incomplete · " +
+      (known
+        ? "Page data was also blocked, so other problems may be hidden · "
+        : "Page data was blocked, so this result is incomplete · ") +
         label(hidden[0]),
     );
   }

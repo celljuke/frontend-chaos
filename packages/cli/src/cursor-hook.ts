@@ -40,7 +40,7 @@ async function hook() {
     if (event.status === "completed" && (event.loop_count ?? 0) === 0)
       return {
         followup_message:
-          "Use the frontend-chaos skill to verify the affected local UI once with chaos_verify_change. Reuse checks already run after the last edit. Respect user opt-outs. Do not edit files, capture screenshots, sign in or perform writes without authorization. Report findings or why verification could not run, then stop.",
+          "Use the frontend-chaos skill to verify the affected local UI once with chaos_verify_change. Reuse checks already run after the last edit. Respect user opt-outs. Do not edit files, sign in or perform writes without authorization. Paste returned image lines next to their findings. Report findings or why verification could not run, then stop.",
       };
   }
 }

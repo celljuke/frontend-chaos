@@ -61,12 +61,13 @@ export async function workflow(command: string, args: string[]) {
           Math.max(0, plan.routes.length - 10) +
           " routes were skipped.",
       );
-    let code = 0;
+    const codes: number[] = [];
     for (const route of plan.routes.slice(0, 10)) {
       await workflow("scan", [route, ...args.filter((a) => a !== "--changed")]);
-      code = Math.max(code, Number(process.exitCode ?? 0));
+      codes.push(Number(process.exitCode ?? 0));
     }
-    process.exitCode = code;
+    // A confirmed defect outranks a route that could not be checked.
+    process.exitCode = codes.includes(1) ? 1 : Math.max(...codes);
     return;
   }
   const flags = new Map<string, string>();

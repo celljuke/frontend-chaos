@@ -11,7 +11,10 @@ const git = (...args: string[]) =>
     maxBuffer: 64 * 1024 * 1024,
     stdio: ["ignore", "pipe", "ignore"],
   });
-const list = (...args: string[]) => git(...args).split("\0").filter(Boolean);
+const list = (...args: string[]) =>
+  git(...args)
+    .split("\0")
+    .filter(Boolean);
 const attempt = (...args: string[]) => {
   try {
     return git(...args).trim() || undefined;
@@ -53,7 +56,9 @@ export function readChange(ref?: string): Change {
   const base = ref ? attempt("merge-base", "HEAD", ref) : defaultBase();
   if (ref && !base) throw Error("Unknown base " + ref);
   const names = [
-    ...(base ? list("diff", "--name-only", "--relative", "-z", base, "--") : []),
+    ...(base
+      ? list("diff", "--name-only", "--relative", "-z", base, "--")
+      : []),
     ...list("ls-files", "--others", "--exclude-standard", "-z"),
   ].filter((f) => !/^(\.frontend-chaos|node_modules)\//.test(f));
   return {
@@ -103,10 +108,10 @@ export function routeOf(
   const app = file.match(
     /(?:^|\/)app\/(?:(.*)\/)?(page|layout|template|loading|error|not-found|default)\.[jt]sx?$/,
   );
-  const kit = file.match(/(?:^|\/)src\/routes\/(?:(.*)\/)?\+(page|layout)[.\w]*$/);
-  const pages = file.match(
-    /(?:^|\/)pages\/(.+)\.(?:[jt]sx?|vue|astro|mdx?)$/,
+  const kit = file.match(
+    /(?:^|\/)src\/routes\/(?:(.*)\/)?\+(page|layout)[.\w]*$/,
   );
+  const pages = file.match(/(?:^|\/)pages\/(.+)\.(?:[jt]sx?|vue|astro|mdx?)$/);
   if (use.next && app) {
     parts = (app[1] ?? "").split("/");
     page = app[2] === "page";
@@ -159,16 +164,21 @@ function importsOf(file: string, known: Set<string>) {
       : /^(@|~|\$lib|#)\//.test(name)
         ? [
             ...(name.startsWith("$lib/") ? ["src/lib/" + name.slice(5)] : []),
-            ...["src/", "", "app/"].map((r) => r + name.replace(/^[^/]*\//, "")),
+            ...["src/", "", "app/"].map(
+              (r) => r + name.replace(/^[^/]*\//, ""),
+            ),
           ]
         : /^[\w-]+\//.test(name)
           ? ["src/" + name, name]
           : [];
     search: for (const root of roots)
       for (const base of [root, root.replace(/\.[cm]?jsx?$/, "")])
-        for (const end of ["", ..."tsx ts jsx js mjs vue svelte astro css scss"
-          .split(" ")
-          .flatMap((e) => ["." + e, "/index." + e])])
+        for (const end of [
+          "",
+          ..."tsx ts jsx js mjs vue svelte astro css scss"
+            .split(" ")
+            .flatMap((e) => ["." + e, "/index." + e]),
+        ])
           if (known.has(base + end)) {
             found.push(base + end);
             break search;
@@ -265,7 +275,8 @@ export function mapPages(changed: string[]): PageMap {
     [...map]
       .map(([path, files]) => ({ path, files }))
       .sort(
-        (a, b) => b.files.length - a.files.length || a.path.localeCompare(b.path),
+        (a, b) =>
+          b.files.length - a.files.length || a.path.localeCompare(b.path),
       );
   return { pages: sorted(pages), dynamic: sorted(dynamic), unmapped, ignored };
 }

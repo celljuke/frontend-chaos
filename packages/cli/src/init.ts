@@ -275,7 +275,9 @@ export async function initialize(root: string, args: string[]) {
             ...integration.edits.map((e) => "Configure " + e.file),
           ]
         : []),
-      ...stopEdits.map((e) => "Turn verify stop hook " + stopMode + " in " + e.file),
+      ...stopEdits.map(
+        (e) => "Turn verify stop hook " + stopMode + " in " + e.file,
+      ),
       ...configs.flatMap((c) => (c ? ["Configure " + c.file] : [])),
       ...plans.map((p) => (existsSync(p.file) ? "Keep " : "Create ") + p.file),
       ...(addIgnore ? ["Ignore .frontend-chaos/ in Git"] : []),

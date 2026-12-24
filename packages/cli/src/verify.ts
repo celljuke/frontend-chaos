@@ -45,7 +45,8 @@ export async function verify(args: string[]) {
       } else if (arg.startsWith("/")) paths.push(arg);
       else
         throw Error(
-          "Expected a page such as /orders, or an earlier verify-ID. Got " + arg,
+          "Expected a page such as /orders, or an earlier verify-ID. Got " +
+            arg,
         );
       continue;
     }
@@ -98,7 +99,8 @@ export async function verify(args: string[]) {
       ],
       scenarios: [...(saved.scenarios ?? []), ...scenarios],
     };
-  } else input = { pages: paths.map((path) => ({ path, ...perPage })), scenarios };
+  } else
+    input = { pages: paths.map((path) => ({ path, ...perPage })), scenarios };
   if (opt("base")) input.base = opt("base");
   if (opt("checklist")) input.checklist = opt("checklist");
   if (opt("max-pages")) input.maxPages = Number(opt("max-pages"));
@@ -149,7 +151,9 @@ export async function verify(args: string[]) {
 export async function checklist(args: string[]) {
   const [action = "show", file = checklistFile, ...rest] = args;
   if (!["show", "approve"].includes(action) || rest.length)
-    throw Error("Use checklist show or checklist approve, with an optional file.");
+    throw Error(
+      "Use checklist show or checklist approve, with an optional file.",
+    );
   const list = readChecklist(file);
   if (!list) throw Error("No checklist at " + file);
   console.log(checklistText(list));

@@ -42,6 +42,82 @@ export default {
 
 Scenario reports list the same evidence under `blocked`, `pageErrors` and `consoleErrors`. The assertion still decides the result. Add `"strict": true` to a scenario to fail it on an uncaught exception and to mark it incomplete when an undeclared request to a local origin was blocked. Query strings are removed from this evidence. Exception and console text can still contain page data.
 
+## Screenshots in 1.3.0
+
+A scan now keeps images of confirmed defects without being asked. Each one has the full page, an annotated copy and a close-up of the affected control. Passing and review checks keep none. After a repair, a scan with `--compare` keeps one image of the fixed page so you can see both sides.
+
+Choose what to keep with `screenshots` in `frontend-chaos.config.ts`, then restart MCP.
+
+| Value | Images kept |
+| --- | --- |
+| `"failures"` (default) | Confirmed scan defects and failed scenarios |
+| `"all"` | Every check, the same as adding `--screenshots` |
+| `"off"` | None. This overrides every flag and agent request |
+
+**Your agent sees close-ups.** `chaos_scan` attaches up to three close-ups of distinct confirmed defects to its reply. Your agent's AI provider receives them. Scans of signed-in pages attach none unless `screenshot` is true. Use `"off"` if page images must never leave your machine.
+
+**Private text is masked first.** Form fields, avatars and email links were already covered. Email addresses, card numbers, formatted phone numbers, access tokens, labeled passwords and long opaque identifiers are now covered wherever they appear as page text. If text keeps changing and cannot be masked, no image is saved.
+
+Masking has limits. It cannot recognize names, postal addresses or account balances. It cannot read text inside images, canvas, CSS content or closed shadow DOM. Add `data-chaos-private` to those elements, or pass `--mask=SELECTOR`. Masks apply to images only, not to the text in reports. Use synthetic data.
+
+A plan saved before 1.3.0 may contain `"screenshot": false`. That still means no images. Remove the line to use the project setting.
+
+## Verify a change
+
+`verify` answers one question. Is the change you or your agent just made safe to call done? Start your app, then run
+
+```sh
+npx frontend-chaos verify
+```
+
+It reads the changed files from Git, finds the pages that show them, and checks each page. It opens the page, checks its controls at 1280px and 375px, tries longer text, and makes each `GET` request slow and then fail. It ends with one verdict and one page of evidence.
+
+| Verdict | Meaning | Exit |
+| --- | --- | --- |
+| PASS | Every required check ran and nothing broke | 0 |
+| FAIL | Something broke, and it broke again when repeated | 1 |
+| INCOMPLETE | Something could not be checked. The report says what to add | 2 |
+
+A PASS covers these checks only. Without a request checklist, it does not say whether the change does what you asked for.
+
+**Pages it cannot find by itself.** Routes are found for Next.js, SvelteKit, Nuxt and Astro. For other apps, and for addresses such as `/orders/[id]`, name the page. A `--ready` selector that appears once the data is shown makes the result more certain.
+
+```sh
+npx frontend-chaos verify /orders/42 --ready='[data-testid="order"]'
+npx frontend-chaos verify --plan        # list the pages without opening a browser
+npx frontend-chaos verify --base=main   # choose what to compare with
+npx frontend-chaos verify verify-ID     # repeat the same checks after a fix
+```
+
+**When a request fails**, the page must try again or show an error message. Endless loading or a blank page is a FAIL. If the page shows nothing, the result is INCOMPLETE. Use `--error-marker=SELECTOR` when the message is not recognized, and `--optional-read=/api/badge` for requests users do not need to know about.
+
+**When changed code sends data**, the verdict stays INCOMPLETE until a scenario in `chaos/` double-clicks the button and expects one request. Your agent can write it from the template in the skill. Scenarios can also use `hover`, `select`, `reload` and a `visible` assertion.
+
+`verify` finds writes by reading the changed files. It can miss one that is hidden behind a helper in a file that did not change. It does not test `POST` reads, server-side fetching or requests that only start after a click.
+
+### Check it against your request
+
+Your agent can turn your request into a short list with `chaos_checklist`, before it judges its own work. You approve the list in the editor if it supports that, or with
+
+```sh
+npx frontend-chaos checklist approve
+```
+
+The list is saved in `chaos/request/checklist.json`. Each item links to the scenarios that prove it. A failed item makes the verdict FAIL. An untested item, or a list you have not approved, keeps it INCOMPLETE. Changing the words drops the approval. Remove the file when the work is done.
+
+### Stop an agent from finishing too early
+
+This hook is off until you add it. It works in Claude Code and Codex.
+
+```sh
+npx frontend-chaos update --agent=claude --stop-hook=on
+npx frontend-chaos update --agent=codex --stop-hook=on
+```
+
+When a turn changes UI files, the agent cannot finish until `verify` returns PASS for exactly those files. After three attempts it may stop, and you see a warning instead. Changes made before the turn are ignored. In Codex, trust the project and review the hook with `/hooks`. Use `--stop-hook=off` to remove it.
+
+The hook adds entries to `.claude/settings.json` or `.codex/hooks.json`. It keeps file hashes under `.frontend-chaos/turns` and stores no source text. It is a reminder, not a security boundary, because an agent that can edit files can also edit the hook. If the hook itself fails, the agent is allowed to stop.
+
 ## Resilience campaigns in 1.0.0
 
 A campaign starts with one trusted scenario. It runs the original and each variant in a fresh page at least twice, saves evidence locally, and exports standalone Playwright specs for reproducible assertion failures. The coding agent edits application code. Frontend Chaos verifies the repair with the same scenario, fixtures and assertions.
@@ -110,7 +186,7 @@ Use a unique CSS selector for the control scope and relative selectors for requi
 
 Inspect `campaign.json`, each trial's report, and comparison HTML. A verified repair requires a stable failure before, all passes after, and no ambiguous baseline checks. An already green baseline cannot prove a fix. CLI exit codes are 0 for success, 1 for stable failures and 2 for incomplete, intermittent, unverified or invalid checks. Run the generated spec against both revisions before adopting it in CI. Set a loopback CHAOS_ORIGIN, BASE_URL or Playwright baseURL. Review synthetic fixtures and copy only the selected spec into your suite.
 
-Campaign screenshots require opt-in. Screenshot masks include form fields, common avatar images, header images, contact links and explicit private markers. Add selectors to the scenario's mask for app-specific data. Inspect images before sharing. Masking does not sanitize traces, JSON, exported fixture data or arbitrary text. Suppression totals count observations across sampled windows, including possible repeated controls.
+Campaigns keep one image for each failing case. Set `screenshot` to true to capture every trial. Screenshot masks include form fields, common avatar images, header images, contact links and explicit private markers. Add selectors to the scenario's mask for app-specific data. Inspect images before sharing. Masking does not sanitize traces, JSON, exported fixture data or arbitrary text. Suppression totals count observations across sampled windows, including possible repeated controls.
 
 ## Quick start
 
@@ -283,7 +359,7 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 > Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
 
-After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.2.0 registers 30 tools, including `chaos_login`, `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.3.0 registers 32 tools, including `chaos_login`, `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
 | MCP tool | Input and purpose |
 | --- | --- |
@@ -361,7 +437,7 @@ Other field generators include long-name, hash, url, number, empty, null, date a
 
 ### Evidence privacy
 
-Screenshots require `--screenshots` or `--screenshot`. Inputs, textareas, editable content marked true and `[data-chaos-private]` are masked in scans. Add one `--mask` per required selector. Missing required masks stop capture. For numeric geometry rendered on a blank canvas use `--controls-only`. Raw screenshots may contain other page content. Plans, selectors, routes and screenshots can be sensitive. Keep the whole .frontend-chaos directory local and ignored by Git.
+Passing checks need `--screenshots` or `--screenshot` to keep an image. Inputs, selects, textareas, editable content marked true and `[data-chaos-private]` are masked in scans. Add one `--mask` per required selector. Missing required masks stop capture. For numeric geometry rendered on a blank canvas use `--controls-only`. Raw screenshots may contain other page content. Plans, selectors, routes and screenshots can be sensitive. Keep the whole .frontend-chaos directory local and ignored by Git.
 
 
 ### Find and verify a layout repair
@@ -455,7 +531,7 @@ npx frontend-chaos scan /orders --ready='#loaded' --plan > orders-plan.json
 npx frontend-chaos scan --from=orders-plan.json --json
 ```
 
-Use an independent readiness marker. Text is checked on ordinary and network runs before any artificial text expansion. Screenshots are opt-in for scans. Use repeatable `--mask` selectors on every capture. A missing mask makes that check incomplete. Screenshots may contain private page data. Inspect them locally. Plans can include selectors, URLs and expected text, so use synthetic inputs. `--timeout=15000` controls individual waits in milliseconds, up to 30000. A scan plan is separate from the lower-level scenario format used by `run` and `replay`.
+Use an independent readiness marker. Text is checked on ordinary and network runs before any artificial text expansion. Scans keep images of confirmed defects only, unless you add `--screenshot`. Use repeatable `--mask` selectors on every capture. A missing mask makes that check incomplete. Screenshots may contain private page data. Inspect them locally. Plans can include selectors, URLs and expected text, so use synthetic inputs. `--timeout=15000` controls individual waits in milliseconds, up to 30000. A scan plan is separate from the lower-level scenario format used by `run` and `replay`.
 
 ### Ask Cursor, Claude Code or Codex
 
@@ -505,6 +581,7 @@ export default {
   startPath: "/sign-in",
   // nextDebug: true,
   // allowOrigins: ["https://api.example.test:8000"],
+  // screenshots: "off",
   // storageState: ".frontend-chaos/auth.json",
 };
 ```
@@ -670,6 +747,8 @@ codex mcp list
 
 | Tool                   | Arguments and behavior                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| chaos_verify_change | Optional pages, base, scenarios, checklist, plan and rerun. Returns PASS, FAIL or INCOMPLETE for the current change |
+| chaos_checklist | action show or propose, with request and items. Asks the user to approve the list |
 | chaos_plan | Path, optional sanitized source, ready selector, profiles, checks and network options. Generates scan input without execution |
 | chaos_login | Open local sign-in, verify a protected marker, wait, check status or cancel. Credentials stay in the browser. |
 | chaos_scan | Validated scan input. Runs checks and returns local evidence paths and grouped results |

@@ -25,6 +25,7 @@ import { checklistFile, isApproved, readChecklist } from "./checklist.js";
 import { discover, type Read } from "./discover.js";
 import { configFile, type ProjectConfig } from "./project.js";
 import {
+  closeups,
   scan,
   scanProject,
   type ProgressHandler,
@@ -279,7 +280,8 @@ export async function verifyChange(
     for (const m of seen.modules) loaded.add(m);
     // Saved state needs a marker that only a signed-in page shows.
     const ready =
-      seen.ready ?? (project.storageState || page.auth ? undefined : page.ready);
+      seen.ready ??
+      (project.storageState || page.auth ? undefined : page.ready);
     const common = {
       path: page.path,
       ready,
@@ -299,7 +301,9 @@ export async function verifyChange(
             }),
       );
     try {
-      await layoutChecks(await run({ profiles: ["desktop", "mobile", "expand"] }));
+      await layoutChecks(
+        await run({ profiles: ["desktop", "mobile", "expand"] }),
+      );
     } catch (error) {
       add({
         ...base,
@@ -345,7 +349,9 @@ export async function verifyChange(
       const blocked = report.rows
         .flatMap((r) => r.runtime?.blocked ?? [])
         .find((b) => b.impact === "incomplete");
-      const seenErrors = report.rows.flatMap((r) => r.runtime?.pageErrors ?? []);
+      const seenErrors = report.rows.flatMap(
+        (r) => r.runtime?.pageErrors ?? [],
+      );
       const server = report.rows
         .flatMap((r) => r.runtime?.failedResponses ?? [])
         .find((r) => r.status >= 500);
@@ -558,8 +564,7 @@ export async function verifyChange(
         if (trials[0].status === "pass") break;
       }
       const evidence = [trials[0].dir + "/report.html"];
-      const verdict =
-        trials[0].status === "pass" ? "pass" : classify(trials);
+      const verdict = trials[0].status === "pass" ? "pass" : classify(trials);
       const failed = trials.find((t) => t.status === "fail");
       const stuck = trials.find((t) => t.status === "error");
       result =
@@ -620,7 +625,9 @@ export async function verifyChange(
   for (const file of changed) {
     if (change.files[file] === "deleted") continue;
     const users = plan.pages.filter(
-      (p) => p.files.includes(file) || [...loaded].some((m) => m.endsWith("/" + file)),
+      (p) =>
+        p.files.includes(file) ||
+        [...loaded].some((m) => m.endsWith("/" + file)),
     );
     if (!isUi(file) && !users.length) continue;
     if (!/\.([cm]?[jt]sx?|vue|svelte|astro|html)$/i.test(file)) continue;
@@ -630,7 +637,9 @@ export async function verifyChange(
       (s) =>
         testsDoubleClick(s.plan) &&
         (s.plan.files.includes(file) ||
-          users.some((p) => p.path.split("?")[0] === s.plan.path.split("?")[0])),
+          users.some(
+            (p) => p.path.split("?")[0] === s.plan.path.split("?")[0],
+          )),
     );
     if (tests.length) continue;
     add({
@@ -780,7 +789,9 @@ export function judgeLayout(row: Row, report: ScanReport): Judged {
   const defects = (report.defects ?? []).filter(
     (d) => d.confirmed && d.checks.includes(row.name),
   );
-  const crops = (row.crops ?? []).map((c) => report.dir + "/" + c);
+  const crops = closeups(report, 20)
+    .filter((f) => row.crops?.some((c) => join(report.dir, c) === f))
+    .slice(0, 3);
   if (row.controlsStatus === "confirmed")
     return {
       status: "broke",

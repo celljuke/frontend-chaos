@@ -3,8 +3,7 @@ import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { checkPath, record, type Client } from "./setup-files.js";
 import type { Edit } from "./sync.js";
 
-const script =
-  "node_modules/frontend-chaos/dist/packages/cli/src/stop-hook.js";
+const script = "node_modules/frontend-chaos/dist/packages/cli/src/stop-hook.js";
 const targets = {
   claude: {
     file: ".claude/settings.json",
@@ -71,7 +70,9 @@ export function stopHookSetup(client: Client, mode: "on" | "off"): Edit[] {
     } else
       for (const { i, alone } of own.reverse()) {
         if (!alone)
-          throw Error("Customized hook preserved in " + file + ". Edit it by hand.");
+          throw Error(
+            "Customized hook preserved in " + file + ". Edit it by hand.",
+          );
         change(["hooks", event, i], undefined);
       }
   }

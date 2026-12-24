@@ -1,7 +1,7 @@
 export * from "./login.js";
 export { checkPath } from "./check-path.js";
 import { observations, observe } from "@frontend-chaos/network";
-import { privateElements } from "./privacy.js";
+import { maskedScreenshot } from "./privacy.js";
 import {
   createLocalPage,
   navigationHint,
@@ -100,16 +100,10 @@ export async function pageFor(
   return page;
 }
 export async function evidence(page: Page, dir: string, mask: string[]) {
-  const explicit = mask.map((s) => page.locator(s));
-  for (const loc of explicit)
-    if (!(await loc.count())) throw Error("Missing screenshot mask");
-  const bytes = await page.screenshot({
-    mask: [...explicit, page.locator(privateElements)],
-    timeout: 3000,
-  });
-  for (const loc of explicit)
-    if (!(await loc.count())) throw Error("Screenshot mask disappeared");
-  save(join(dir, "screen.png"), bytes);
+  save(
+    join(dir, "screen.png"),
+    await maskedScreenshot(page, mask, { timeout: 3000 }),
+  );
 }
 type SavedReport = Report & {
   schemaVersion: number;
@@ -154,6 +148,7 @@ export async function execute(
   const plan = parseScenario(input);
   if (project?.storageState && trace)
     throw Error("Tracing is disabled with storageState");
+  const setting = project?.screenshots ?? "failures";
   const page = await pageFor(browser, origin, project);
   try {
     if (trace && plan.mask.length)
@@ -163,7 +158,7 @@ export async function execute(
     if (trace)
       await page
         .context()
-        .tracing.start({ screenshots: true, snapshots: true });
+        .tracing.start({ screenshots: setting !== "off", snapshots: true });
     const result = await runScenario(page, origin, plan);
     if (result.status === "error" && navigationHint(page))
       result.error = navigationHint(page)!;
@@ -179,7 +174,12 @@ export async function execute(
       fingerprint: digest(plan),
       seed: plan.seed,
     };
-    if (screenshot || (captureOnFailure && result.status !== "pass"))
+    if (
+      setting !== "off" &&
+      (screenshot ||
+        setting === "all" ||
+        (captureOnFailure && result.status !== "pass"))
+    )
       await evidence(page, dir, plan.mask).then(
         () => (report.screenshot = true),
         () => (report.screenshot = false),
@@ -274,7 +274,7 @@ export function affected(entries: ReturnType<typeof catalog>, ref = "HEAD") {
     unmapped: files.filter((f) => !entries.some((e) => matches(e, f))),
   };
 }
-export { scan, scanProject, type ProgressHandler } from "./scan.js";
+export { closeups, scan, scanProject, type ProgressHandler } from "./scan.js";
 export { readableScan } from "./scan-report.js";
 export { compareRow } from "./diagnosis.js";
 

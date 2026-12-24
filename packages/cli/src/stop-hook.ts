@@ -11,12 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { checkPath } from "../../reporter/src/check-path.js";
-import {
-  hashFile,
-  head,
-  isUi,
-  readChange,
-} from "../../reporter/src/change.js";
+import { hashFile, head, isUi, readChange } from "../../reporter/src/change.js";
 
 // Ask a few times, then let the agent stop and tell the person instead.
 const limit = 3;
@@ -59,7 +54,8 @@ async function hook() {
   }
   const event = JSON.parse(raw);
   if (typeof event.session_id !== "string" || !event.session_id) return;
-  if (process.env.CLAUDE_PROJECT_DIR) process.chdir(process.env.CLAUDE_PROJECT_DIR);
+  if (process.env.CLAUDE_PROJECT_DIR)
+    process.chdir(process.env.CLAUDE_PROJECT_DIR);
   const dir = ".frontend-chaos/turns";
   const file =
     dir +

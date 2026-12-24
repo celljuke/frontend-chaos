@@ -357,11 +357,11 @@ export async function watchRead(
           .filter(
             (n) =>
               prior?.get(n) !==
-              (n.textContent ?? "") + "\0" + (n.getAttribute("aria-label") ?? ""),
+              (n.textContent ?? "") +
+                "\0" +
+                (n.getAttribute("aria-label") ?? ""),
           )
-          .map((n) =>
-            n instanceof HTMLElement ? n.innerText.trim() : "",
-          ),
+          .map((n) => (n instanceof HTMLElement ? n.innerText.trim() : "")),
       baseline,
     );
     if (alert.some((line) => line || input.errorMarker))

@@ -7,7 +7,8 @@ const sections: [ItemStatus, string][] = [
   ["look-at", "Look at"],
   ["passed", "Passed"],
 ];
-const count = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
+const count = (n: number, word: string) =>
+  n + " " + word + (n === 1 ? "" : "s");
 const headline = (r: VerifyResult) =>
   [
     count(Object.keys(r.files).length, "file") + " changed",
@@ -52,7 +53,8 @@ export function readableVerify(result: VerifyResult) {
           item.titles.join(" · ") +
           (item.reason ? ". " + item.reason : ""),
       );
-      if (item.next && status !== "passed") lines.push("    Next: " + item.next);
+      if (item.next && status !== "passed")
+        lines.push("    Next: " + item.next);
     }
   }
   lines.push(

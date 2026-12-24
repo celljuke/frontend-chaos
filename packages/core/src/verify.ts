@@ -54,9 +54,7 @@ export const checklistSchema = z
       )
       .min(1)
       .max(40),
-    approval: z
-      .strictObject({ digest: z.string(), at: z.string() })
-      .optional(),
+    approval: z.strictObject({ digest: z.string(), at: z.string() }).optional(),
   })
   .refine(
     (v) => new Set(v.items.map((i) => i.id)).size === v.items.length,
@@ -74,7 +72,9 @@ export function testsDoubleClick(input: Scenario) {
     "count" in expect &&
     expect.count === 1 &&
     expect.method !== "GET" &&
-    plan.requests.some((r) => r.method === expect.method && r.url === expect.url)
+    plan.requests.some(
+      (r) => r.method === expect.method && r.url === expect.url,
+    )
   );
 }
 export type ScenarioPlan = z.output<typeof schema>;

@@ -11,6 +11,9 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { execFile, execFileSync } from "node:child_process";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
 const cli = resolve("src/cli.js");
 const listen = (t, handler) =>
@@ -100,10 +103,15 @@ function load(){slot.innerHTML='<p aria-busy="true">Loading</p>';fetch(${url}).t
 const message = `slot.innerHTML='<div role="alert"><p>Could not load orders.</p><button onclick="load()">Try again</button></div>'`;
 
 test("a change passes when its page handles slow and failed requests", async (t) => {
-  const app = await setup(t, { "/orders": list(message) }, {
-    "app/orders/page.tsx": 'import { List } from "@/components/list"; ' + view,
-    "components/list.tsx": "export const List = () => <ul />",
-  });
+  const app = await setup(
+    t,
+    { "/orders": list(message) },
+    {
+      "app/orders/page.tsx":
+        'import { List } from "@/components/list"; ' + view,
+      "components/list.tsx": "export const List = () => <ul />",
+    },
+  );
   const r = await app.verify();
   expect(r.items.filter((i) => i.status !== "passed")).toEqual([]);
   expect(r).toMatchObject({ verdict: "PASS", code: 0, pages: ["/orders"] });
@@ -177,9 +185,14 @@ const doubleClick = {
   expect: { url: "/api/orders", method: "POST", count: 1 },
 };
 test("a save needs a double-click test, and the test decides", async (t) => {
-  const app = await setup(t, { "/new": save("") }, {
-    "app/new/page.tsx": 'const save = () => fetch("/api/orders", { method: "POST" });',
-  });
+  const app = await setup(
+    t,
+    { "/new": save("") },
+    {
+      "app/new/page.tsx":
+        'const save = () => fetch("/api/orders", { method: "POST" });',
+    },
+  );
   const missing = await app.verify();
   expect(missing).toMatchObject({ verdict: "INCOMPLETE", code: 2 });
   expect(missing.item("Double click on save").reason).toContain(
@@ -189,7 +202,9 @@ test("a save needs a double-click test, and the test decides", async (t) => {
   app.write("chaos/save.json", doubleClick);
   const broken = await app.verify();
   expect(broken).toMatchObject({ verdict: "FAIL", code: 1 });
-  expect(broken.item(doubleClick.name).reason).toContain("Expected 1 POST /api/orders, got 2");
+  expect(broken.item(doubleClick.name).reason).toContain(
+    "Expected 1 POST /api/orders, got 2",
+  );
   expect(broken.item("Double click on save")).toBeUndefined();
 
   app.pages["/new"] = save("save.disabled=true");
@@ -208,10 +223,14 @@ test("a save needs a double-click test, and the test decides", async (t) => {
   expect(dropped.item(doubleClick.name).reason).toContain("not now");
 }, 90000);
 test("files without a page and pages without an address stay open", async (t) => {
-  const app = await setup(t, { "/orders/42": "<h1>Order</h1><button>Go</button>" }, {
-    "app/orders/[id]/page.tsx": view,
-    "components/orphan.tsx": view,
-  });
+  const app = await setup(
+    t,
+    { "/orders/42": "<h1>Order</h1><button>Go</button>" },
+    {
+      "app/orders/[id]/page.tsx": view,
+      "components/orphan.tsx": view,
+    },
+  );
   const none = await app.verify();
   expect(none).toMatchObject({ verdict: "INCOMPLETE", code: 2, pages: [] });
   expect(none.item("components/orphan.tsx").status).toBe("not-checked");
@@ -230,9 +249,13 @@ test("files without a page and pages without an address stay open", async (t) =>
 test("a request checklist blocks a pass until it is approved and tested", async (t) => {
   const { approveChecklist, checklistDigest, proposeChecklist, readChecklist } =
     await import("../../dist/packages/reporter/src/index.js");
-  const app = await setup(t, { "/": "<h1>Orders</h1><button>Go</button>" }, {
-    "app/page.tsx": view,
-  });
+  const app = await setup(
+    t,
+    { "/": "<h1>Orders</h1><button>Go</button>" },
+    {
+      "app/page.tsx": view,
+    },
+  );
   const titled = {
     name: "title",
     path: "/",
@@ -255,7 +278,10 @@ test("a request checklist blocks a pass until it is approved and tested", async 
     inside(() => approveChecklist(checklistDigest(readChecklist())));
   inside(() => proposeChecklist({ request: "Add an orders page", items }));
   const open = await app.verify();
-  expect(open).toMatchObject({ verdict: "INCOMPLETE", checklist: "not-approved" });
+  expect(open).toMatchObject({
+    verdict: "INCOMPLETE",
+    checklist: "not-approved",
+  });
   expect(open.item(items[0].text).reason).toContain("No scenario");
   expect((await app.run("checklist", "approve")).code).toBe(2);
 
@@ -282,15 +308,23 @@ test("a request checklist blocks a pass until it is approved and tested", async 
 
 const hookFile = resolve("dist/packages/cli/src/stop-hook.js");
 test("the stop hook asks for a pass on new UI changes, then gives up", async (t) => {
-  const app = await setup(t, { "/": "<h1>Orders</h1><button>Go</button>" }, {
-    "components/old.tsx": view,
-  });
+  const app = await setup(
+    t,
+    { "/": "<h1>Orders</h1><button>Go</button>" },
+    {
+      "components/old.tsx": view,
+    },
+  );
   const hook = (hook_event_name, extra = {}) => {
     const out = execFileSync(process.execPath, [hookFile], {
       cwd: app.dir,
       encoding: "utf8",
       env: { ...process.env, CLAUDE_PROJECT_DIR: "" },
-      input: JSON.stringify({ session_id: "../one", hook_event_name, ...extra }),
+      input: JSON.stringify({
+        session_id: "../one",
+        hook_event_name,
+        ...extra,
+      }),
     });
     return out ? JSON.parse(out) : undefined;
   };
@@ -330,14 +364,14 @@ test("the stop hook asks for a pass on new UI changes, then gives up", async (t)
   ).toBe("");
 }, 60000);
 test("setup adds and removes the stop hook without touching other hooks", async (t) => {
-  const { stopHookSetup } = await import(
-    "../../dist/packages/cli/src/stop-setup.js"
-  );
+  const { stopHookSetup } =
+    await import("../../dist/packages/cli/src/stop-setup.js");
   const app = await setup(t, {});
   const cwd = process.cwd();
   process.chdir(app.dir);
   t.onTestFinished(() => process.chdir(cwd));
-  const own = '{\n  // mine\n  "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "mine" }] }] }\n}\n';
+  const own =
+    '{\n  // mine\n  "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "mine" }] }] }\n}\n';
   app.write(".claude/settings.json", own);
   const [on] = stopHookSetup("claude", "on");
   expect(on.after).toContain("// mine");
@@ -352,3 +386,64 @@ test("setup adds and removes the stop hook without touching other hooks", async 
   expect(JSON.parse(codex.after).hooks.Stop).toHaveLength(1);
   expect(stopHookSetup("codex", "off")).toEqual([]);
 });
+test("agents verify through MCP and only the person approves", async (t) => {
+  const wide = `<h1>Orders</h1><div style="width:300px;overflow:hidden"><button style="width:900px">A very wide button</button></div>`;
+  const app = await setup(t, { "/": wide }, { "app/page.tsx": view });
+  const connect = async (capabilities, answer) => {
+    const client = new Client({ name: "test", version: "1" }, { capabilities });
+    if (answer)
+      client.setRequestHandler(ElicitRequestSchema, async (request) => {
+        expect(request.params.message).toContain("The page lists orders");
+        return answer;
+      });
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [cli, "mcp"],
+        cwd: app.dir,
+        env: { ...process.env, CHAOS_ORIGIN: app.origin },
+      }),
+    );
+    t.onTestFinished(() => client.close());
+    return async (name, args = {}) => {
+      const r = await client.callTool({
+        name: "chaos_" + name,
+        arguments: args,
+      });
+      if (r.isError) throw Error(r.content[0].text);
+      return { ...JSON.parse(r.content[0].text), images: r.content.length - 1 };
+    };
+  };
+  const call = await connect({});
+  expect(await call("verify_change", { plan: true })).toMatchObject({
+    pages: [{ path: "/", files: ["app/page.tsx"] }],
+  });
+  const broken = await call("verify_change");
+  expect(broken.verdict).toBe("FAIL");
+  expect(broken.images).toBeGreaterThan(0);
+  expect(broken.open[0].status).toBe("broke");
+  app.pages["/"] = "<h1>Orders</h1><button>Small</button>";
+  const fixed = await call("verify_change", { rerun: broken.dir });
+  expect(fixed.verdict).toBe("PASS");
+  expect(fixed.fixed).toBeGreaterThan(0);
+
+  const list = {
+    action: "propose",
+    request: "Show orders",
+    items: [{ id: "list", text: "The page lists orders" }],
+  };
+  const asked = await call("checklist", list);
+  expect(asked.approved).toBe(false);
+  expect(asked.next).toContain("checklist approve");
+  await expect(
+    call("checklist", { ...list, approval: { digest: "x", at: "now" } }),
+  ).resolves.toMatchObject({ approved: false });
+  const refusing = await connect({ elicitation: {} }, { action: "decline" });
+  expect((await refusing("checklist", list)).approved).toBe(false);
+  const willing = await connect(
+    { elicitation: {} },
+    { action: "accept", content: { approve: true } },
+  );
+  expect((await willing("checklist", list)).approved).toBe(true);
+  expect((await call("verify_change")).checklist).toBe("approved");
+}, 90000);

@@ -43,6 +43,7 @@ import {
   readChecklist,
   readResult,
   verifyChange,
+  closeups,
   description,
   explainScroll,
   type ProgressHandler,
@@ -60,6 +61,31 @@ import {
   save,
   spec,
 } from "@frontend-chaos/reporter";
+
+const screenshotsOff =
+  'Images are disabled. screenshots is "off" in frontend-chaos.config.ts.';
+// A result that also shows images. They leave the machine with the agent's context.
+class WithImages {
+  constructor(
+    readonly value: unknown,
+    readonly files: string[],
+  ) {}
+}
+function imageContent(path: string) {
+  if (
+    [".frontend-chaos", join(path, ".."), path].some((f) =>
+      lstatSync(f).isSymbolicLink(),
+    ) ||
+    !lstatSync(path).isFile() ||
+    lstatSync(path).size > 4000000
+  )
+    throw Error("Use the local report to inspect this image");
+  return {
+    type: "image" as const,
+    mimeType: "image/png",
+    data: readFileSync(path).toString("base64"),
+  };
+}
 
 export async function start() {
   const server = new McpServer(
@@ -238,14 +264,15 @@ export async function start() {
             await new Promise<void>((resolve) => setImmediate(resolve));
         };
         try {
+          const result = await fn(z.object(inputSchema).parse(args), progress);
+          const { value, files } =
+            result instanceof WithImages
+              ? result
+              : { value: result, files: [] };
           return {
             content: [
-              {
-                type: "text",
-                text: json(
-                  await fn(z.object(inputSchema).parse(args), progress),
-                ),
-              },
+              { type: "text", text: json(value) },
+              ...files.map(imageContent),
             ],
           };
         } catch (err) {
@@ -311,9 +338,13 @@ export async function start() {
     scans.set(report.dir, json({ summary: report.summary, checks: brief }));
     if (records.size >= 10) records.delete(records.keys().next().value!);
     records.set(report.dir, { input, report });
+    // A signed-in page can show real data, so send its images only on request.
+    const signedIn = input.auth || project?.storageState;
+    const images = signedIn && !input.screenshot ? [] : closeups(report);
     // Keep the full evidence local even for pages with hundreds of groups.
-    return {
+    const value = {
       ...report,
+      ...(images.length ? { attachedImages: images } : {}),
       ...(input.auth &&
       report.rows.some(
         (row) =>
@@ -352,10 +383,11 @@ export async function start() {
         omittedMissing: Math.max(0, (row.missing?.length ?? 0) - 10),
       })),
     };
+    return images.length ? new WithImages(value, images) : value;
   }
   tool(
     "scan",
-    "Run a local scan and return grouped evidence and local Playwright source path. Omit profiles to discover responsive breakpoints, or supply widths for a matrix. Use the input object from chaos_plan. Only request auth or screenshots when the user authorizes them. Never report incomplete or review as a pass. summary.coverage lists blocked requests, exceptions and unmeasured areas.",
+    "Run a local scan and return grouped evidence and local Playwright source path. Omit profiles to discover responsive breakpoints, or supply widths for a matrix. Use the input object from chaos_plan. Only request auth or screenshot when the user authorizes them. Leave screenshot out to keep masked images of confirmed defects only, with up to three close-ups in the reply. Set it to false for none. Never report incomplete or review as a pass. summary.coverage lists blocked requests, exceptions and unmeasured areas.",
     {
       ...scanShape,
       compare: z
@@ -502,6 +534,7 @@ export async function start() {
       }),
     },
     async ({ dir, check, variant, index, attempt }) => {
+      if (project?.screenshots === "off") throw Error(screenshotsOff);
       const row = recent(dir).report.rows.find((r) => r.name === check);
       const file =
         row &&
@@ -523,23 +556,8 @@ export async function start() {
       if (!file || !/^[a-z0-9-]+\.png$/.test(file))
         throw Error("Image unavailable. Request screenshots when scanning.");
       const path = join(dir, file);
-      if (
-        [".frontend-chaos", dir, path].some((f) =>
-          lstatSync(f).isSymbolicLink(),
-        ) ||
-        !lstatSync(path).isFile() ||
-        lstatSync(path).size > 4000000
-      )
-        throw Error("Use the local report to inspect this image");
       return {
-        content: [
-          { type: "text" as const, text: path },
-          {
-            type: "image" as const,
-            mimeType: "image/png",
-            data: readFileSync(path).toString("base64"),
-          },
-        ],
+        content: [{ type: "text" as const, text: path }, imageContent(path)],
       };
     },
   );
@@ -724,7 +742,9 @@ export async function start() {
     { expect: object.optional() },
     async ({ expect }) => {
       const { session, page, input } = current();
+      const off = project?.screenshots === "off";
       if (!expect) {
+        if (off) throw Error(screenshotsOff);
         const dir = newDir("capture");
         await evidence(page, dir, input.mask ?? []);
         return { dir, requests: session.summary() };
@@ -732,14 +752,14 @@ export async function start() {
       const plan = parseScenario({ ...input, expect: assertion.parse(expect) });
       const report = await session.check(plan.expect);
       const dir = newDir(plan.name);
-      await evidence(page, dir, plan.mask);
+      if (!off) await evidence(page, dir, plan.mask);
       save(join(dir, "scenario.json"), json(plan));
       const result = {
         ...report,
         origin,
         dir,
         fingerprint: digest(plan),
-        screenshot: true,
+        screenshot: !off,
       };
       save(join(dir, "report.json"), json(result));
       remember(dir, plan);
@@ -795,10 +815,11 @@ export async function start() {
         };
       }
       if (plan) {
-        const { change, input: _input, ...rest } = planVerify(
-          input,
-          project?.startPath,
-        );
+        const {
+          change,
+          input: _input,
+          ...rest
+        } = planVerify(input, project?.startPath);
         return { origin, base: change.base, ...rest };
       }
       if (
@@ -811,7 +832,14 @@ export async function start() {
         previous: rerun,
         progress,
       });
-      return {
+      // A signed-in page can show real data, so its images stay local.
+      const images =
+        config.storageState || input.pages.some((p) => p.auth)
+          ? []
+          : [...new Set(result.items.flatMap((i) => i.evidence))]
+              .filter((f) => f.endsWith(".png"))
+              .slice(0, 3);
+      const value = {
         verdict: result.verdict,
         dir: result.dir,
         fixed: result.fixed,
@@ -820,7 +848,9 @@ export async function start() {
         open: result.items
           .filter((i) => i.status === "broke" || i.status === "not-checked")
           .slice(0, 30),
+        ...(images.length ? { attachedImages: images } : {}),
       };
+      return images.length ? new WithImages(value, images) : value;
     },
   );
   tool(

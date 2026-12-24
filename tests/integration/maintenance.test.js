@@ -170,14 +170,14 @@ test("Cursor upgrades rotate the known server alias without losing comments or d
   expect(run("update", "--agent=cursor").status).toBe(0);
   const refreshed = read(file);
   expect(refreshed).toMatch(/^\/\/ preserve/);
-  expect(refreshed).toContain("frontend-chaos-v1-3-1");
+  expect(refreshed).toContain("frontend-chaos-v1-3-2");
   expect(run("update", "--agent=cursor").stdout).not.toContain("[change]");
   expect(run("init", "--agent=cursor", "--skip-browser", "--yes").status).toBe(
     0,
   );
   expect(read(file)).toBe(refreshed);
   expect(run("update", "--agent=cursor", "--refresh-mcp").status).toBe(0);
-  expect(read(file)).toContain("frontend-chaos-v1-3-1-r1");
+  expect(read(file)).toContain("frontend-chaos-v1-3-2-r1");
   const doctor = run("doctor", "--agent=cursor", "--offline");
   expect(doctor.status, doctor.stdout).toBe(0);
   expect(doctor.stdout).toContain("chaos_plan");
@@ -291,4 +291,25 @@ test("Cursor installs natural requests and /chaos, switches modes and preserves 
   expect(run("update", "--agent=cursor").stdout).toContain("Customized");
   expect(read(rule)).toBe("my local rule");
   expect(read(shortcut)).toBe("my shortcut");
+}, 30000);
+
+test("update and doctor say how to add a missing MCP server", (t) => {
+  const { run, at, read } = fixture(t);
+  const command = "npx frontend-chaos init --agent=claude";
+  expect(run("update", "--agent=claude").stdout).not.toContain(command);
+  rmSync(at(".mcp.json"));
+  const update = run("update", "--dry-run");
+  expect(update.status, update.stdout).toBe(0);
+  expect(update.stdout).toContain("[warn] Claude Code MCP");
+  expect(update.stdout.split(command)).toHaveLength(2);
+  expect(update.stdout).not.toContain("init --agent=cursor");
+  const doctor = run("doctor", "--offline", "--agent=claude");
+  expect(doctor.status, doctor.stdout).toBe(0);
+  expect(doctor.stdout).toContain(command);
+  // The suggested command works, and the warning goes away.
+  expect(run("init", "--agent=claude", "--yes", "--skip-browser").status).toBe(
+    0,
+  );
+  expect(read(".mcp.json")).toContain("frontend-chaos");
+  expect(run("update", "--agent=claude").stdout).not.toContain("[warn]");
 }, 30000);

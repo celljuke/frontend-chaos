@@ -32,6 +32,49 @@ export function noticeLines() {
       ),
   };
 }
+// Runs in the page. Unless the user named the marker, skip alerts that say
+// nothing or that only screen readers can find, such as a route announcer.
+function readAlerts(
+  nodes: Element[],
+  {
+    prior,
+    generic,
+    remember,
+  }: {
+    prior?: WeakMap<Element, string>;
+    generic: boolean;
+    remember?: boolean;
+  },
+) {
+  const hidden = (node: Element) => {
+    for (let e: Element | null = node; e;) {
+      const style = getComputedStyle(e);
+      const box = e.getBoundingClientRect();
+      if (
+        /^inset\((50|100)%\)$/.test(style.clipPath) ||
+        (style.position === "absolute" &&
+          /^rect\(([01]px,? ?){4}\)$/.test(style.clip)) ||
+        (e === node && (box.width <= 1 || box.height <= 1)) ||
+        (style.overflow !== "visible" && box.width <= 1 && box.height <= 1)
+      )
+        return true;
+      const root = e.getRootNode();
+      e = e.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    }
+    return false;
+  };
+  return nodes.flatMap((n) => {
+    const label = n.getAttribute("aria-label") ?? "";
+    const text = (n.textContent ?? "") + "\0" + label;
+    if (generic && (!(n.textContent?.trim() || label.trim()) || hidden(n)))
+      return [];
+    const known = prior?.get(n) === text;
+    if (remember) prior?.set(n, text);
+    return [
+      { known, line: n instanceof HTMLElement ? n.innerText.trim() : "" },
+    ];
+  });
+}
 const withoutKeys = (value: string, ignored: string[]) => {
   const url = new URL(value, "http://localhost");
   for (const key of ignored) url.searchParams.delete(key);
@@ -88,6 +131,7 @@ export async function watchRead(
   const alerts = page
     .locator(input.errorMarker ?? '[role="alert"]')
     .filter({ visible: true });
+  const generic = !input.errorMarker;
   let baseline: JSHandle<WeakMap<Element, string>> | undefined;
   let baselineCount: number | undefined;
   let baselineErrors: string[] = [];
@@ -113,6 +157,7 @@ export async function watchRead(
       newOrChanged: undefined as number | undefined,
     };
     events.push(event);
+    const prior = baseline;
     const visible = async (s: string) =>
       page
         .locator(s)
@@ -123,23 +168,18 @@ export async function watchRead(
     const [busy, state] = await Promise.all([
       visible(input.loading ?? '[aria-busy="true"],[role="progressbar"]'),
       alerts
-        .evaluateAll((nodes, prior) => {
+        .evaluateAll(readAlerts, { prior, generic })
+        .then((found) => {
           const existing = prior
-            ? nodes.filter(
-                (n) =>
-                  prior.get(n) ===
-                  (n.textContent ?? "") +
-                    "\0" +
-                    (n.getAttribute("aria-label") ?? ""),
-              ).length
+            ? found.filter((a) => a.known).length
             : undefined;
           return {
-            error: nodes.length > 0,
+            error: found.length > 0,
             existing,
             newOrChanged:
-              existing === undefined ? undefined : nodes.length - existing,
+              existing === undefined ? undefined : found.length - existing,
           };
-        }, baseline)
+        })
         .catch(() => undefined),
     ]);
     event.loading = busy;
@@ -150,14 +190,13 @@ export async function watchRead(
       baseline = await page.evaluateHandle(
         () => new WeakMap<Element, string>(),
       );
-      baselineCount = await alerts.evaluateAll((nodes, prior) => {
-        for (const n of nodes)
-          prior.set(
-            n,
-            (n.textContent ?? "") + "\0" + (n.getAttribute("aria-label") ?? ""),
-          );
-        return nodes.length;
-      }, baseline);
+      baselineCount = (
+        await alerts.evaluateAll(readAlerts, {
+          prior: baseline,
+          generic,
+          remember: true,
+        })
+      ).length;
       baselineErrors = (await page.evaluate(noticeLines)).errors;
       await record("before-response");
     } catch {
@@ -351,19 +390,11 @@ export async function watchRead(
       .filter({ visible: true })
       .count();
     if (busy) return { kind: "stuck-loading", via: "marker" };
-    const alert = await alerts.evaluateAll(
-      (nodes, prior) =>
-        nodes
-          .filter(
-            (n) =>
-              prior?.get(n) !==
-              (n.textContent ?? "") +
-                "\0" +
-                (n.getAttribute("aria-label") ?? ""),
-          )
-          .map((n) => (n instanceof HTMLElement ? n.innerText.trim() : "")),
-      baseline,
-    );
+    const alert = (
+      await alerts.evaluateAll(readAlerts, { prior: baseline, generic })
+    )
+      .filter((a) => !a.known)
+      .map((a) => a.line);
     if (alert.some((line) => line || input.errorMarker))
       return {
         kind: "error-shown",

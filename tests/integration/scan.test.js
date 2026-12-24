@@ -381,9 +381,36 @@ test("automatic login verifies a stalled sign-in and preserves state on failure"
     await failed.evaluate(() =>
       fetch("/signin", { method: "POST", body: "wrong" }).then((r) => r.text()),
     );
-    await expect(retry).rejects.toThrow(/not saved/);
+    await expect(retry).rejects.toThrow(/still asked for sign-in.*not saved/);
+    // The reason tells an untouched window from a wrong marker.
+    const attempt = async (ready, timeout, act) => {
+      const page = await createLoginPage(interactive, { origin });
+      await page.goto(origin + "/signin");
+      const seen = [];
+      const done = verifyLogin(
+        browser,
+        page,
+        { origin },
+        { ...check, ready },
+        true,
+        timeout,
+        (text) => seen.push(text),
+      );
+      await Promise.all([
+        expect(done).rejects.toThrow(
+          act ? /ready marker did not appear/ : /No sign-in was detected/,
+        ),
+        act && page.evaluate(act),
+      ]);
+      return seen;
+    };
+    await attempt(".loaded", 700);
+    const seen = await attempt(".missing", 3000, () =>
+      fetch("/signin", { method: "POST", body: "login" }).then(() => {}),
+    );
+    expect(seen.at(-1)).toContain("ready marker did not appear");
     expect(readFileSync(file, "utf8")).toBe(saved);
   } finally {
     process.chdir(old);
   }
-}, 30000);
+}, 45000);

@@ -1,8 +1,16 @@
 import { test, describe, beforeAll, afterAll } from "vitest";
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { serve } from "../../dist/apps/playground/server.js";
+// Image lines for the person come before the data.
+const data = (r) =>
+  JSON.parse(
+    r.content.find((c) => c.text?.startsWith("{") || c.text?.startsWith("["))
+      .text,
+  );
+
 describe("MCP stdio", () => {
   let server;
   const wire = [];
@@ -30,7 +38,7 @@ describe("MCP stdio", () => {
   const call = async (name, args = {}) => {
     const r = await client.callTool({ name: "chaos_" + name, arguments: args });
     assert.ok(!r.isError, r.content[0].text);
-    return JSON.parse(r.content[0].text);
+    return data(r);
   };
   test("discovery, validation and export", async () => {
     const tools = (await client.listTools()).tools;
@@ -109,7 +117,7 @@ describe("MCP stdio", () => {
         { onprogress: (p) => updates.push(p) },
       );
       assert.ok(!reply.isError, reply.content[0].text);
-      const scan = JSON.parse(reply.content[0].text);
+      const scan = data(reply);
       assert.equal(wire.at(-1), "reply");
       assert.ok(
         wire.at(-2)?.includes("finished") && wire.at(-2)?.includes(scan.dir),
@@ -136,6 +144,19 @@ describe("MCP stdio", () => {
         "network_timeline",
       ])
         assert.ok(await call(name, { dir: scan.dir }));
+      // Agents may copy the absolute path from an image line.
+      const absolute = resolve(scan.dir);
+      assert.ok(await call("investigate", { dir: absolute }));
+      const copied = await client.callTool({
+        name: "chaos_evidence",
+        arguments: { dir: absolute, check: "mobile" },
+      });
+      assert.equal(copied.content[1]?.type, "image");
+      const outside = await client.callTool({
+        name: "chaos_investigate",
+        arguments: { dir: resolve("..", scan.dir) },
+      });
+      assert.ok(outside.isError);
       assert.ok(["pass", "review"].includes(scan.status), JSON.stringify(scan));
       const prompt = await client.getPrompt({
         name: "chaos_diagnose",
@@ -157,7 +178,7 @@ describe("MCP stdio", () => {
         })
         .finally(() => restarted.close());
       assert.ok(!response.isError, response.content[0].text);
-      const again = JSON.parse(response.content[0].text);
+      const again = data(response);
       assert.match(again.rows[0].comparison, /retained/);
     }
     assert.ok(

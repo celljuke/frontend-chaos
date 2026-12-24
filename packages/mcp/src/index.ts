@@ -15,7 +15,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { type Browser, type Page, chromium } from "playwright";
 import { z } from "zod/v4";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   startSession,
@@ -64,6 +64,7 @@ import {
   save,
   spec,
 } from "@frontend-chaos/reporter";
+import { scanResult, fitChecks } from "./scan-result.js";
 
 const screenshotsOff =
   'Images are disabled. screenshots is "off" in frontend-chaos.config.ts.';
@@ -86,6 +87,10 @@ const showText = (images: ShownImage[], attached: boolean) =>
         ]),
     ...images.map(imageLine),
   ].join("\n");
+// Image lines show absolute paths, so an agent may pass one back. The result is
+// still checked against the scans of this session.
+const localDir = (dir: string) =>
+  isAbsolute(dir) ? relative(process.cwd(), dir).replaceAll("\\", "/") : dir;
 function imageContent(path: string) {
   if (
     [".frontend-chaos", join(path, ".."), path].some((f) =>
@@ -104,7 +109,7 @@ function imageContent(path: string) {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "1.3.1" },
+    { name: "frontend-chaos", version: "1.3.2" },
     {
       instructions:
         "For authorized protected tasks, use chaos_login on login_required. Tell the user to sign in only in the browser, wait with action wait until verified, then retry the same request once. Never request credentials. Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -164,7 +169,7 @@ export async function start() {
     { input: ScanInput; report: Awaited<ReturnType<typeof scan>> }
   >();
   function recent(dir: string) {
-    const result = records.get(dir);
+    const result = records.get(localDir(dir));
     if (!result)
       throw Error("Use a scan from the last ten in this server session");
     return result;
@@ -180,7 +185,7 @@ export async function start() {
       },
     },
     ({ dir }) => {
-      const summary = scans.get(dir);
+      const summary = scans.get(localDir(dir));
       if (!summary)
         throw Error("Use one of the last ten scans in this server session.");
       return {
@@ -295,8 +300,7 @@ export async function start() {
             result instanceof WithImages ? result : new WithImages(result, []);
           return {
             content: [
-              { type: "text", text: json(value) },
-              ...files.map(imageContent),
+              // First, so the lines survive if a client shortens the result.
               ...(show.length
                 ? [
                     {
@@ -305,6 +309,8 @@ export async function start() {
                     },
                   ]
                 : []),
+              { type: "text", text: JSON.stringify(value) },
+              ...files.map(imageContent),
             ],
           };
         } catch (err) {
@@ -373,9 +379,7 @@ export async function start() {
     // A signed-in page can show real data, so send its images only on request.
     const signedIn = input.auth || project?.storageState;
     const images = signedIn && !input.screenshot ? [] : closeups(report);
-    // Keep the full evidence local even for pages with hundreds of groups.
-    const value = {
-      ...report,
+    const value = scanResult(report, {
       ...(images.length ? { attachedImages: images } : {}),
       ...(input.auth &&
       report.rows.some(
@@ -385,36 +389,7 @@ export async function start() {
       )
         ? { authentication: loginRequired("sign-in-required") }
         : {}),
-      controlGroups: report.controlGroups?.slice(0, 20),
-      defects: report.defects?.slice(0, 10),
-      totalDefects: report.defects?.length,
-      totalControlGroups: report.controlGroups?.length,
-      stopped: report.stopped,
-      rows: report.rows.map((row) => ({
-        ...row,
-        list: row.list && {
-          ...row.list,
-          issues: row.list.issues.slice(0, 10),
-          totalIssues: row.list.issues.length,
-        },
-        totalWindowFiles: row.windowFiles?.length,
-        windowFiles: row.windowFiles?.slice(0, 3),
-        geometry: row.geometry
-          ? {
-              counts: row.geometry.counts,
-              suppressed: row.geometry.suppressed,
-              scrollable: row.geometry.scrollable,
-              problems: row.geometry.problems.slice(0, 5),
-              errors: row.geometry.errors.slice(0, 10),
-              totalErrors: row.geometry.errors.length,
-            }
-          : undefined,
-        findings: row.findings?.slice(0, 10),
-        missing: row.missing?.slice(0, 10),
-        omitted: Math.max(0, (row.findings?.length ?? 0) - 10),
-        omittedMissing: Math.max(0, (row.missing?.length ?? 0) - 10),
-      })),
-    };
+    });
     return new WithImages(value, images, scanImages(report, input.screenshot));
   }
   tool(
@@ -429,7 +404,8 @@ export async function start() {
           "Local .frontend-chaos/scan-ID directory, including earlier sessions. Repeat the identical plan.",
         ),
     },
-    ({ compare, ...args }, progress) => executeScan(args, compare, progress),
+    ({ compare, ...args }, progress) =>
+      executeScan(args, compare && localDir(compare), progress),
   );
   tool(
     "fixture",
@@ -475,7 +451,7 @@ export async function start() {
             transitions: report.transitions,
             widths: report.rows.map((r) => r.width),
           };
-        return report.rows
+        const checks = report.rows
           .filter((r) => !check || r.name === check)
           .map((r) => {
             const g = r.geometry;
@@ -519,6 +495,7 @@ export async function start() {
                 name === "investigate" ? r.findings?.slice(0, 5) : undefined,
             };
           });
+        return fitChecks(checks);
       },
     );
   }
@@ -536,7 +513,7 @@ export async function start() {
       { dir: id },
       async ({ dir }, progress) => {
         const { input } = recent(dir);
-        return executeScan(input, dir, progress);
+        return executeScan(input, localDir(dir), progress);
       },
     );
   }
@@ -587,7 +564,7 @@ export async function start() {
         }[variant];
       if (!file || !/^[a-z0-9-]+\.png$/.test(file))
         throw Error("Image unavailable. Request screenshots when scanning.");
-      const path = join(dir, file);
+      const path = join(localDir(dir), file);
       return {
         content: [
           { type: "text" as const, text: path },
@@ -615,7 +592,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "1.3.1",
+      version: "1.3.2",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),
@@ -687,11 +664,11 @@ export async function start() {
     "Replay a run by its dir from this server process.",
     { dir: id, screenshot: z.boolean().optional() },
     ({ dir, screenshot }) => {
-      if (!history.has(dir))
+      if (!history.has(localDir(dir)))
         throw Error(
           "Unknown run. Use the CLI for saved runs from previous sessions.",
         );
-      return run(history.get(dir), screenshot);
+      return run(history.get(localDir(dir)), screenshot);
     },
   );
   tool(

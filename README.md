@@ -123,6 +123,16 @@ When a turn changes UI files, the agent cannot finish until `verify` returns PAS
 
 The hook adds entries to `.claude/settings.json` or `.codex/hooks.json`. It keeps file hashes under `.frontend-chaos/turns` and stores no source text. It is a reminder, not a security boundary, because an agent that can edit files can also edit the hook. If the hook itself fails, the agent is allowed to stop.
 
+## Upgrading to 1.3.2
+
+Run `npx frontend-chaos update` after installing, then restart your agent. If it says that the MCP server is missing, run the `init` command it prints.
+
+- **Smaller scan results.** `chaos_scan` used to return so much text that Claude Code could save it to a file and hide the image lines from the agent. Results now stay within 40,000 characters. Full evidence is in the local report and in `chaos_investigate`.
+- **Image lines come first.** If your own code reads MCP results, `content[0]` can now be image lines instead of JSON. Look for the text item that holds JSON.
+- **Hidden alerts.** Empty alerts and alerts only for screen readers no longer count as visible errors. Name one as `errorMarker` to check it.
+- **Login.** A login that times out now says what was missing, such as the sign-in or the ready marker.
+- **Paths.** Scan tools and `chaos_replay` accept the absolute path of a scan or run from the same session.
+
 ## Upgrading to 1.3.0
 
 Run `npx frontend-chaos update` after installing, then restart your agent. Some results change.
@@ -323,7 +333,7 @@ The JSON summary gives check counts, skipped and intermittent checks, network ou
 - **Review one suspected cause at a time.** The HTML and JSON reports group related control observations across widths and rows by component, failure type and likely cause. Repeated high-confidence evidence ranks first. Each candidate includes a suggested fix and examples. Use the detailed groups to check whether one change really addresses all observations.
 - **Read the image directly.** The numbered key below each annotated image describes up to six findings. Overlap measures shared area. Blocked hits measure sampled pointer positions. A fully overlapping control can still receive input. Raw screenshots still need masks for sensitive content.
 - **Check scrolling.** Open the horizontal probes to see which containers moved. The scanner restores each offset in turn to check whether that movement was necessary with the others held fixed. A reachable control may still require sideways scrolling.
-- **Check recovery.** Before the first matching response, the browser remembers visible alerts by node, text and accessible label attribute. The timeline records counts. An unchanged generic alert alone permits a pass after successful recovery. An unchanged explicit `errorMarker` still warrants review. A new or changed alert persisting through follow-up samples warrants review too. Replaced nodes count as new. Timing alone cannot prove that the injected fault caused a message.
+- **Check recovery.** Before the first matching response, the browser remembers visible alerts by node, text and accessible label attribute. Alerts that are empty or only available to screen readers are ignored unless you name one as `errorMarker`. The timeline records counts. An unchanged generic alert alone permits a pass after successful recovery. An unchanged explicit `errorMarker` still warrants review. A new or changed alert persisting through follow-up samples warrants review too. Replaced nodes count as new. Timing alone cannot prove that the injected fault caused a message.
 
 ## Control evidence in 0.11.0
 
@@ -376,7 +386,7 @@ After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_
 
 | MCP tool | Input and purpose |
 | --- | --- |
-| `chaos_investigate`, `chaos_reachability`, `chaos_hit_test` | Pass the scan `dir`, optional `check` name and zero-based `offset` for ten control findings at a time. |
+| `chaos_investigate`, `chaos_reachability`, `chaos_hit_test` | Pass the scan `dir`, optional `check` name and zero-based `offset` for ten control findings at a time. `chaos_scan` returns shortened rows so that agents do not cut the result off. These tools and the local report hold the rest. |
 | `chaos_breakpoints`, `chaos_network_timeline` | Pass `dir` for discovered widths, transitions or observed GET events. |
 | `chaos_keyboard` | Takes a scan plan and adds a bounded focus audit. |
 | `chaos_fixture` | Takes `count`, optional `seed` and a field map. Returns synthetic rows. |
@@ -488,7 +498,7 @@ Add `--virtualized --screenshot --window-screenshots` to capture every sampled w
 
 The agent can start `chaos_login` with `{"path":"/sign-in","verify":"/inbox","ready":"[data-testid=inbox-loaded]"}`. The MCP server needs a local desktop. Enter credentials only in the browser. Verification runs in a separate read-only browser even if the sign-in page stalls. No terminal confirmation is required.
 
-The agent calls `chaos_login` with `{"action":"wait"}` until verified, then retries the original authorized request once. Each wait returns within ten seconds. Use `status` for an immediate update or `cancel` to stop. Refresh a saved session with `replace: true`. The tool remembers the verified target and selector for that origin and sign-in path. The login window closes after verification or a five-minute timeout. Use a marker that also appears for an empty account.
+The agent calls `chaos_login` with `{"action":"wait"}` until verified, then retries the original authorized request once. Each wait returns within ten seconds. Use `status` for an immediate update or `cancel` to stop. If verification times out, the message says whether no sign-in was detected, the app still asked for sign-in, or the marker did not appear. Refresh a saved session with `replace: true`. The tool remembers the verified target and selector for that origin and sign-in path. The login window closes after verification or a five-minute timeout. Use a marker that also appears for an empty account.
 
 ### CLI alternative
 
@@ -655,7 +665,7 @@ Plain `update` works offline with the installed version. It refreshes known unmo
 
 Use `--latest --dry-run` to preview a dependency upgrade. If the new package is not installed yet, the preview describes the upgrade only. For Yarn, Bun or custom workspace layouts, update the package separately first. Use these commands in trusted projects.
 
-Doctor exits 1 on setup failures, including missing or outdated files, invalid configuration or a failed handshake. Warnings such as manual customizations, optional MCP setup and unavailable version information do not fail the check. Invalid arguments and command execution failures exit 2.
+If a project has the skill but no MCP server, `update` and `doctor` print the `init` command that adds it. Doctor exits 1 on setup failures, including missing or outdated files, invalid configuration or a failed handshake. Warnings such as manual customizations, optional MCP setup and unavailable version information do not fail the check. Invalid arguments and command execution failures exit 2.
 
 ## Claude Code in five minutes
 

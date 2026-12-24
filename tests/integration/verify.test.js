@@ -411,7 +411,11 @@ test("agents verify through MCP and only the person approves", async (t) => {
         arguments: args,
       });
       if (r.isError) throw Error(r.content[0].text);
-      return { ...JSON.parse(r.content[0].text), images: r.content.length - 1 };
+      const json = r.content.find((c) => c.text?.startsWith("{"));
+      return {
+        ...JSON.parse(json.text),
+        images: r.content.filter((c) => c.type === "image").length,
+      };
     };
   };
   const call = await connect({});

@@ -198,3 +198,32 @@ test("desktop captures mask recycled assignees even in clean windows", async (t)
     }
   }
 }, 30000);
+
+test("empty and screen-reader-only alerts are not mistaken for errors", async (t) => {
+  let late = false;
+  const { browser, project } = await setup(
+    t,
+    () => `<style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}</style>
+<div role="alert" class="sr"></div><div role="alert" style="width:80px;height:20px"></div>
+<div class="sr"><p role="alert" id="inner">Announced</p></div><route-announcer></route-announcer>
+<div id="shown" role="alert" style="height:20px"></div><main>Ready</main><script>
+customElements.define('route-announcer',class extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<p role="alert" style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden">Alerts</p>'}});
+let n=0;const load=()=>fetch('/data').then(r=>{if(!r.ok){n++;setTimeout(load,150)}else{inner.textContent='Loaded';if(${late})shown.textContent='Could not load'}});load()</script>`,
+  );
+  const run = async () =>
+    (
+      await scan(browser, project, {
+        path: "/",
+        ready: "main",
+        api: "/data",
+        profiles: ["desktop"],
+      })
+    ).rows.at(-1);
+  const quiet = await run();
+  expect(quiet).toMatchObject({ status: "pass", recovery: "recovered" });
+  expect(quiet.network.baselineCount).toBe(0);
+  expect(quiet.network.events.some((e) => e.error)).toBe(false);
+  late = true;
+  // The same markup still reports a visible message.
+  expect((await run()).recovery).toBe("persistent-alert");
+});

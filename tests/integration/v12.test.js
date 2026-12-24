@@ -156,7 +156,7 @@ test("an existing notice survives recovery while changed or explicit errors requ
     expect(readFileSync(join(changed.dir, file), "utf8")).not.toMatch(
       /private (notice|other)/,
     );
-}, 30000);
+}, 90000);
 test("network outcomes survive automatic discovery, and priorities cover distinct causes", () => {
   const make = (name, cause) => ({
     name,

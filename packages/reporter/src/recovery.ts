@@ -2,13 +2,79 @@ import { cleanText } from "@frontend-chaos/network";
 import type { ScanInput } from "@frontend-chaos/core";
 import type { JSHandle, Page, Request, Response } from "playwright";
 
-// What the page did about a failed request that was never retried.
+// What the page did about a failed request once it stopped retrying.
 export type FailureUi = {
   kind: "error-shown" | "stuck-loading" | "blank" | "silent";
   // How it was recognized. Text is a guess that needs a second look.
   via?: "marker" | "alert" | "text";
   lines?: string[];
+  // Set by the check that keeps failing the request.
+  retrying?: boolean;
+  // Compared with a normal load of the same page. Lines stay in memory.
+  data?: "missing" | "partly" | "kept" | "unknown";
+  readyGone?: boolean;
+  // New text that is neither a known error nor a known empty state.
+  unclear?: boolean;
+  empty?: boolean;
+  defect?: boolean;
 };
+export type PageText = { lines: string[]; media: number; busy: boolean };
+export function pageText(loading: string): PageText {
+  const shown = (e: Element) =>
+    e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  return {
+    lines: [
+      ...new Set(
+        document.body.innerText
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line && line.length <= 300),
+      ),
+    ].slice(0, 3000),
+    media: [...document.querySelectorAll("canvas,img,svg,video")].filter(shown)
+      .length,
+    busy: [...document.querySelectorAll(loading)].some(shown),
+  };
+}
+const busySelector = '[aria-busy="true"],[role="progressbar"]';
+// Counters and times change on every load.
+const same = (line: string) => line.toLowerCase().replace(/\d+/g, "#");
+const emptyText =
+  /^(no|none|nothing|empty)\b|\b(no|nothing|not|empty)\b.*\b(found|yet|available|results?|data|items?|match\w*)\b|^all (clear|caught up)\b/i;
+// Decide what a failing page is missing. An unknown language or wording must
+// not turn into a confirmed defect.
+export function compareLoads(
+  good: PageText,
+  failing: PageText,
+  readyGone: boolean,
+  explicit: boolean,
+): Pick<FailureUi, "data" | "readyGone" | "unclear" | "empty"> {
+  const before = new Set(good.lines.map(same)),
+    after = new Set(failing.lines.map(same));
+  const lost = [...before].filter((line) => !after.has(line));
+  const added = failing.lines.filter((line) => !before.has(same(line)));
+  const media = good.media - failing.media;
+  return {
+    readyGone,
+    data:
+      readyGone ||
+      lost.length >= 3 ||
+      (lost.length && lost.length >= before.size * 0.2)
+        ? "missing"
+        : lost.length || media > 0
+          ? "partly"
+          : "kept",
+    unclear:
+      !explicit &&
+      added.some(
+        (line) =>
+          /\p{L}{2}/u.test(line) &&
+          !emptyText.test(line) &&
+          !/^(loading|please wait)\b/i.test(line),
+      ),
+    empty: failing.lines.some((line) => emptyText.test(line)),
+  };
+}
 // Visible lines that read like an error or a loading message.
 export function noticeLines() {
   const pick = (expression: RegExp) => [
@@ -121,6 +187,9 @@ export async function watchRead(
   input: ScanInput,
   fault: boolean,
   slowMs?: number,
+  // Keep failing the request until the page stops asking for it.
+  persistent = false,
+  reference?: PageText,
 ) {
   let failed: Request | undefined, key: string | undefined;
   const start = performance.now();
@@ -166,7 +235,7 @@ export async function watchRead(
         .isVisible()
         .catch(() => undefined);
     const [busy, state] = await Promise.all([
-      visible(input.loading ?? '[aria-busy="true"],[role="progressbar"]'),
+      visible(input.loading ?? busySelector),
       alerts
         .evaluateAll(readAlerts, { prior, generic })
         .then((found) => {
@@ -244,14 +313,14 @@ export async function watchRead(
         ? "recovered"
         : "ready";
   }
-  const amount = input.failures ?? 1;
+  const amount = persistent ? Infinity : (input.failures ?? 1);
   const timeline = () => ({
     events,
     baselineCount,
     marker: input.errorMarker ? "explicit" : "generic",
     attempts: attempts.length,
     retries: Math.max(0, attempts.length - 1),
-    retryDelays: attempts.slice(1).map((v, i) => v - attempts[i]),
+    retryDelays: attempts.slice(1, 31).map((v, i) => v - attempts[i]),
     elapsedMs: time(),
     injections: sent.size,
   });
@@ -351,6 +420,46 @@ export async function watchRead(
       { timeout: input.timeoutMs ?? 15000 },
     )
     .catch(() => null);
+  // A backoff at most doubles, so a longer silence means the retries ended.
+  function retriesEnded() {
+    if (!attempts.length) return false;
+    const gap = attempts.length > 1 ? attempts.at(-1)! - attempts.at(-2)! : 0;
+    return time() - attempts.at(-1)! >= Math.max(6000, 2 * gap + 1500);
+  }
+  // Fail every attempt, then see what the page leaves on screen.
+  async function afterRetries(): Promise<FailureUi | undefined> {
+    const wait = input.timeoutMs ?? 15000;
+    const limit = Math.max(wait, 30000);
+    let last: FailureUi | undefined,
+      since = 0,
+      seen = 0,
+      heldLoading = false;
+    while (time() < limit && !page.isClosed()) {
+      // Ten attempts in a few seconds is polling, which has no last retry.
+      if (last && attempts.length >= 10 && time() >= 8000) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (!sent.size) {
+        if (time() > wait) return;
+        continue;
+      }
+      const now = await look().catch(() => undefined);
+      if (!now) continue;
+      if (now.kind !== last?.kind || attempts.length !== seen) since = time();
+      seen = attempts.length;
+      last = now;
+      const stable = time() - since;
+      if (now.kind === "error-shown") {
+        if (stable >= 1500) return now;
+        continue;
+      }
+      // Loading that outlasts an attempt covers all retries. Its end is final.
+      if (now.kind === "stuck-loading")
+        heldLoading ||= time() - attempts.at(-1)! > 300;
+      else if (heldLoading && stable >= 2500) return now;
+      if (stable >= 1500 && retriesEnded()) return now;
+    }
+    return last && { ...last, retrying: true };
+  }
   // Wait for a retry, or for an error message that stays on screen.
   async function outcome(): Promise<{
     ok: Response | null;
@@ -365,14 +474,18 @@ export async function watchRead(
       last: FailureUi = { kind: "silent" };
     while (ok === undefined) {
       await new Promise((resolve) => setTimeout(resolve, 100));
-      if (sent.size < amount || page.isClosed()) continue;
+      if (page.isClosed() || !sent.size) continue;
+      if (sent.size < amount && !retriesEnded()) continue;
       const now = await look().catch(() => undefined);
       if (!now) continue;
       last = now;
       if (now.kind !== "error-shown" || attempts.length !== seen) {
         shown = undefined;
         seen = attempts.length;
-        if (now.kind !== "error-shown") continue;
+        if (now.kind !== "error-shown") {
+          if (retriesEnded()) return { ok: null, failure: now };
+          continue;
+        }
       }
       if (!shown) since = performance.now();
       shown = now;
@@ -383,17 +496,22 @@ export async function watchRead(
   }
   async function look(): Promise<FailureUi> {
     const text = await page.evaluate(noticeLines);
+    // Text that a normal load also shows says nothing about this failure.
+    const usual = new Set(reference?.lines.map(same));
     const clean = (lines: string[]) => lines.slice(0, 5).map(cleanText);
     if (text.blank) return { kind: "blank" };
-    const busy = await page
-      .locator(input.loading ?? '[aria-busy="true"],[role="progressbar"]')
-      .filter({ visible: true })
-      .count();
-    if (busy) return { kind: "stuck-loading", via: "marker" };
+    const busy =
+      (input.loading || !reference?.busy) &&
+      (await page
+        .locator(input.loading ?? busySelector)
+        .filter({ visible: true })
+        .count());
+    // Another part of the page may still load after an error is shown.
+    if (busy && !persistent) return { kind: "stuck-loading", via: "marker" };
     const alert = (
       await alerts.evaluateAll(readAlerts, { prior: baseline, generic })
     )
-      .filter((a) => !a.known)
+      .filter((a) => !a.known && (!a.line || !usual.has(same(a.line))))
       .map((a) => a.line);
     if (alert.some((line) => line || input.errorMarker))
       return {
@@ -401,9 +519,13 @@ export async function watchRead(
         via: input.errorMarker ? "marker" : "alert",
         lines: clean(alert.filter(Boolean)),
       };
-    const fresh = text.errors.filter((l) => !baselineErrors.includes(l));
+    const fresh = text.errors.filter(
+      (l) => !baselineErrors.includes(l) && !usual.has(same(l)),
+    );
     if (fresh.length && !input.errorMarker)
       return { kind: "error-shown", via: "text", lines: clean(fresh) };
+    if (busy) return { kind: "stuck-loading", via: "marker" };
+    text.loading = text.loading.filter((l) => !usual.has(same(l)));
     if (text.loading.length)
       return {
         kind: "stuck-loading",
@@ -414,6 +536,8 @@ export async function watchRead(
   }
   return {
     outcome,
+    afterRetries,
+    text: () => page.evaluate(pageText, input.loading ?? busySelector),
     record,
     timeline,
     settleRecovery,

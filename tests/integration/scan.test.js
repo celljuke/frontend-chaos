@@ -214,6 +214,7 @@ test("REST, tRPC and GraphQL inject and observe real GET retries", async (t) => 
   expect(delayed.rows.map((r) => r.name)).toEqual([
     "desktop",
     "slow",
+    "fails-503",
     "retry-503",
   ]);
   expect(delayed.rows[1].status).toBe("pass");
@@ -227,12 +228,12 @@ test("REST, tRPC and GraphQL inject and observe real GET retries", async (t) => 
       { origin },
       { ...options, profiles: ["mobile"], ready: ".loaded", timeoutMs: 3500 },
     );
-    expect(result.rows[1], JSON.stringify(result)).toMatchObject({
+    expect(result.rows.at(-1), JSON.stringify(result)).toMatchObject({
       status: "pass",
       injected: true,
     });
   }
-});
+}, 90000);
 test("login permits POST only during sign-in, scopes and removes session", async (t) => {
   const { browser, origin } = await app(t);
   const { cwd } = fixture(t);

@@ -152,6 +152,11 @@ describe("MCP stdio", () => {
         arguments: { dir: absolute, check: "mobile" },
       });
       assert.equal(copied.content[1]?.type, "image");
+      const absent = await client.callTool({
+        name: "chaos_evidence",
+        arguments: { dir: scan.dir, check: "mobile", variant: "comparison" },
+      });
+      assert.match(absent.content[0].text, /no comparison image. Available: /);
       const outside = await client.callTool({
         name: "chaos_investigate",
         arguments: { dir: resolve("..", scan.dir) },

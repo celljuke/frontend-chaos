@@ -64,7 +64,12 @@ import {
   save,
   spec,
 } from "@frontend-chaos/reporter";
-import { scanResult, fitChecks } from "./scan-result.js";
+import {
+  controlBrief,
+  findingBrief,
+  fitChecks,
+  scanResult,
+} from "./scan-result.js";
 
 const screenshotsOff =
   'Images are disabled. screenshots is "off" in frontend-chaos.config.ts.';
@@ -109,7 +114,7 @@ function imageContent(path: string) {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "1.3.2" },
+    { name: "frontend-chaos", version: "1.4.0" },
     {
       instructions:
         "For authorized protected tasks, use chaos_login on login_required. Tell the user to sign in only in the browser, wait with action wait until verified, then retry the same request once. Never request credentials. Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -469,7 +474,12 @@ export async function start() {
               check: r.name,
               status: r.status,
               causes: r.causes,
-              keyboard: r.keyboard,
+              // The full tab order is long, so send it for one check only.
+              keyboard: r.keyboard && {
+                ...r.keyboard,
+                reached: r.keyboard.order.length,
+                order: check ? r.keyboard.order : undefined,
+              },
               list: r.list && {
                 ...r.list,
                 issues: r.list.issues.slice(offset, offset + 10),
@@ -480,19 +490,25 @@ export async function start() {
               totalWindowFiles: r.windowFiles?.length,
               horizontalChecks: g?.horizontalChecks
                 ?.slice(offset, offset + 10)
-                .map((c) => ({ ...c, explanation: explainScroll(c) })),
+                .map((c) =>
+                  name === "reachability"
+                    ? { ...c, explanation: explainScroll(c) }
+                    : explainScroll(c),
+                ),
               totalHorizontalChecks: g?.horizontalChecks?.length,
               readiness: r.readiness,
               runtime: r.runtime,
               unmeasured: r.unmeasured,
               review: r.reproduction,
               total: all.length,
-              controls: all.slice(offset, offset + 10),
+              controls: all.slice(offset, offset + 10).map(controlBrief),
               scrollable: g?.scrollable,
               evaluated: g?.evaluated,
               suppressed: g?.suppressed,
               findings:
-                name === "investigate" ? r.findings?.slice(0, 5) : undefined,
+                name === "investigate"
+                  ? r.findings?.slice(0, 5).map(findingBrief)
+                  : undefined,
             };
           });
         return fitChecks(checks);
@@ -548,7 +564,8 @@ export async function start() {
       const file =
         row &&
         {
-          annotated: row.annotated,
+          // Checks without measured controls have a plain page image only.
+          annotated: row.annotated ?? row.image,
           "window-capture": row.windowFiles?.find(
             (w) => w.attempt === attempt && w.index === index,
           )?.image,
@@ -563,7 +580,25 @@ export async function start() {
           repeat: row.repeatImage,
         }[variant];
       if (!file || !/^[a-z0-9-]+\.png$/.test(file))
-        throw Error("Image unavailable. Request screenshots when scanning.");
+        throw Error(
+          !row
+            ? "Unknown check. Use a name from the scan rows."
+            : row.image || row.crops?.length
+              ? "This check has no " +
+                variant +
+                " image. Available: " +
+                [
+                  row.image && "annotated, original",
+                  row.crops?.length && "closeup",
+                  row.before && "before",
+                  row.repeatImage && "repeat",
+                  row.pair && "comparison",
+                ]
+                  .filter(Boolean)
+                  .join(", ") +
+                "."
+              : "Image unavailable. Request screenshots when scanning.",
+        );
       const path = join(localDir(dir), file);
       return {
         content: [
@@ -592,7 +627,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "1.3.2",
+      version: "1.4.0",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),

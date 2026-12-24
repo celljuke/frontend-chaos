@@ -16,7 +16,12 @@ import {
   verifyProject,
   type ProjectConfig,
 } from "./project.js";
-import { watchRead, type FailureUi } from "./recovery.js";
+import {
+  compareLoads,
+  watchRead,
+  type FailureUi,
+  type PageText,
+} from "./recovery.js";
 import { diagnose, readBaseline, compareRow } from "./diagnosis.js";
 import { newDir, save, json, digest } from "./index.js";
 import {
@@ -35,6 +40,7 @@ import {
 } from "./annotations.js";
 import {
   focusAudit,
+  focusKey,
   virtualAudit,
   readyAssets,
   unmeasuredAreas,
@@ -210,8 +216,10 @@ async function attempt(
   discover = false,
   // Hold an image in memory until the check is confirmed or a repair is shown.
   hold?: "failures" | "always",
+  reference?: PageText,
 ) {
-  const fault = check.name.startsWith("retry-");
+  const persistent = check.name.startsWith("fails-");
+  const fault = persistent || check.name.startsWith("retry-");
   const slow = check.name === "slow" ? input.slowMs : undefined;
   const height =
     input.height ??
@@ -252,7 +260,15 @@ async function attempt(
     await page.setViewportSize({ width: check.width, height });
     const read =
       input.trpc || input.graphql || input.api
-        ? await watchRead(page, url.origin, input, fault, slow)
+        ? await watchRead(
+            page,
+            url.origin,
+            input,
+            fault,
+            slow,
+            persistent,
+            reference,
+          )
         : undefined;
     row.detail =
       "Navigation failed. Start the local app and use a direct path.";
@@ -272,6 +288,46 @@ async function attempt(
     }
     row.detail =
       "Ready marker missing. Check hydration, the selector and the session.";
+    if (read && persistent) {
+      const failure = await read.afterRetries();
+      await read.record("retries-ended");
+      row.network = read.timeline();
+      row.injected = read.injected();
+      if (!failure) {
+        row.detail =
+          "No matching GET was sent. Check the operation, endpoint and request method.";
+        return { row };
+      }
+      row.failure = failure;
+      const current = new URL(page.url());
+      if (current.origin !== url.origin || current.pathname !== url.pathname) {
+        row.status = "review";
+        row.detail =
+          "The page moved to another route after the request kept failing.";
+        return { row };
+      }
+      if (reference)
+        Object.assign(
+          failure,
+          compareLoads(
+            reference,
+            await read.text(),
+            !!input.ready &&
+              !(await page
+                .locator(input.ready)
+                .filter({ visible: true })
+                .count()),
+            !!input.errorMarker,
+          ),
+        );
+      else failure.data = "unknown";
+      // Page text is only needed for the comparison. Keep it out of the report.
+      delete failure.lines;
+      Object.assign(row, judgeFailure(failure, row.network.retries));
+      row.image = await picture(page, dir, captureName, input);
+      if (hold && failure.defect) await keep();
+      return { row, held };
+    }
     if (read) {
       const { ok, failure } = await read.outcome();
       await read.record(ok ? "response" : "timeout", ok?.status());
@@ -286,6 +342,18 @@ async function attempt(
           "The failed request was not retried and the page showed an error message" +
           (failure.lines?.length ? " · " + failure.lines[0] : "") +
           ".";
+        return { row };
+      }
+      if (!ok && failure && row.injected && !/empty|partial/.test(check.name)) {
+        row.status = "pass";
+        row.recovery = "not-retried";
+        row.detail =
+          "The page stopped after " +
+          row.network.attempts +
+          (row.network.attempts === 1 ? " attempt" : " attempts") +
+          ", so there was no recovery to check. The check " +
+          check.name.replace("retry-", "fails-") +
+          " covers what it shows then.";
         return { row };
       }
       if (!ok) {
@@ -553,7 +621,9 @@ async function attempt(
       !issues.length &&
       !row.geometry.errors.length
     )
-      row.detail = "Review readiness, focus or list evidence.";
+      row.detail = row.keyboard?.issues.length
+        ? "Review keyboard focus · " + row.keyboard.issues[0] + "."
+        : "Review readiness, focus or list evidence.";
     // Keep the verdict consistent across attempts before exceptions are confirmed.
     if (row.status === "pass" && observations.get(page)?.summary().pageErrors)
       row.status = "review";
@@ -580,6 +650,111 @@ async function attempt(
           }
         : seen;
     if (observedReads.size) row.trpcReads = [...observedReads].sort();
+    await page.close().catch(() => {});
+  }
+}
+
+// A page that loses its data and says nothing leaves people guessing. Anything
+// less certain asks for a review.
+export function judgeFailure(
+  failure: FailureUi,
+  retries: number,
+): Pick<Row, "status" | "detail" | "recovery"> {
+  const after = retries
+    ? " after " + retries + (retries === 1 ? " retry" : " retries")
+    : ". It was not retried";
+  if (failure.kind === "error-shown")
+    return {
+      status: "pass",
+      recovery: "error-shown",
+      detail: "The request kept failing and the page showed an error message.",
+    };
+  if (failure.data === "unknown")
+    return {
+      status: "incomplete",
+      detail:
+        "The page could not be compared with a normal load. Check the ready marker and the operation.",
+    };
+  if (failure.retrying)
+    return {
+      status: "review",
+      detail:
+        "The page was still sending the failing request after " +
+        retries +
+        " retries, without an error message.",
+    };
+  if (failure.kind === "blank" || failure.kind === "stuck-loading") {
+    failure.defect = failure.data !== "kept";
+    return {
+      status: "review",
+      detail:
+        failure.kind === "blank"
+          ? "The page went blank when the request kept failing" + after + "."
+          : "The page kept loading when the request kept failing" + after + ".",
+    };
+  }
+  if (failure.data === "kept")
+    return failure.empty
+      ? {
+          status: "review",
+          detail:
+            "The failed page looks the same as a normal load without data, so a person cannot tell them apart. Test with data to be sure.",
+        }
+      : {
+          status: "pass",
+          recovery: "content-kept",
+          detail:
+            "The request kept failing and the page kept its content without an error message.",
+        };
+  if (failure.data === "partly")
+    return {
+      status: "review",
+      detail:
+        "Some content is missing after the request kept failing, and no error message was found.",
+    };
+  if (failure.unclear)
+    return {
+      status: "review",
+      detail:
+        "The data is missing after the request kept failing. The page shows new text that was not recognized as an error. If it is the error message, pass its selector as errorMarker.",
+    };
+  failure.defect = true;
+  return {
+    status: "review",
+    detail:
+      "The request failed" +
+      after +
+      ". The page then showed no data and no error message.",
+  };
+}
+// One normal load at the same size, to see what a failing page is missing.
+async function normalLoad(
+  browser: Browser,
+  project: ProjectConfig,
+  input: ScanInput,
+) {
+  const page = await createLocalPage(browser, project);
+  try {
+    page.setDefaultTimeout(input.timeoutMs ?? 15000);
+    await page.setViewportSize({ width: 1280, height: input.height ?? 800 });
+    const url = new URL(input.path, project.origin);
+    const read = await watchRead(page, url.origin, input, false);
+    const response = await page.goto(url.href, {
+      waitUntil: "domcontentloaded",
+    });
+    if (!response?.ok() || !(await read.outcome()).ok) return;
+    if (input.ready)
+      await page
+        .locator(input.ready)
+        .filter({ visible: true })
+        .first()
+        .waitFor({ state: "visible" });
+    await settle(page);
+    await page.waitForTimeout(500);
+    return await read.text();
+  } catch {
+    return;
+  } finally {
     await page.close().catch(() => {});
   }
 }
@@ -642,6 +817,16 @@ function confirmedImages(report: ScanReport, limit: number) {
   for (const defect of report.defects ?? []) {
     if (files.length >= limit) break;
     if (!defect.confirmed) continue;
+    const page = report.rows.find((r) => r.name === defect.examples[0]);
+    if (page?.failure?.defect) {
+      if (page.image)
+        files.push({
+          file: join(report.dir, page.image),
+          label: defect.title,
+          row: page,
+        });
+      continue;
+    }
     const [name, number] = defect.examples[0].split(/:(?=\d+$)/);
     const row = report.rows.find((r) => r.name === name);
     const problem = row?.geometry?.problems[Number(number) - 1];
@@ -669,7 +854,7 @@ export function scanImages(report: ScanReport, requested = false) {
     file,
     label,
   }));
-  const page = found[0]?.row;
+  const page = found.find((f) => f.row.annotated)?.row;
   if (page?.annotated)
     images.unshift({
       file: join(report.dir, page.annotated),
@@ -823,6 +1008,7 @@ export async function scan(
   }
   const limit = input.readyFailureLimit ?? 3;
   let failures = 0;
+  let reference: PageText | undefined;
   let stopped: ScanReport["stopped"];
   const partial = join(dir, "partial.json");
   if (!input.path.includes("?") && !input.api?.includes("?") && !input.text)
@@ -855,6 +1041,8 @@ export async function scan(
   };
   for (const check of checks) {
     await notify(check.name, 1);
+    const persistent = check.name.startsWith("fails-");
+    if (persistent) reference = await normalLoad(browser, project, input);
     const old = prior?.find((r) => r.name === check.name);
     const result = await attempt(
       browser,
@@ -869,6 +1057,7 @@ export async function scan(
           ? "always"
           : "failures"
         : undefined,
+      persistent ? reference : undefined,
     );
     if (result.points) {
       breakpoints = result.points;
@@ -913,6 +1102,30 @@ export async function scan(
         row.detail =
           "The text mismatch did not repeat identically. Investigate timing.";
     }
+    if (row.failure?.defect) {
+      await notify(check.name, 2);
+      const again = (
+        await attempt(
+          browser,
+          project,
+          dir,
+          input,
+          check,
+          1,
+          false,
+          undefined,
+          reference,
+        )
+      ).row;
+      row.repeatImage = again.image;
+      if (again.failure?.defect && again.failure.kind === row.failure.kind) {
+        row.status = "confirmed";
+        row.detail += " Repeated 2 of 2.";
+      } else {
+        row.failure.defect = false;
+        row.detail += " It did not happen the second time.";
+      }
+    }
     let repeatedErrors = row.runtime?.pageErrors ?? [];
     if (row.geometry) {
       // Compare evidence as sets in a consistent order. The first check supplies
@@ -935,7 +1148,7 @@ export async function scan(
             ?.map((f) => JSON.stringify([f.kind, f.selector, f.count]))
             .sort(),
         ),
-        focus: JSON.stringify(r.keyboard?.issues),
+        focus: JSON.stringify(r.keyboard?.issues.map(focusKey).sort()),
         list: JSON.stringify(r.list?.issues),
         assets: JSON.stringify([
           r.assets?.stable,
@@ -954,6 +1167,8 @@ export async function scan(
       const repeat =
         input.repeat ??
         (row.geometry.problems.some((p) => p.confidence === "high") ||
+        // Styling notes are advice. Anything else needs a second look.
+        row.keyboard?.issues.some((i) => !i.startsWith("Check focus")) ||
         row.runtime?.pageErrors
           ? 2
           : 1);
@@ -986,6 +1201,18 @@ export async function scan(
           keys.forEach((key, index) => {
             if (receivers.has(key)) controlMatches[index]++;
           });
+          if (row.keyboard && next.row.keyboard) {
+            const { issues, unstable } = row.keyboard;
+            const now = next.row.keyboard.issues;
+            const has = (list: string[], issue: string) =>
+              list.some((v) => focusKey(v) === focusKey(issue));
+            for (const issue of [
+              ...issues.filter((v) => !has(now, v)),
+              ...now.filter((v) => !has(issues, v)),
+            ])
+              if (!has(unstable, issue)) unstable.push(issue);
+            row.keyboard.issues = issues.filter((v) => has(now, v));
+          }
           const observed = signature(next.row);
           const changed = (
             Object.keys(initial) as (keyof typeof initial)[]
@@ -1038,7 +1265,9 @@ export async function scan(
                     ? "Asset readiness varied. Check pending or failed resources."
                     : "",
                   differences.has("focus")
-                    ? "Keyboard focus findings changed."
+                    ? "Keyboard focus findings changed between attempts, so treat them as unstable · " +
+                      (row.keyboard?.unstable.slice(0, 2).join(", ") ?? "") +
+                      "."
                     : "",
                   differences.has("list")
                     ? "Virtual list findings changed."
@@ -1090,6 +1319,8 @@ export async function scan(
           "transient-alert-cleared",
           "unchanged-alert",
           "error-shown",
+          "content-kept",
+          "not-retried",
         ].includes(row.recovery)
       )
         row.status = "review";
@@ -1102,7 +1333,7 @@ export async function scan(
     applyCoverage(
       row,
       repeatedErrors,
-      check.name.startsWith("retry-") || check.name === "slow",
+      persistent || check.name.startsWith("retry-") || check.name === "slow",
     );
     if (prior && baseline) row.comparison = compareRow(row, old);
     if (

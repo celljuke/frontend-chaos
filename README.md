@@ -67,6 +67,16 @@ Masking has limits. It cannot recognize names, postal addresses or account balan
 
 A plan saved before 1.3.0 may contain `"screenshot": false`. That still means no images. Remove the line to use the project setting.
 
+### What a control name can contain
+
+Reports name controls so that you can find them. A name comes from one of these:
+
+- **The control's label**, if every word is on a fixed list of common interface words such as “alerts”, “priority” or “saved”. Digits and punctuation are left out. This includes labels that people typed, such as a saved filter or folder called “My open cases”. A label with any other word, such as a person or company name, is not used.
+- **Names from the code:** a test id or `name` attribute without digits, the first part of a link's route, or a React component. Component names end in “component”.
+- **A general description**, such as “Menu” or “Action”.
+
+In table and list rows, a label is used only if it matches a short list of actions, such as “Open” or “Assign”. Navigation lists follow the first rule. Names are saved in the local report and included in the tool results your agent reads.
+
 ## Verify a change
 
 `verify` answers one question. Is the change you or your agent just made safe to call done? Start your app, then run
@@ -94,7 +104,7 @@ npx frontend-chaos verify --base=main   # choose what to compare with
 npx frontend-chaos verify verify-ID     # repeat the same checks after a fix
 ```
 
-**When a request fails**, the page must try again or show an error message. Endless loading or a blank page is a FAIL. If the page shows nothing, the result is INCOMPLETE. Use `--error-marker=SELECTOR` when the message is not recognized, and `--optional-read=/api/badge` for requests users do not need to know about.
+**When a request fails**, the page must try again or show an error message. The request fails until the page stops trying again. Endless loading or a blank page is then a FAIL. A page that loses its data and shows no message is a FAIL too, if `verify` could tell which part of the page needs the data. Otherwise the result is INCOMPLETE. Use `--error-marker=SELECTOR` when the message is not recognized, and `--optional-read=/api/badge` for requests users do not need to know about.
 
 **When changed code sends data**, the verdict stays INCOMPLETE until a scenario in `chaos/` double-clicks the button and expects one request. Your agent can write it from the template in the skill. Scenarios can also use `hover`, `select`, `reload` and a `visible` assertion.
 
@@ -122,6 +132,16 @@ npx frontend-chaos update --agent=codex --stop-hook=on
 When a turn changes UI files, the agent cannot finish until `verify` returns PASS for exactly those files. After three attempts it may stop, and you see a warning instead. Changes made before the turn are ignored. In Codex, trust the project and review the hook with `/hooks`. Use `--stop-hook=off` to remove it.
 
 The hook adds entries to `.claude/settings.json` or `.codex/hooks.json`. It keeps file hashes under `.frontend-chaos/turns` and stores no source text. It is a reminder, not a security boundary, because an agent that can edit files can also edit the hook. If the hook itself fails, the agent is allowed to stop.
+
+## Upgrading to 1.4.0
+
+Run `npx frontend-chaos update` after installing, then restart your agent. Some results change.
+
+- **Missing error messages.** A scan that names a request (`--api`, `--trpc` or `--graphql`) has a new check, such as `fails-503`. It fails the request until the page stops trying again. If the page then shows no data and no error message, that is a confirmed defect and the scan exits with 1. It was incomplete with no defects before. `verify` uses the same check.
+- **Longer scans.** The new check waits for the last retry. It usually adds 5 to 30 seconds, and it runs twice when it finds a defect.
+- **Control names.** Controls are named by their label when every word in it is on a fixed list of common interface words, such as “Severity” or “Saved filters”. See [what a control name can contain](#what-a-control-name-can-contain). Other controls are named after their test id, route or React component, for example “Filter chip component (button)”. A wrapper and the button inside it are counted once. Start a fresh baseline, because names and counts changed.
+- **Keyboard warnings.** They name the control. A warning that does not repeat is listed as unstable and is no longer a finding.
+- **Smaller `chaos_investigate` results.** Pass `check` to get the full tab order of one check.
 
 ## Upgrading to 1.3.2
 
@@ -329,7 +349,7 @@ npx frontend-chaos report scan-ID --summary
 
 The JSON summary gives check counts, skipped and intermittent checks, network outcomes, an example of restored reachability when available, and up to three priority actions. In Cursor, Claude Code or Codex, ask the agent to call `chaos_investigate` with `{"dir":".frontend-chaos/scan-ID","summaryOnly":true}` in the same MCP session. This includes ten candidate defects per page. Pass `offset: 10` for the next page. Run a fresh scan for evidence missing from older reports.
 
-- **Start with the affected control.** A label like “Set status (button) · row 7” uses the DOM row index. The scanner matches a fixed vocabulary against accessible labels, text and structural hints. Give an icon button a meaningful accessible name or use a recognized hint such as `data-chaos-control="assignee"`. Unknown actions get a generic name to keep arbitrary app text out of control labels.
+- **Start with the affected control.** A label like “Set status (button) · row 7” uses the DOM row index. The scanner matches a fixed vocabulary against accessible labels, text and structural hints. Give an icon button a meaningful accessible name or use a recognized hint such as `data-chaos-control="assignee"`. Unknown actions get a generic name. See [what a control name can contain](#what-a-control-name-can-contain).
 - **Review one suspected cause at a time.** The HTML and JSON reports group related control observations across widths and rows by component, failure type and likely cause. Repeated high-confidence evidence ranks first. Each candidate includes a suggested fix and examples. Use the detailed groups to check whether one change really addresses all observations.
 - **Read the image directly.** The numbered key below each annotated image describes up to six findings. Overlap measures shared area. Blocked hits measure sampled pointer positions. A fully overlapping control can still receive input. Raw screenshots still need masks for sensitive content.
 - **Check scrolling.** Open the horizontal probes to see which containers moved. The scanner restores each offset in turn to check whether that movement was necessary with the others held fixed. A reachable control may still require sideways scrolling.
@@ -523,7 +543,7 @@ npx frontend-chaos scan /products --ready='#products-loaded' --api=/api/products
 npx frontend-chaos scan /catalog --ready='#catalog-loaded' --graphql=ListProducts
 ```
 
-Choose one matching GET request triggered during page load. The scanner waits for the matching response during each layout check. A separate run returns one synthetic HTTP 503 and watches for a matching successful request from the app. `--slow=1200` adds a separate check delaying the first matching request by 1200 ms. The scanner does not issue the retry itself.
+Choose one matching GET request triggered during page load. The scanner waits for the matching response during each layout check. One separate check returns HTTP 503 every time and looks for an error message once the app stops trying again. Another returns one HTTP 503 and watches for a matching successful request from the app. `--slow=1200` adds a separate check delaying the first matching request by 1200 ms. The scanner does not issue the retry itself.
 
 | Option | Match |
 | --- | --- |
@@ -542,7 +562,7 @@ The terminal prints one line per check and the local HTML report path. Each repo
 | --- | --- | --- |
 | Pass | Checks completed with no detected mismatch | 0 |
 | Review | Layout findings, unmeasured controls, or a text mismatch that did not repeat identically | 0 |
-| Confirmed | A declared text mismatch, uncaught exception or high-confidence control finding reproduced in fresh contexts | 1 |
+| Confirmed | A declared text mismatch, uncaught exception, missing error message or high-confidence control finding reproduced in fresh contexts | 1 |
 | Incomplete | Blocked page data, missing readiness, navigation, retry evidence or another execution failure | 2 |
 
 Confirmed defects take precedence in the exit code, then incomplete checks. A layout count is evidence for review. Existing `run` and `suite` commands still enforce their original `maxIssues` and severity thresholds.

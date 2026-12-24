@@ -11,6 +11,103 @@ export function measureControls(
   function skip(reason: string) {
     suppressed[reason] = (suppressed[reason] ?? 0) + 1;
   }
+  // React's development build knows which component rendered an element. The
+  // names come from source code, never from page content.
+  const generic =
+    /^(?:_?[a-z]|.{1,2}$|(?:Primitive|Slot|Styled|Motion|Memo|ForwardRef|Radix|Popper|Portal|Presence|Provider|Context|Fragment|Suspense|Link|Button|Icon|IconButton|Badge|Input|Box|Flex|Stack|Div|Comp|Component|Trigger|Root|Item|Content|Wrapper|Container|Layout|Page|App|Anonymous|Unknown)(?:$|[A-Z.]))|(?:Trigger|Slot|SlotClone|Provider|Context|Boundary|Router|Primitive|Impl|Root|Item|Anchor|Handler|Layout|Page)$/;
+  const library =
+    /^(?:Tooltip|Popover|Dropdown|Dialog|Sheet|Select|Command|Tabs|Toggle|Collapsible|Accordion|ScrollArea|Table|DataTable|Form|Label|Card|Menu|Sidebar|Header|Footer|Nav|Toolbar|Checkbox|Switch)(?:Trigger|Content|Item|Button|Group|Menu|Header|Footer|Label|Root|List|Provider|Inset|Rail|Area|Row|Cell|Body|Head)*$/;
+  function component(el: Element) {
+    const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+    type Fiber = { _debugOwner?: Fiber; type?: unknown; name?: unknown };
+    let fiber = key
+      ? (el as unknown as Record<string, Fiber>)[key]._debugOwner
+      : undefined;
+    for (let i = 0; fiber && i < 8; i++, fiber = fiber._debugOwner) {
+      const type = fiber.type as
+        { displayName?: unknown; name?: unknown } | undefined;
+      const name = type?.displayName ?? type?.name ?? fiber.name;
+      if (
+        typeof name === "string" &&
+        /^[A-Z][A-Za-z]{2,39}$/.test(name) &&
+        !generic.test(name) &&
+        !library.test(name)
+      )
+        return name;
+    }
+  }
+  // Turn a name written by a developer into words. Skip anything that could be
+  // generated or belong to a record, such as ids with digits.
+  function developerName(el: Element) {
+    const words = (value: string) =>
+      value
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .replace(/[-_.\s]+/g, " ")
+        .trim()
+        .toLowerCase();
+    if (!el.closest(rowSelector)) {
+      const id = el.getAttribute("data-testid") ?? el.getAttribute("name");
+      if (
+        id &&
+        /^[a-zA-Z]+(?:[-_.][a-zA-Z]+)*$/.test(id) &&
+        id.length <= 40 &&
+        /filter|button|btn|toggle|trigger|select|menu|picker|search|tab|link|action|dropdown|input|field|view|column|sort|page|nav/i.test(
+          id,
+        )
+      )
+        return words(id);
+    }
+    // The first part of a route is a page name.
+    const route =
+      !el.closest(rowSelector) &&
+      el.closest("nav,aside,header,[role=navigation]") &&
+      el.getAttribute("href")?.match(/^\/([a-z]+(?:-[a-z]+)*)(?:[/?#]|$)/)?.[1];
+    if (route) return "link to /" + route;
+    // Say where it comes from, because it can differ from the visible text.
+    const name = component(el);
+    return name && words(name) + " component";
+  }
+  // Text as the app wrote it, without what a stress check added.
+  const originals = (
+    window as unknown as Record<
+      symbol,
+      WeakMap<Node, { before: string; after: string }> | undefined
+    >
+  )[Symbol.for("frontend-chaos.original-text")];
+  function textOf(el: Element | null | undefined) {
+    if (!el || !originals) return el?.textContent;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let text = "";
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      const known = originals.get(node);
+      text += known && known.after === node.data ? known.before : node.data;
+    }
+    return text;
+  }
+  // Common words in app controls. Words that are also first names are left out.
+  const uiWords = new Set(
+    "a about accept access account accounts action actions active activities activity add admin advanced again agent agents alert alerts all analysis analytics and any api app application applications apply approve approved archive archived area arrange article articles as asc ascending asset assets assign assigned assignee assignees at attachments audit author automation automations away back backlog bar basic batch before between billing board boards bookmarks browse bulk by calendar campaign campaigns cancel cart case cases catalog categories category change changes channel channels chart charts chat check checkout choose clear click close closed code collapse collections color column columns comment comments companies company compare complete completed condition config configuration configure confirm connect connections connector connectors contact contacts content copy cost count country counts create created creator critical current custom customer customers customize daily dark dashboard dashboards data database date dates day days default delete deleted delivery deny department desc descending description design detail details detection detections device devices disable disabled discard display docs document documentation documents done down download draft drafts due duplicate duration edit email emails empty enable enabled end endpoint endpoints entities entity entries entry environment environments error errors escalate escalated event events evidence exclude exit expand explore export failed false faq favorites feature features feed feedback fields file files filter filtered filters find finish first folder folders for forward from full general go graph grid group grouped groups guide guides health help hide high history home hour hours id import in inactive inbox incident incidents include incoming info information insights install integration integrations inventory invite invoice invoices ioc iocs ip issue issues item items job jobs keys kind knowledge label labels language languages last latest layout learn less level library light like link links list lists live load location locations log login logout logs low mail main manage management manager map maximum media medium member members menu merge message messages metrics minimum minutes missing mode model models monitor monitoring month monthly more move ms my name names navigation network never new newest news next no none not note notes notifications number of off offline oldest on online only open options or order orders organization organizations other outgoing overview owner owners page pages paid panel parent password paste path pause paused payment payments pending people per percent performance period permissions personal phone pin pinned pipeline pipelines plan plans platform play playbook playbooks policies policy popular position posts preferences preview previous print priority private process product products profile progress project projects properties property public publish published quantity queries query queue quick range rate rating read recent records redo refresh region registry reject rejected related release releases remove rename reopen reorder replace reply report reports request requests reset resolution resolve resolved resource resources response restart restore results resume retry return review reviews risk role roles rule rules run running runs sales save saved schedule scheduled schema score search section security see select selected send sent server servers service services session sessions set settings setup severity share shared shipping show sidebar sign size skip sla slas snooze snoozed sort source sources space spam start started state statistics stats status step steps stop storage store subject submit subscribe subscription subscriptions suggestions summary support switch sync system systems tab table tables tabs tag tags target task tasks team teams template templates tenant terminal test tests text theme threat threats ticket tickets time timeline timezone title to today toggle tools top total trash triage trigger triggers true turn type types unassigned undo unread up update updated updates upgrade upload url urls usage use user username users value values vendor verify version versions view viewed views visibility visible warning warnings watch watchlist web webhook webhooks week weekly welcome widget widgets window with workflow workflows workspace workspaces year yes yesterday you your zone zoom".split(
+      " ",
+    ),
+  );
+  // Accessible or visible text is used only when every word is a common one.
+  function plainText(value: string) {
+    const found = value
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .toLowerCase()
+      .replace(/[\d.,:…()+*/&|_-]+/g, " ")
+      .trim()
+      .split(/\s+/);
+    if (found.length <= 5 && found.every((word) => uiWords.has(word)))
+      return found
+        .map((word) =>
+          word.replace(/^(api|faq|id|ioc|ip|sla|url)(?=s?$)/, (short) =>
+            short.toUpperCase(),
+          ),
+        )
+        .join(" ");
+  }
   function label(el: Element) {
     const kind = el.matches("button,input,textarea,select,a,summary")
       ? el.localName
@@ -18,7 +115,7 @@ export function measureControls(
     const referenced = el
       .getAttribute("aria-labelledby")
       ?.split(/\s+/)
-      .map((id) => document.getElementById(id)?.textContent)
+      .map((id) => textOf(document.getElementById(id)))
       .join(" ")
       .trim();
     // Only emit a fixed vocabulary. Try other hints when the accessible
@@ -43,9 +140,9 @@ export function measureControls(
       el.getAttribute("data-chaos-control"),
       el.getAttribute("title"),
       icon?.getAttribute("aria-label"),
-      icon?.querySelector("title")?.textContent,
+      textOf(icon?.querySelector("title")),
       el.querySelector("img[alt]")?.getAttribute("alt"),
-      el.querySelector(".sr-only,[data-visually-hidden]")?.textContent,
+      textOf(el.querySelector(".sr-only,[data-visually-hidden]")),
       el.getAttribute("data-tooltip"),
       circularTrigger
         ? undefined
@@ -55,10 +152,10 @@ export function measureControls(
       el instanceof HTMLInputElement ||
       el instanceof HTMLSelectElement ||
       el instanceof HTMLTextAreaElement
-        ? el.labels?.[0]?.textContent
+        ? textOf(el.labels?.[0])
         : circularTrigger
           ? undefined
-          : el.textContent,
+          : textOf(el),
       el.getAttribute("placeholder"),
     ];
     for (const value of candidates) {
@@ -78,6 +175,19 @@ export function measureControls(
           matched.charAt(0).toUpperCase() + matched.slice(1) + " (" + kind + ")"
         );
     }
+    // Text inside data rows can be a record, so it needs an exact match above.
+    if (
+      !el.closest(rowSelector) ||
+      (el.closest("nav,header,aside,[role=navigation],[role=toolbar]") &&
+        !el.closest("[data-index],[aria-rowindex],[data-chaos-row],tr"))
+    )
+      for (const value of candidates) {
+        const text = value && value.length <= 60 && plainText(value);
+        if (text)
+          return (
+            text.charAt(0).toUpperCase() + text.slice(1) + " (" + kind + ")"
+          );
+      }
     const hint = [
       el.getAttribute("data-testid"),
       el.getAttribute("name"),
@@ -106,7 +216,7 @@ export function measureControls(
         role === "combobox" &&
         el.closest('header,nav,[role="banner"]') &&
         el.querySelector("svg,img") &&
-        /^[a-z]{2}(?:\s+[a-z]{1,2})?$/i.test(el.textContent?.trim() ?? "")
+        /^[a-z]{2}(?:\s+[a-z]{1,2})?$/i.test(textOf(el)?.trim() ?? "")
       )
         return "Language";
       if (el.matches("a[href]") && el.closest("nav,header,[role=navigation]"))
@@ -176,7 +286,7 @@ export function measureControls(
       if (
         el.closest('[role="search"]') ||
         el.parentElement?.querySelector(
-          'input[type="search"],input[role="searchbox"],input[placeholder*="search" i]',
+          ':scope > input[type="search"],:scope > input[role="searchbox"],:scope > input[placeholder*="search" i]',
         )
       )
         return "Search field action";
@@ -189,6 +299,18 @@ export function measureControls(
       return el.matches("input,textarea") ? "Field" : "Action";
     }
     const inferred = infer();
+    // These say what the control is, not which one it is.
+    if (
+      /^(Action|Field|Link|Navigation link|Popup|Sidebar popup|Header popup|Row popup|Search field action|Menu|Filters|switch|checkbox|tab|radio|menuitem|combobox|slider|textbox|link)$/.test(
+        inferred,
+      )
+    ) {
+      const known = developerName(el);
+      if (known)
+        return (
+          known.charAt(0).toUpperCase() + known.slice(1) + " (" + kind + ")"
+        );
+    }
     return inferred + " (" + kind + ")";
   }
   function path(el: Element) {
@@ -262,14 +384,16 @@ export function measureControls(
     stack?: string[];
   };
   const problems: Problem[] = [];
+  const targets: Element[] = [];
   const horizontalChecks: { id: string; name: string; probe: Horizontal }[] =
     [];
   const rowSelector =
     '[data-index],[aria-rowindex],[data-chaos-row],[role="row"],tr,li,[role="listitem"]';
+  const rowOf = (el: Element) =>
+    el.closest("[data-index],[aria-rowindex],[data-chaos-row]") ??
+    el.closest(rowSelector);
   const componentPath = (el: Element) => {
-    const row =
-      el.closest("[data-index],[aria-rowindex],[data-chaos-row]") ??
-      el.closest(rowSelector);
+    const row = rowOf(el);
     if (!row) return path(el);
     return (
       path(row.parentElement ?? row) +
@@ -303,6 +427,28 @@ export function measureControls(
     samples: number;
   }[] = [];
   const positions: Record<string, Box> = {};
+  function nameOf(el: Element) {
+    const row = rowOf(el),
+      rowIndex = indexOfRow(row);
+    return (
+      label(el) +
+      (rowIndex !== undefined
+        ? " · row " + rowIndex
+        : row
+          ? " · list"
+          : el.closest("nav")
+            ? " · navigation"
+            : el.closest("header")
+              ? " · header"
+              : el.closest("form")
+                ? " · form"
+                : "")
+    );
+  }
+  // The keyboard check uses the same names, also for rows rendered later.
+  (window as unknown as Record<symbol, typeof nameOf>)[
+    Symbol.for("frontend-chaos.control-name")
+  ] = nameOf;
   let scrollable = 0,
     evaluated = 0;
   const root =
@@ -362,10 +508,8 @@ export function measureControls(
       ? el.localName
       : "control";
     counts[kind] = (counts[kind] ?? 0) + 1;
-    const row =
-      el.closest("[data-index],[aria-rowindex],[data-chaos-row]") ??
-      el.closest(rowSelector);
-    const rowIndex = indexOfRow(row);
+    const row = rowOf(el),
+      rowIndex = indexOfRow(row);
     const locator = path(el),
       role = el.getAttribute("role") ?? "",
       semantic =
@@ -381,19 +525,7 @@ export function measureControls(
         rowIndex === undefined
           ? kind + "@" + semantic + "@" + locator
           : component + "@row" + rowIndex,
-      name =
-        label(el) +
-        (rowIndex !== undefined
-          ? " · row " + rowIndex
-          : row
-            ? " · list"
-            : el.closest("nav")
-              ? " · navigation"
-              : el.closest("header")
-                ? " · header"
-                : el.closest("form")
-                  ? " · form"
-                  : "");
+      name = nameOf(el);
     ids.push(id);
     if (
       original.right > 0 &&
@@ -1005,6 +1137,7 @@ export function measureControls(
         scrolled,
       };
       problems.push(problem);
+      targets.push(el);
       errors.push(
         name +
           (bad ? " outside reachable bounds" : " covered") +
@@ -1018,6 +1151,42 @@ export function measureControls(
         if (p.scrollLeft !== x || p.scrollTop !== y)
           p.scrollTo({ left: x, top: y, behavior: "instant" });
     }
+  }
+  // A wrapper and the only control inside it are one thing to a person.
+  for (let i = problems.length - 1; i >= 0; i--) {
+    const outer = targets[i];
+    if (outer.matches("a[href]") && outer.closest(rowSelector)) continue;
+    const inner = [...outer.querySelectorAll(selector)].filter(visible);
+    if (inner.length !== 1) continue;
+    const j = targets.indexOf(inner[0]);
+    if (j < 0) continue;
+    const size = (e: Element) => {
+      const b = e.getBoundingClientRect();
+      return b.width * b.height;
+    };
+    const text = (e: Element) => e.textContent?.replace(/\s+/g, " ").trim();
+    if (
+      size(inner[0]) < size(outer) * 0.5 &&
+      (!text(outer) || text(outer) !== text(inner[0]))
+    )
+      continue;
+    // Report the inner control, unless only the wrapper has strong evidence.
+    const weight = (p: Problem) =>
+      (p.confidence === "high" ? 2 : 0) +
+      (/visible|unreachable/.test(p.kind) ? 1 : 0);
+    const [keep, drop] =
+      weight(problems[i]) > weight(problems[j]) ? [i, j] : [j, i];
+    // Either of the two may have the better name.
+    const vague =
+      /^(Action|Popup|Menu|Field|Search field action|.* component) \(/;
+    const better = problems[drop].name;
+    if (vague.test(problems[keep].name) && !vague.test(better)) {
+      errors[keep] = errors[keep].replace(problems[keep].name, () => better);
+      problems[keep].name = better;
+    }
+    for (const found of [problems, errors, targets]) found.splice(drop, 1);
+    if (drop < i) i--;
+    skip("wrapper of a reported control");
   }
   return {
     counts,

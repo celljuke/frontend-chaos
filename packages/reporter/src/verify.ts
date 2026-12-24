@@ -424,25 +424,41 @@ export async function verifyChange(
         ready: !!ready,
         optional: page.optionalReads?.includes(read.path) ?? false,
         notices: seen!.notices,
+        bound: !!seen!.ready,
       };
       const judgeBoth = (report: ScanReport) => ({
         slow: judgeRead(
           report.rows.find((r) => r.name === "slow"),
           context,
         ),
-        failed: judgeRead(
-          report.rows.find((r) => r.name.startsWith("retry-")),
-          context,
-        ),
+        failed: judgeFailed(report.rows),
       });
+      // One failure can hide what happens when the retries run out as well.
+      function judgeFailed(rows: Row[]) {
+        const forGood = judgeRead(
+          rows.find((r) => r.name.startsWith("fails-")),
+          context,
+        );
+        const retry = rows.find((r) => r.name.startsWith("retry-"));
+        return forGood.status === "passed" && retry?.recovery !== "not-retried"
+          ? judgeRead(retry, context)
+          : forGood;
+      }
       const results = judgeBoth(first);
+      // The scan itself repeats a request that fails for good.
+      const twice = first.rows.some((r) => r.status === "confirmed");
       const suspicious =
-        results.slow.status === "broke" || results.failed.status === "broke";
+        results.slow.status === "broke" ||
+        (results.failed.status === "broke" && !twice);
       // A failure only counts when it happens again.
       const again = suspicious ? judgeBoth(await scanRead()) : undefined;
       for (const kind of ["slow", "failed"] as const) {
         let found: Judged = results[kind];
-        if (found.status === "broke" && again?.[kind].status !== "broke")
+        if (
+          found.status === "broke" &&
+          !(kind === "failed" && twice) &&
+          again?.[kind].status !== "broke"
+        )
           found = {
             status: "not-checked",
             reason: "It failed once and not the second time. " + found.reason,
@@ -833,7 +849,14 @@ export function judgeRead(
     ready,
     optional,
     notices,
-  }: { ready: boolean; optional: boolean; notices: string[] },
+    bound = false,
+  }: {
+    ready: boolean;
+    optional: boolean;
+    notices: string[];
+    // The ready marker was seen to appear only with the data.
+    bound?: boolean;
+  },
 ): Judged {
   if (!row) return { status: "not-checked", reason: "The check did not run." };
   const slow = row.name === "slow";
@@ -846,17 +869,44 @@ export function judgeRead(
         }
       : found;
   let failure = row.failure;
-  // Words that are always on the page say nothing about this failure.
-  if (failure?.via === "text") {
+  // Words that are always on the page say nothing about this failure. The check
+  // that keeps failing has already left them out.
+  if (failure?.via === "text" && !row.name.startsWith("fails-")) {
     const lines = failure.lines?.filter((l) => !notices.includes(l)) ?? [];
     failure = lines.length ? { ...failure, lines } : { kind: "silent" };
   }
+  if (failure && row.name.startsWith("fails-")) {
+    if (failure.data === "kept" && row.status === "pass")
+      return { status: "passed" };
+    if (failure.retrying) return { status: "look-at", reason: row.detail };
+    if (failure.kind !== "error-shown" && failure.data === "unknown")
+      return { status: "not-checked", reason: row.detail };
+    if (
+      (failure.kind === "blank" || failure.kind === "stuck-loading") &&
+      row.status !== "confirmed"
+    )
+      return { status: "not-checked", reason: row.detail };
+  }
+  // Every request on the page is tested, including ones users never notice.
+  // Without a marker that depends on the data, silence stays an open question.
+  if (
+    failure?.kind === "silent" &&
+    bound &&
+    failure.readyGone &&
+    row.status === "confirmed"
+  )
+    return soften({
+      status: "broke",
+      reason:
+        "The page showed no data and no error message after the request kept failing",
+      next: "Show a message with a way to try again when the request fails.",
+    });
   if (failure)
     switch (failure.kind) {
       case "blank":
         return {
           status: "broke",
-          reason: "The page went blank after one failed request",
+          reason: "The page went blank after the request failed",
           next: "Catch the error and show a message with a way to try again.",
         };
       case "stuck-loading":
@@ -868,8 +918,7 @@ export function judgeRead(
       case "silent":
         return soften({
           status: "not-checked",
-          reason:
-            "The request failed, and the page did not retry or show an error message",
+          reason: "The request failed, and no error message was found",
           next: "Show a message. If it already does, give its selector as the error marker. If users do not need to know, list the request under optionalReads.",
         });
       case "error-shown":

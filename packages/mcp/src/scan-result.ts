@@ -9,6 +9,41 @@ const size = (value: unknown) => JSON.stringify(value)?.length ?? 0;
 const short = (text: string, max = 600) =>
   text.length > max ? text.slice(0, max) + "…" : text;
 
+type Problem = NonNullable<Row["geometry"]>["problems"][number];
+type Finding = NonNullable<Row["findings"]>[number];
+const round = (box?: { x: number; y: number; w: number; h: number }) =>
+  box && [box.x, box.y, box.w, box.h].map(Math.round);
+// What an agent needs to find and fix a control. Raw boxes stay in report.json.
+export const controlBrief = (p: Problem) => ({
+  name: p.name,
+  kind: p.kind,
+  confidence: p.confidence,
+  selector: p.selector,
+  receiver: p.receiver,
+  receiverPath: p.receiverPath,
+  windowIndex: p.windowIndex,
+  visiblePercent: p.visiblePercent,
+  geometricCoverage: p.geometricCoverage,
+  sampledInterception: p.sampledInterception,
+  centerIntercepted: p.centerIntercepted,
+  measured: round(p.measured),
+  measuredBlocker: round(p.measuredBlocker),
+  sidebar: p.sidebar,
+  advisory: p.advisory,
+  cause: p.cause,
+  fix: p.fix,
+  ancestor: p.ancestor,
+});
+export const findingBrief = ({
+  kind,
+  area,
+  selector,
+  pixels,
+  confidence,
+  count,
+  change,
+}: Finding) => ({ kind, area, selector, pixels, confidence, count, change });
+
 const lean = (row: Row) => ({
   name: row.name,
   width: row.width,
@@ -32,6 +67,7 @@ const brief = (row: Row) => ({
   keyboard: row.keyboard && {
     reached: row.keyboard.order.length,
     issues: row.keyboard.issues.slice(0, 5),
+    unstable: row.keyboard.unstable?.slice(0, 3),
   },
   list: row.list && {
     ...row.list,
@@ -41,17 +77,7 @@ const brief = (row: Row) => ({
   causes: row.causes?.slice(0, 5),
   controls: row.geometry?.errors.slice(0, 3).map((e) => short(e, 300)),
   totalControls: row.geometry?.errors.length,
-  findings: row.findings
-    ?.slice(0, 3)
-    .map(({ kind, area, selector, pixels, confidence, count, change }) => ({
-      kind,
-      area,
-      selector,
-      pixels,
-      confidence,
-      count,
-      change,
-    })),
+  findings: row.findings?.slice(0, 3).map(findingBrief),
   totalFindings: row.findings?.length,
   missing: row.missing?.slice(0, 3),
   totalMissing: row.missing?.length,
@@ -77,6 +103,14 @@ export function scanResult(report: ScanReport, extra: object = {}): object {
     standalone: report.standalone,
     breakpoints: report.breakpoints?.slice(0, 20),
     transitions: report.transitions?.slice(0, 10),
+    names: / component \(/.test(
+      JSON.stringify([
+        report.defects,
+        report.rows.map((r) => r.geometry?.errors),
+      ]),
+    )
+      ? "A name ending in component is the React component. The control's own text has uncommon words and is kept out of reports, so find it by selector."
+      : undefined,
     more: "Rows are shortened. Call chaos_investigate with dir and check for controls, clips and measurements, or chaos_network_timeline for request events.",
   };
   const rows = report.rows.map(brief);

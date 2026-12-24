@@ -226,4 +226,4 @@ let n=0;const load=()=>fetch('/data').then(r=>{if(!r.ok){n++;setTimeout(load,150
   late = true;
   // The same markup still reports a visible message.
   expect((await run()).recovery).toBe("persistent-alert");
-});
+}, 60000);

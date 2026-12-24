@@ -1,0 +1,31 @@
+# Upgrading
+
+Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
+
+## 1.4.0
+
+Run `npx frontend-chaos update` after installing, then restart your agent. Some results change.
+
+- **Missing error messages.** A scan that names a request (`--api`, `--trpc` or `--graphql`) has a new check, such as `fails-503`. It fails the request until the page stops trying again. If the page then shows no data and no error message, that is a confirmed defect and the scan exits with 1. It was incomplete with no defects before. `verify` uses the same check.
+- **Longer scans.** The new check waits for the last retry. It usually adds 5 to 30 seconds, and it runs twice when it finds a defect.
+- **Control names.** Controls are named by their label when every word in it is on a fixed list of common interface words, such as “Severity” or “Saved filters”. See [what a control name can contain](screenshots.md#what-a-control-name-can-contain). Other controls are named after their test id, route or React component, for example “Filter chip component (button)”. A wrapper and the button inside it are counted once. Start a fresh baseline, because names and counts changed.
+- **Keyboard warnings.** They name the control. A warning that does not repeat is listed as unstable and is no longer a finding.
+- **Smaller `chaos_investigate` results.** Pass `check` to get the full tab order of one check.
+
+## 1.3.2
+
+Run `npx frontend-chaos update` after installing, then restart your agent. If it says that the MCP server is missing, run the `init` command it prints.
+
+- **Smaller scan results.** `chaos_scan` used to return so much text that Claude Code could save it to a file and hide the image lines from the agent. Results now stay within 40,000 characters. Full evidence is in the local report and in `chaos_investigate`.
+- **Image lines come first.** If your own code reads MCP results, `content[0]` can now be image lines instead of JSON. Look for the text item that holds JSON.
+- **Hidden alerts.** Empty alerts and alerts only for screen readers no longer count as visible errors. Name one as `errorMarker` to check it.
+- **Login.** A login that times out now says what was missing, such as the sign-in or the ready marker.
+- **Paths.** Scan tools and `chaos_replay` accept the absolute path of a scan or run from the same session.
+
+## 1.3.0
+
+Run `npx frontend-chaos update` after installing, then restart your agent. Some results change.
+
+- **Images.** Confirmed defects now save masked images, and close-ups go to your agent. See [Screenshots](screenshots.md) to turn this off.
+- **Failed requests.** A scan with an injected failure now passes when the page shows a clear error message that stays. It was incomplete before.
+- **Request counts.** A scenario that expects a request count now fails when there are too many requests and a later step gets stuck. It ended as an error before.

@@ -77,9 +77,9 @@ test("suggestions prioritize useful patterns without claiming coverage", () => {
   assert.deepEqual(suggest("export const answer = 42"), []);
 });
 
-test("skill examples match the runnable README plans", () => {
+test("skill examples match the runnable plans in the docs", () => {
   const plans = Array.from(
-    readFileSync("README.md", "utf8").matchAll(/```json\n([\s\S]*?)\n```/g),
+    readFileSync("docs/scenarios.md", "utf8").matchAll(/```json\n([\s\S]*?)\n```/g),
     (m) => JSON.parse(m[1]),
   ).filter((x) => x.expect);
   assert.equal(plans.length, 3);

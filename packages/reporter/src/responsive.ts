@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { cleanText } from "@frontend-chaos/network";
 import type { ScanInput } from "@frontend-chaos/core";
 import type { Row } from "./scan.js";
 import { stress } from "@frontend-chaos/playwright";
@@ -62,10 +63,14 @@ export function geometrySpec(
   session: boolean,
   standalone = false,
   typed = false,
+  allowOrigins: string[] = [],
 ) {
   const cases = rows
     .filter(
-      (r) => r.geometry && r.status !== "incomplete" && r.geometry.ids.length,
+      (r) =>
+        r.geometry &&
+        r.status !== "incomplete" &&
+        (r.geometry.ids.length || r.confirmedErrors),
     )
     .map((r) => ({
       name: r.name,
@@ -73,6 +78,7 @@ export function geometrySpec(
       height: r.height ?? 800,
       mode: r.mode,
       counts: r.geometry!.counts,
+      ...(r.confirmedErrors ? { exceptions: r.confirmedErrors } : {}),
       windows: (r.windowFiles ?? [])
         .filter((w) => w.attempt === 1)
         .map((w) => ({
@@ -89,6 +95,9 @@ export function geometrySpec(
         })),
     }));
   if (!cases.length) return;
+  const clean = cleanText.toString();
+  const cleanMessage =
+    "(" + (typed ? clean.replace("(text)", "(text:string)") : clean) + ")";
   const path = input.path.includes("?")
     ? "process.env.CHAOS_PATH"
     : JSON.stringify(input.path);
@@ -103,7 +112,7 @@ export function geometrySpec(
   return `// Review route and ready selector. Use a local synthetic fixture for dynamic lists.
 import {test,expect} from "@playwright/test"
 ${functions}
-const checks${typed ? ":Array<{name:string,width:number,height:number,mode?:string,counts:Record<string,number>,windows:Array<{offset:number,ids:string[]}>,targets:{id:string,kind:string}[]}>" : ""}=${JSON.stringify(cases, null, 2)}
+const checks${typed ? ":Array<{name:string,width:number,height:number,mode?:string,counts:Record<string,number>,exceptions?:string[],windows:Array<{offset:number,ids:string[]}>,targets:{id:string,kind:string}[]}>" : ""}=${JSON.stringify(cases, null, 2)}
 test.use({serviceWorkers:"block",...(process.env.CHAOS_STORAGE_STATE?{storageState:process.env.CHAOS_STORAGE_STATE}:{})})
 for(const check of checks)test(check.name+" control geometry",async({browser,page:fixture,baseURL})=>{
  const override=process.env.CHAOS_ORIGIN||(process.env.BASE_URL==="/"?undefined:process.env.BASE_URL)||baseURL
@@ -124,9 +133,11 @@ for(const check of checks)test(check.name+" control geometry",async({browser,pag
  }
  if(page===fixture){
  if(!/^https?:$/.test(new URL(origin).protocol)||!["localhost","127.0.0.1","[::1]"].includes(new URL(origin).hostname))throw Error("Use a loopback CI baseURL or the managed local project export")
- await page.route("**/*",route=>new URL(route.request().url()).origin===origin&&["GET","HEAD"].includes(route.request().method())?route.continue():route.abort())
+${allowOrigins.length ? " const allowed=" + JSON.stringify(allowOrigins.map((v) => new URL(v).origin)) + "\n" : ""} await page.route("**/*",route=>${allowOrigins.length ? "[origin,...allowed].includes(new URL(route.request().url()).origin)" : "new URL(route.request().url()).origin===origin"}&&["GET","HEAD"].includes(route.request().method())?route.continue():route.abort())
  await page.routeWebSocket("**/*",ws=>ws.close())
  }
+ const thrown${typed ? ":string[]" : ""}=[]
+ page.on("pageerror",error=>thrown.push((error.name||"Error")+": "+error.message))
  try{
  page.setDefaultTimeout(${input.timeoutMs ?? 15000})
  await page.setViewportSize({width:check.width,height:check.height})
@@ -135,6 +146,7 @@ for(const check of checks)test(check.name+" control geometry",async({browser,pag
  await page.locator(${JSON.stringify(input.ready ?? "body")}).filter({visible:true}).first().waitFor({state:"visible"})
  expect(new URL(page.url()).pathname).toBe(new URL(path,origin).pathname)
  await page.evaluate(readyAssets,2000)
+ for(const message of check.exceptions??[])expect(thrown.map(${cleanMessage}),"Uncaught exception").not.toContain(message)
  if(check.mode){await page.locator("body").evaluate(stress,check.mode);await page.evaluate(readyAssets,2000)}
  const result=await page.evaluate(measureControls)
  for(const [kind,n] of Object.entries(check.counts))expect(result.counts[kind]??0,kind+" disappeared").toBeGreaterThanOrEqual(n)

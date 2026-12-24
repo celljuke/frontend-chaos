@@ -15,6 +15,33 @@ When someone searches for Paris, then London, what happens if Paris returns last
 
 Use a trusted, local development app with synthetic data. The CLI and MCP create fresh Chromium pages. They block off-origin HTTP requests, redirects, unmatched writes, unmocked WebSockets and service workers. Local GET requests still run. This can affect authentication, external resources, live reload and streaming. These checks are not a security sandbox. Do not point them at production or a local proxy to real customer systems.
 
+## What a pass means in 1.2.0
+
+The runner blocks writes, redirects and other origins, so the page you test can differ from the page you use. Reports now list what was blocked, and a scan that could not see the real page no longer passes.
+
+| Observed while the page loads | Scan result |
+| --- | --- |
+| A blocked or failed `fetch`, XHR or event stream to your app or another local port | Incomplete, exit 2 |
+| An uncaught exception in every attempt | Confirmed, exit 1 |
+| An uncaught exception when a request was also blocked, or in only some attempts | Review, exit 0 |
+| A blocked `fetch` to an external service, or an HTTP 5xx reply | Review, exit 0 |
+| No controls measured, or controls inside an iframe or open shadow DOM | Review, exit 0 |
+| Console errors, HTTP 4xx replies, beacons, external scripts, fonts and images | Listed only |
+
+`scan --changed` exits with 2 when no changed file maps to a page. In CI, read the status as well as the exit code if review should block a merge.
+
+**An API on another local port** needs `allowOrigins`. It opens GET and HEAD to exact loopback origins. Writes stay blocked. **Requests the page does not need**, such as error tracking, go in `ignoreBlocked` as a path or origin prefix. Restart MCP after editing the config.
+
+```ts
+export default {
+  origin: "http://localhost:5173",
+  allowOrigins: ["http://localhost:8000"],
+  ignoreBlocked: ["/monitoring", "https://errors.example.com"],
+};
+```
+
+Scenario reports list the same evidence under `blocked`, `pageErrors` and `consoleErrors`. The assertion still decides the result. Add `"strict": true` to a scenario to fail it on an uncaught exception and to mark it incomplete when an undeclared request to a local origin was blocked. Query strings are removed from this evidence. Exception and console text can still contain page data.
+
 ## Resilience campaigns in 1.0.0
 
 A campaign starts with one trusted scenario. It runs the original and each variant in a fresh page at least twice, saves evidence locally, and exports standalone Playwright specs for reproducible assertion failures. The coding agent edits application code. Frontend Chaos verifies the repair with the same scenario, fixtures and assertions.
@@ -256,7 +283,7 @@ The broken demo deliberately returns exit code 1. Open [the lab](http://127.0.0.
 
 > Use Frontend Chaos to check whether users can reach the controls on this local page. Choose a ready marker that proves data is loaded. Check narrow widths and expanded labels, repeat suspicious hits and show the receiving element and coverage. Use synthetic data and controls-only evidence. Leave application code unchanged.
 
-After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.1.0 registers 30 tools, including `chaos_login`, `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
+After setup in Cursor, Claude Code or Codex, verify the live server with `chaos_catalog`. Version 1.2.0 registers 30 tools, including `chaos_login`, `chaos_explore` and `chaos_verify_exploration`. The additional tools work with the existing `chaos_plan` and `chaos_scan` workflow.
 
 | MCP tool | Input and purpose |
 | --- | --- |
@@ -415,9 +442,9 @@ The terminal prints one line per check and the local HTML report path. Each repo
 | Outcome | Meaning | Scan exit |
 | --- | --- | --- |
 | Pass | Checks completed with no detected mismatch | 0 |
-| Review | Layout findings or a text mismatch that did not repeat identically | 0 |
-| Confirmed | A declared text mismatch or high-confidence control finding reproduced in fresh contexts | 1 |
-| Incomplete | Missing readiness, navigation, retry evidence or another execution failure | 2 |
+| Review | Layout findings, unmeasured controls, or a text mismatch that did not repeat identically | 0 |
+| Confirmed | A declared text mismatch, uncaught exception or high-confidence control finding reproduced in fresh contexts | 1 |
+| Incomplete | Blocked page data, missing readiness, navigation, retry evidence or another execution failure | 2 |
 
 Incomplete takes precedence in the exit code. A layout count is evidence for review. Existing `run` and `suite` commands still enforce their original `maxIssues` and severity thresholds.
 
@@ -477,6 +504,7 @@ export default {
   caFile: "certs/dev-ca.crt",
   startPath: "/sign-in",
   // nextDebug: true,
+  // allowOrigins: ["https://api.example.test:8000"],
   // storageState: ".frontend-chaos/auth.json",
 };
 ```

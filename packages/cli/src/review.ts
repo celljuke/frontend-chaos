@@ -206,6 +206,8 @@ export async function review(cmd: string, args: string[]) {
           findings: r.findings,
           network: r.network,
           recovery: r.recovery,
+          runtime: r.runtime,
+          unmeasured: r.unmeasured,
           controlsStatus: r.controlsStatus,
           windowFiles: r.windowFiles,
           horizontalChecks: r.geometry?.horizontalChecks,

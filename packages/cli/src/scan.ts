@@ -34,7 +34,23 @@ export async function workflow(command: string, args: string[]) {
   if (args.includes("--changed")) {
     const plan = (await import("./review.js")).changedRoutes();
     console.log(json(plan));
-    if (args.includes("--plan") || !plan.routes.length) return;
+    if (args.includes("--plan")) return;
+    // Nothing tested is not a pass. This matches an empty suite selection.
+    if (!plan.routes.length) {
+      console.error(
+        "No page checked. Changed files did not map to a route. Pass a path, for example frontend-chaos scan /orders.",
+      );
+      process.exitCode = 2;
+      return;
+    }
+    if (plan.unmapped.length || plan.truncated || plan.routes.length > 10)
+      console.error(
+        "Partial coverage. " +
+          plan.unmapped.length +
+          " changed files were not mapped and " +
+          Math.max(0, plan.routes.length - 10) +
+          " routes were skipped.",
+      );
     let code = 0;
     for (const route of plan.routes.slice(0, 10)) {
       await workflow("scan", [route, ...args.filter((a) => a !== "--changed")]);

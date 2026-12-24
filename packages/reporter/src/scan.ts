@@ -1,4 +1,9 @@
-import { procedures } from "@frontend-chaos/network";
+import {
+  observations,
+  procedures,
+  type Observed,
+} from "@frontend-chaos/network";
+import { applyCoverage, mergeRuntime } from "./coverage.js";
 import { privateElements } from "./privacy.js";
 import type { Browser, Page } from "playwright";
 import { planScan, type ScanInput } from "@frontend-chaos/core";
@@ -28,7 +33,12 @@ import {
   controlMap,
   windowMap,
 } from "./annotations.js";
-import { focusAudit, virtualAudit, readyAssets } from "./probes.js";
+import {
+  focusAudit,
+  virtualAudit,
+  readyAssets,
+  unmeasuredAreas,
+} from "./probes.js";
 type Check = ReturnType<typeof planScan>["checks"][number];
 type Status = "pass" | "review" | "confirmed" | "incomplete";
 export type ScanProgress = {
@@ -40,6 +50,10 @@ export type ScanProgress = {
 };
 export type ProgressHandler = (event: ScanProgress) => void | Promise<void>;
 export type Row = {
+  // Blocked requests, exceptions and errors observed while the page loaded.
+  runtime?: Observed;
+  confirmedErrors?: string[];
+  unmeasured?: ReturnType<typeof unmeasuredAreas>;
   controlsStatus?: Status;
   windowFiles?: {
     file: string;
@@ -359,6 +373,7 @@ async function attempt(
       "Could not inspect the page or capture evidence. Check screenshot masks.";
     if (check.stress) {
       row.before = await picture(page, dir, captureName + "-before", input);
+      observations.get(page)?.pause();
       await page.evaluate(markClips);
       await root.evaluate(stress, check.stress);
       await settle(page);
@@ -393,6 +408,7 @@ async function attempt(
       row.counts[issue.kind] = (row.counts[issue.kind] ?? 0) + 1;
     row.image = await picture(page, dir, captureName, input);
     row.geometry = await page.evaluate(measureControls);
+    row.unmeasured = await page.evaluate(unmeasuredAreas);
     if (input.virtualized) {
       const g = row.geometry;
       const ids = new Set(g.ids);
@@ -499,6 +515,9 @@ async function attempt(
       !row.geometry.errors.length
     )
       row.detail = "Review readiness, focus or list evidence.";
+    // Keep the verdict consistent across attempts before exceptions are confirmed.
+    if (row.status === "pass" && observations.get(page)?.summary().pageErrors)
+      row.status = "review";
     return { row, points };
   } catch {
     if (navigationHint(page)) {
@@ -509,6 +528,8 @@ async function attempt(
     if (row.injected) row.detail = "Fault injected. " + row.detail;
     return { row };
   } finally {
+    const seen = observations.get(page)?.summary();
+    if (seen && Object.keys(seen).length) row.runtime = seen;
     if (observedReads.size) row.trpcReads = [...observedReads].sort();
     await page.close().catch(() => {});
   }
@@ -633,6 +654,7 @@ export async function scan(
     layoutVersion: 7,
     origin: project.origin,
     session: project.storageState,
+    allowOrigins: project.allowOrigins,
     input,
   });
   const prior = baseline ? readBaseline(baseline, fingerprint) : undefined;
@@ -744,6 +766,7 @@ export async function scan(
         row.detail =
           "The text mismatch did not repeat identically. Investigate timing.";
     }
+    let repeatedErrors = row.runtime?.pageErrors ?? [];
     if (row.geometry) {
       // Compare evidence as sets in a consistent order. The first check supplies
       // the baseline even when an intermediate attempt changes the page.
@@ -772,15 +795,21 @@ export async function scan(
           r.assets?.failed,
           r.assets?.pending,
         ]),
+        errors: JSON.stringify([...(r.runtime?.pageErrors ?? [])].sort()),
         status: r.status,
       });
-      row.controlsStatus = row.geometry.problems.length ? "review" : "pass";
+      // Zero measured controls is missing evidence, not a passing verdict.
+      if (row.geometry.evaluated)
+        row.controlsStatus = row.geometry.problems.length ? "review" : "pass";
       const initial = signature(row);
       const layoutChanges: string[] = [];
       const differences = new Set<string>();
       const repeat =
         input.repeat ??
-        (row.geometry.problems.some((p) => p.confidence === "high") ? 2 : 1);
+        (row.geometry.problems.some((p) => p.confidence === "high") ||
+        row.runtime?.pageErrors
+          ? 2
+          : 1);
       if (repeat > 1) {
         const keys = row.geometry.problems.map(controlKey);
         const controlMatches: number[] = keys.map(() => 1);
@@ -792,6 +821,10 @@ export async function scan(
           const next = await attempt(browser, project, dir, input, check, i);
           attemptsMade++;
           row.repeatImage ??= next.row.image;
+          repeatedErrors = repeatedErrors.filter((e) =>
+            next.row.runtime?.pageErrors?.includes(e),
+          );
+          mergeRuntime(row, next.row);
           if (next.row.windowFiles)
             (row.windowFiles ??= []).push(...next.row.windowFiles);
           if (next.row.status === "incomplete") {
@@ -863,6 +896,9 @@ export async function scan(
                   differences.has("list")
                     ? "Virtual list findings changed."
                     : "",
+                  differences.has("errors")
+                    ? "Uncaught exceptions varied."
+                    : "",
                   differences.has("status") ? "Check verdict changed." : "",
                 ]
                   .filter(Boolean)
@@ -914,6 +950,12 @@ export async function scan(
           ? " A generic alert was already visible before the response and stayed unchanged."
           : " UI samples · " + row.recovery + ".";
     }
+    if ((row.reproduction?.attempts ?? 1) < 2) repeatedErrors = [];
+    applyCoverage(
+      row,
+      repeatedErrors,
+      check.name.startsWith("retry-") || check.name === "slow",
+    );
     const old = prior?.find((r) => r.name === row.name);
     if (prior && baseline) {
       row.comparison = compareRow(row, old);
@@ -1000,6 +1042,9 @@ export async function scan(
     input,
     project.origin,
     !!project.storageState,
+    false,
+    false,
+    project.allowOrigins,
   );
   if (source) {
     report.regression = "geometry.spec.mjs.txt";
@@ -1014,12 +1059,21 @@ export async function scan(
           !!project.storageState,
           standalone,
           true,
+          project.allowOrigins,
         )!,
       );
     report.standalone = "standalone.spec.mjs.txt";
     save(
       join(dir, report.standalone),
-      geometrySpec(rows, input, project.origin, !!project.storageState, true)!,
+      geometrySpec(
+        rows,
+        input,
+        project.origin,
+        !!project.storageState,
+        true,
+        false,
+        project.allowOrigins,
+      )!,
     );
   }
   save(join(dir, "report.html"), renderScan(report));

@@ -118,6 +118,14 @@ When a turn changes UI files, the agent cannot finish until `verify` returns PAS
 
 The hook adds entries to `.claude/settings.json` or `.codex/hooks.json`. It keeps file hashes under `.frontend-chaos/turns` and stores no source text. It is a reminder, not a security boundary, because an agent that can edit files can also edit the hook. If the hook itself fails, the agent is allowed to stop.
 
+## Upgrading to 1.3.0
+
+Run `npx frontend-chaos update` after installing, then restart your agent. Some results change.
+
+- **Images.** Confirmed defects now save masked images, and close-ups go to your agent. See [Screenshots](#screenshots-in-130) to turn this off.
+- **Failed requests.** A scan with an injected failure now passes when the page shows a clear error message that stays. It was incomplete before.
+- **Request counts.** A scenario that expects a request count now fails when there are too many requests and a later step gets stuck. It ended as an error before.
+
 ## Resilience campaigns in 1.0.0
 
 A campaign starts with one trusted scenario. It runs the original and each variant in a fresh page at least twice, saves evidence locally, and exports standalone Playwright specs for reproducible assertion failures. The coding agent edits application code. Frontend Chaos verifies the repair with the same scenario, fixtures and assertions.

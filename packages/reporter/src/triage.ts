@@ -31,6 +31,12 @@ export function explainScroll({ name, probe }: Probe) {
   );
 }
 
+const failureTitles = {
+  "error-shown": "Error shown",
+  blank: "Page goes blank when a request keeps failing",
+  "stuck-loading": "Page loads forever when a request keeps failing",
+  silent: "No error message when a request keeps failing",
+};
 type Defect = {
   title: string;
   cause: string;
@@ -45,6 +51,8 @@ type Defect = {
   priority: number;
   exampleWidth: number;
   exampleControl: string;
+  // Where to find the example control in the page.
+  selector?: string;
 };
 export function triage(rows: Row[], skipped = 0) {
   const grouped = new Map<string, Defect>();
@@ -58,12 +66,13 @@ export function triage(rows: Row[], skipped = 0) {
   for (const row of rows) {
     counts[row.status]++;
     // Responsive discovery appends layout checks after the dedicated network probes.
-    if (row.name === "slow" || row.name.startsWith("retry-")) {
+    if (row.name === "slow" || /^(retry|fails)-/.test(row.name)) {
       network.push(
         [
           row.name,
           row.status,
-          row.recovery,
+          row.recovery ??
+            (row.failure?.defect ? failureTitles[row.failure.kind] : undefined),
           row.network &&
             row.network.retries +
               (row.network.retries === 1 ? " retry" : " retries"),
@@ -71,6 +80,29 @@ export function triage(rows: Row[], skipped = 0) {
           .filter(Boolean)
           .join(" · "),
       );
+    }
+    if (row.failure?.defect) {
+      const title = failureTitles[row.failure.kind];
+      const repeated = row.status === "confirmed";
+      const retries = row.network?.retries ?? 0;
+      grouped.set(row.name, {
+        title,
+        cause: "Missing error state",
+        fix: "When the request fails for good, show a message and a way to try again.",
+        observations: repeated ? 2 : 1,
+        confirmed: repeated ? 2 : 0,
+        checks: [row.name],
+        widths: [row.width],
+        controls: [],
+        examples: [row.name],
+        impact:
+          "failed for good after " +
+          retries +
+          (retries === 1 ? " retry" : " retries"),
+        priority: 15,
+        exampleWidth: row.width,
+        exampleControl: "whole page",
+      });
     }
     for (const [reason, n] of Object.entries(row.geometry?.suppressed ?? {}))
       suppressed[reason] = (suppressed[reason] ?? 0) + n;
@@ -156,6 +188,7 @@ export function triage(rows: Row[], skipped = 0) {
         priority: 0,
         exampleWidth: row.width,
         exampleControl: p.name,
+        selector: p.selector,
       };
       const repeat = row.reproduction;
       const confirmed =
@@ -183,6 +216,7 @@ export function triage(rows: Row[], skipped = 0) {
         group.priority = priority;
         group.exampleWidth = row.width;
         group.exampleControl = p.name;
+        group.selector = p.selector;
         group.title = title;
         group.fix = p.fix;
         group.impact = sidebar
@@ -236,7 +270,8 @@ export function triage(rows: Row[], skipped = 0) {
       rows.length +
       " checks · " +
       defects.length +
-      " candidate control defects · " +
+      (defects.length === 1 ? " candidate defect" : " candidate defects") +
+      " · " +
       confirmed +
       " with repeated high-confidence evidence",
     counts,
@@ -256,6 +291,7 @@ export function triage(rows: Row[], skipped = 0) {
       impact: d.impact,
       fix: d.fix,
       example: d.examples[0],
+      selector: d.selector,
       confirmed: d.confirmed > 0,
     })),
     next:

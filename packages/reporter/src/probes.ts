@@ -129,6 +129,8 @@ export async function focusAudit(
 ) {
   const order: string[] = [],
     issues: string[] = [];
+  let repeated = false;
+  const visited = await page.evaluateHandle(() => [] as Element[]);
   const count = await page
     .locator("button,input,select,textarea,a[href],[tabindex]")
     .count();
@@ -143,28 +145,55 @@ export async function focusAudit(
   });
   for (let i = 0; i < Math.min(60, count + 2); i++) {
     await page.keyboard.press("Tab");
-    const step = await page.evaluate(() => {
+    const step = await page.evaluate((seen) => {
       const e = document.activeElement;
       if (!e || e === document.body) return null;
       const r = e.getBoundingClientRect(),
         style = getComputedStyle(e),
         hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      // Compare nodes. Positions shift when a list renders other rows.
+      const again = seen.indexOf(e);
+      if (again < 0) seen.push(e);
+      const tabbable = [
+        ...document.querySelectorAll<HTMLElement>(
+          "button,input,select,textarea,a[href],[tabindex]",
+        ),
+      ].filter(
+        (n) =>
+          n.tabIndex >= 0 &&
+          !n.matches(":disabled,input[type=radio]") &&
+          !n.closest("[inert]") &&
+          n.checkVisibility({ checkVisibilityCSS: true }),
+      );
+      const nameOf = (
+        window as unknown as Record<
+          symbol,
+          ((e: Element) => string) | undefined
+        >
+      )[Symbol.for("frontend-chaos.control-name")];
+      const position =
+        e.localName +
+        " #" +
+        ([...document.querySelectorAll(e.localName)].indexOf(e) + 1);
+      const name = nameOf?.(e);
       return {
-        id:
-          e.localName +
-          " #" +
-          ([...document.querySelectorAll(e.localName)].indexOf(e) + 1),
+        id: name ? name + " · " + position : position,
+        again,
+        // Going back to the start after the last control is normal.
+        wrapped: again === 0 && tabbable.every((n) => seen.includes(n)),
         obscured: !hit || !e.contains(hit),
         indicator: style.outlineStyle !== "none" || style.boxShadow !== "none",
         dialog: !!e.closest('dialog,[role="dialog"]'),
       };
-    });
+    }, visited);
     if (!step) {
       if (i === 0) continue;
       break;
     }
-    if (order.includes(step.id)) {
-      if (!step.dialog) issues.push("Possible focus cycle at " + step.id);
+    if (step.again >= 0) {
+      if (!step.dialog && !step.wrapped)
+        issues.push("Possible focus cycle at " + step.id);
+      repeated = true;
       break;
     }
     order.push(step.id);
@@ -174,19 +203,16 @@ export async function focusAudit(
   if (count && !order.length)
     issues.push("No focusable control reached by Tab");
   if (
+    !repeated &&
     order.length > 1 &&
     (await page.evaluate(() => document.activeElement !== document.body))
   ) {
     await page.keyboard.press("Shift+Tab");
-    const reverse = await page.evaluate(() => {
-      const e = document.activeElement!;
-      return (
-        e.localName +
-        " #" +
-        ([...document.querySelectorAll(e.localName)].indexOf(e) + 1)
-      );
-    });
-    if (reverse !== order.at(-2)) issues.push("Review reverse focus order");
+    const back = await page.evaluate(
+      (seen) => document.activeElement === seen.at(-2),
+      visited,
+    );
+    if (!back) issues.push("Review reverse focus order before " + order.at(-1));
   }
   if (activation) {
     const trigger = page.locator(activation.trigger),
@@ -207,8 +233,11 @@ export async function focusAudit(
     if (!(await trigger.evaluate((e) => document.activeElement === e)))
       issues.push("Focus did not return to trigger");
   }
-  return { order, issues };
+  await visited.dispose();
+  return { order, issues, unstable: [] as string[] };
 }
+// Element numbers shift between loads, so compare the rest of the text.
+export const focusKey = (issue: string) => issue.replace(/ #\d+$/, "");
 export async function virtualAudit(
   page: Page,
   max: number,

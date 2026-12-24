@@ -11,6 +11,61 @@ export function measureControls(
   function skip(reason: string) {
     suppressed[reason] = (suppressed[reason] ?? 0) + 1;
   }
+  // React's development build knows which component rendered an element. The
+  // names come from source code, never from page content.
+  const generic =
+    /^(?:_?[a-z]|.{1,2}$|(?:Primitive|Slot|Styled|Motion|Memo|ForwardRef|Radix|Popper|Portal|Presence|Provider|Context|Fragment|Suspense|Link|Button|Icon|IconButton|Badge|Input|Box|Flex|Stack|Div|Comp|Component|Trigger|Root|Item|Content|Wrapper|Container|Layout|Page|App|Anonymous|Unknown)(?:$|[A-Z.]))|(?:Trigger|Slot|SlotClone|Provider|Context|Boundary|Router|Primitive|Impl|Root|Item|Anchor|Handler|Layout|Page)$/;
+  const library =
+    /^(?:Tooltip|Popover|Dropdown|Dialog|Sheet|Select|Command|Tabs|Toggle|Collapsible|Accordion|ScrollArea|Table|DataTable|Form|Label|Card|Menu|Sidebar|Header|Footer|Nav|Toolbar|Checkbox|Switch)(?:Trigger|Content|Item|Button|Group|Menu|Header|Footer|Label|Root|List|Provider|Inset|Rail|Area|Row|Cell|Body|Head)*$/;
+  function component(el: Element) {
+    const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+    type Fiber = { _debugOwner?: Fiber; type?: unknown; name?: unknown };
+    let fiber = key
+      ? (el as unknown as Record<string, Fiber>)[key]._debugOwner
+      : undefined;
+    for (let i = 0; fiber && i < 8; i++, fiber = fiber._debugOwner) {
+      const type = fiber.type as
+        { displayName?: unknown; name?: unknown } | undefined;
+      const name = type?.displayName ?? type?.name ?? fiber.name;
+      if (
+        typeof name === "string" &&
+        /^[A-Z][A-Za-z]{2,39}$/.test(name) &&
+        !generic.test(name) &&
+        !library.test(name)
+      )
+        return name;
+    }
+  }
+  // Turn a name written by a developer into words. Skip anything that could be
+  // generated or belong to a record, such as ids with digits.
+  function developerName(el: Element) {
+    const words = (value: string) =>
+      value
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .replace(/[-_.\s]+/g, " ")
+        .trim()
+        .toLowerCase();
+    if (!el.closest(rowSelector)) {
+      const id = el.getAttribute("data-testid") ?? el.getAttribute("name");
+      if (
+        id &&
+        /^[a-zA-Z]+(?:[-_.][a-zA-Z]+)*$/.test(id) &&
+        id.length <= 40 &&
+        /filter|button|btn|toggle|trigger|select|menu|picker|search|tab|link|action|dropdown|input|field|view|column|sort|page|nav/i.test(
+          id,
+        )
+      )
+        return words(id);
+    }
+    // The first part of a route is a page name.
+    const route =
+      !el.closest(rowSelector) &&
+      el.closest("nav,aside,header,[role=navigation]") &&
+      el.getAttribute("href")?.match(/^\/([a-z]+(?:-[a-z]+)*)(?:[/?#]|$)/)?.[1];
+    if (route) return "link to /" + route;
+    const name = component(el);
+    return name && words(name);
+  }
   function label(el: Element) {
     const kind = el.matches("button,input,textarea,select,a,summary")
       ? el.localName
@@ -176,7 +231,7 @@ export function measureControls(
       if (
         el.closest('[role="search"]') ||
         el.parentElement?.querySelector(
-          'input[type="search"],input[role="searchbox"],input[placeholder*="search" i]',
+          ':scope > input[type="search"],:scope > input[role="searchbox"],:scope > input[placeholder*="search" i]',
         )
       )
         return "Search field action";
@@ -189,6 +244,18 @@ export function measureControls(
       return el.matches("input,textarea") ? "Field" : "Action";
     }
     const inferred = infer();
+    // These say what the control is, not which one it is.
+    if (
+      /^(Action|Field|Link|Navigation link|Popup|Sidebar popup|Header popup|Row popup|Search field action|Menu|Filters|switch|checkbox|tab|radio|menuitem|combobox|slider|textbox|link)$/.test(
+        inferred,
+      )
+    ) {
+      const known = developerName(el);
+      if (known)
+        return (
+          known.charAt(0).toUpperCase() + known.slice(1) + " (" + kind + ")"
+        );
+    }
     return inferred + " (" + kind + ")";
   }
   function path(el: Element) {
@@ -262,14 +329,16 @@ export function measureControls(
     stack?: string[];
   };
   const problems: Problem[] = [];
+  const targets: Element[] = [];
   const horizontalChecks: { id: string; name: string; probe: Horizontal }[] =
     [];
   const rowSelector =
     '[data-index],[aria-rowindex],[data-chaos-row],[role="row"],tr,li,[role="listitem"]';
+  const rowOf = (el: Element) =>
+    el.closest("[data-index],[aria-rowindex],[data-chaos-row]") ??
+    el.closest(rowSelector);
   const componentPath = (el: Element) => {
-    const row =
-      el.closest("[data-index],[aria-rowindex],[data-chaos-row]") ??
-      el.closest(rowSelector);
+    const row = rowOf(el);
     if (!row) return path(el);
     return (
       path(row.parentElement ?? row) +
@@ -303,6 +372,28 @@ export function measureControls(
     samples: number;
   }[] = [];
   const positions: Record<string, Box> = {};
+  function nameOf(el: Element) {
+    const row = rowOf(el),
+      rowIndex = indexOfRow(row);
+    return (
+      label(el) +
+      (rowIndex !== undefined
+        ? " · row " + rowIndex
+        : row
+          ? " · list"
+          : el.closest("nav")
+            ? " · navigation"
+            : el.closest("header")
+              ? " · header"
+              : el.closest("form")
+                ? " · form"
+                : "")
+    );
+  }
+  // The keyboard check uses the same names, also for rows rendered later.
+  (window as unknown as Record<symbol, typeof nameOf>)[
+    Symbol.for("frontend-chaos.control-name")
+  ] = nameOf;
   let scrollable = 0,
     evaluated = 0;
   const root =
@@ -362,10 +453,8 @@ export function measureControls(
       ? el.localName
       : "control";
     counts[kind] = (counts[kind] ?? 0) + 1;
-    const row =
-      el.closest("[data-index],[aria-rowindex],[data-chaos-row]") ??
-      el.closest(rowSelector);
-    const rowIndex = indexOfRow(row);
+    const row = rowOf(el),
+      rowIndex = indexOfRow(row);
     const locator = path(el),
       role = el.getAttribute("role") ?? "",
       semantic =
@@ -381,19 +470,7 @@ export function measureControls(
         rowIndex === undefined
           ? kind + "@" + semantic + "@" + locator
           : component + "@row" + rowIndex,
-      name =
-        label(el) +
-        (rowIndex !== undefined
-          ? " · row " + rowIndex
-          : row
-            ? " · list"
-            : el.closest("nav")
-              ? " · navigation"
-              : el.closest("header")
-                ? " · header"
-                : el.closest("form")
-                  ? " · form"
-                  : "");
+      name = nameOf(el);
     ids.push(id);
     if (
       original.right > 0 &&
@@ -1005,6 +1082,7 @@ export function measureControls(
         scrolled,
       };
       problems.push(problem);
+      targets.push(el);
       errors.push(
         name +
           (bad ? " outside reachable bounds" : " covered") +
@@ -1018,6 +1096,38 @@ export function measureControls(
         if (p.scrollLeft !== x || p.scrollTop !== y)
           p.scrollTo({ left: x, top: y, behavior: "instant" });
     }
+  }
+  // A wrapper and the only control inside it are one thing to a person.
+  for (let i = problems.length - 1; i >= 0; i--) {
+    const outer = targets[i];
+    if (outer.matches("a[href]") && outer.closest(rowSelector)) continue;
+    const inner = [...outer.querySelectorAll(selector)].filter(visible);
+    if (inner.length !== 1) continue;
+    const j = targets.indexOf(inner[0]);
+    const size = (e: Element) => {
+      const b = e.getBoundingClientRect();
+      return b.width * b.height;
+    };
+    const bad = (p: Problem) => /visible|unreachable/.test(p.kind);
+    if (
+      j < 0 ||
+      bad(problems[i]) !== bad(problems[j]) ||
+      size(inner[0]) < size(outer) * 0.5
+    )
+      continue;
+    // Keep the stronger evidence for the control that is left.
+    if (problems[i].confidence === "high" && problems[j].confidence !== "high")
+      continue;
+    // Either of the two may have the better name.
+    const vague = /^(Action|Popup|Menu|Field|Search field action) /;
+    if (vague.test(problems[j].name) && !vague.test(problems[i].name)) {
+      errors[j] = errors[j].replace(problems[j].name, () => problems[i].name);
+      problems[j].name = problems[i].name;
+    }
+    problems.splice(i, 1);
+    errors.splice(i, 1);
+    targets.splice(i, 1);
+    skip("wrapper of a reported control");
   }
   return {
     counts,

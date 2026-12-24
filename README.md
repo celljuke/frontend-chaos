@@ -94,7 +94,7 @@ npx frontend-chaos verify --base=main   # choose what to compare with
 npx frontend-chaos verify verify-ID     # repeat the same checks after a fix
 ```
 
-**When a request fails**, the page must try again or show an error message. Endless loading or a blank page is a FAIL. If the page shows nothing, the result is INCOMPLETE. Use `--error-marker=SELECTOR` when the message is not recognized, and `--optional-read=/api/badge` for requests users do not need to know about.
+**When a request fails**, the page must try again or show an error message. The request fails until the page stops trying again. Endless loading or a blank page is then a FAIL. A page that loses its data and shows no message is a FAIL too, if `verify` could tell which part of the page needs the data. Otherwise the result is INCOMPLETE. Use `--error-marker=SELECTOR` when the message is not recognized, and `--optional-read=/api/badge` for requests users do not need to know about.
 
 **When changed code sends data**, the verdict stays INCOMPLETE until a scenario in `chaos/` double-clicks the button and expects one request. Your agent can write it from the template in the skill. Scenarios can also use `hover`, `select`, `reload` and a `visible` assertion.
 
@@ -122,6 +122,16 @@ npx frontend-chaos update --agent=codex --stop-hook=on
 When a turn changes UI files, the agent cannot finish until `verify` returns PASS for exactly those files. After three attempts it may stop, and you see a warning instead. Changes made before the turn are ignored. In Codex, trust the project and review the hook with `/hooks`. Use `--stop-hook=off` to remove it.
 
 The hook adds entries to `.claude/settings.json` or `.codex/hooks.json`. It keeps file hashes under `.frontend-chaos/turns` and stores no source text. It is a reminder, not a security boundary, because an agent that can edit files can also edit the hook. If the hook itself fails, the agent is allowed to stop.
+
+## Upgrading to 1.4.0
+
+Run `npx frontend-chaos update` after installing, then restart your agent. Some results change.
+
+- **Missing error messages.** A scan that names a request (`--api`, `--trpc` or `--graphql`) has a new check, such as `fails-503`. It fails the request until the page stops trying again. If the page then shows no data and no error message, that is a confirmed defect and the scan exits with 1. It was incomplete with no defects before. `verify` uses the same check.
+- **Longer scans.** The new check waits for the last retry. It usually adds 5 to 30 seconds, and it runs twice when it finds a defect.
+- **Control names.** Controls without a known label are named after their test id, route or React component. A wrapper and the button inside it are counted once. Start a fresh baseline, because names and counts changed.
+- **Keyboard warnings.** They name the control. A warning that does not repeat is listed as unstable and is no longer a finding.
+- **Smaller `chaos_investigate` results.** Pass `check` to get the full tab order of one check.
 
 ## Upgrading to 1.3.2
 
@@ -523,7 +533,7 @@ npx frontend-chaos scan /products --ready='#products-loaded' --api=/api/products
 npx frontend-chaos scan /catalog --ready='#catalog-loaded' --graphql=ListProducts
 ```
 
-Choose one matching GET request triggered during page load. The scanner waits for the matching response during each layout check. A separate run returns one synthetic HTTP 503 and watches for a matching successful request from the app. `--slow=1200` adds a separate check delaying the first matching request by 1200 ms. The scanner does not issue the retry itself.
+Choose one matching GET request triggered during page load. The scanner waits for the matching response during each layout check. One separate check returns HTTP 503 every time and looks for an error message once the app stops trying again. Another returns one HTTP 503 and watches for a matching successful request from the app. `--slow=1200` adds a separate check delaying the first matching request by 1200 ms. The scanner does not issue the retry itself.
 
 | Option | Match |
 | --- | --- |
@@ -542,7 +552,7 @@ The terminal prints one line per check and the local HTML report path. Each repo
 | --- | --- | --- |
 | Pass | Checks completed with no detected mismatch | 0 |
 | Review | Layout findings, unmeasured controls, or a text mismatch that did not repeat identically | 0 |
-| Confirmed | A declared text mismatch, uncaught exception or high-confidence control finding reproduced in fresh contexts | 1 |
+| Confirmed | A declared text mismatch, uncaught exception, missing error message or high-confidence control finding reproduced in fresh contexts | 1 |
 | Incomplete | Blocked page data, missing readiness, navigation, retry evidence or another execution failure | 2 |
 
 Confirmed defects take precedence in the exit code, then incomplete checks. A layout count is evidence for review. Existing `run` and `suite` commands still enforce their original `maxIssues` and severity thresholds.

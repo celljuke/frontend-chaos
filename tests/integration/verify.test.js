@@ -140,8 +140,8 @@ test("endless loading, a blank page and silence are told apart", async (t) => {
   expect(stuck.item(failed).reason).toContain("kept loading");
   expect(blank).toMatchObject({ verdict: "FAIL", code: 1 });
   expect(blank.item(failed).reason).toContain("blank");
-  expect(quiet).toMatchObject({ verdict: "INCOMPLETE", code: 2 });
-  expect(quiet.status(failed)).toBe("not-checked");
+  expect(quiet).toMatchObject({ verdict: "FAIL", code: 1 });
+  expect(quiet.item(failed).reason).toContain("no data and no error message");
   expect(optional.status(failed)).toBe("look-at");
   expect(optional.verdict).toBe("PASS");
 }, 90000);

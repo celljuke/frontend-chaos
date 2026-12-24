@@ -74,7 +74,8 @@ test("doctor detects old copies, preview preserves them and update is idempotent
       .replace(
         "Paste the returned image lines into your answer.",
         "Return local paths if inline images are unsupported.",
-      );
+      )
+      .replace(/ The check named fails-[^\n]*? and scan again\./, "");
   const legacy = previous(current);
   write(skill, legacy);
   write(alias, previous(shortcut));
@@ -170,14 +171,14 @@ test("Cursor upgrades rotate the known server alias without losing comments or d
   expect(run("update", "--agent=cursor").status).toBe(0);
   const refreshed = read(file);
   expect(refreshed).toMatch(/^\/\/ preserve/);
-  expect(refreshed).toContain("frontend-chaos-v1-3-2");
+  expect(refreshed).toContain("frontend-chaos-v1-4-0");
   expect(run("update", "--agent=cursor").stdout).not.toContain("[change]");
   expect(run("init", "--agent=cursor", "--skip-browser", "--yes").status).toBe(
     0,
   );
   expect(read(file)).toBe(refreshed);
   expect(run("update", "--agent=cursor", "--refresh-mcp").status).toBe(0);
-  expect(read(file)).toContain("frontend-chaos-v1-3-2-r1");
+  expect(read(file)).toContain("frontend-chaos-v1-4-0-r1");
   const doctor = run("doctor", "--agent=cursor", "--offline");
   expect(doctor.status, doctor.stdout).toBe(0);
   expect(doctor.stdout).toContain("chaos_plan");

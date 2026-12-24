@@ -201,6 +201,18 @@ export function planScan(raw: unknown) {
       ...(input.slowMs
         ? [{ name: "slow" as const, width: 1280, stress: undefined }]
         : []),
+      // An empty or partial reply is not an error, so a page need not show one.
+      ...((input.api || input.trpc || input.graphql) &&
+      input.fault !== "empty" &&
+      input.fault !== "partial"
+        ? [
+            {
+              name: "fails-" + (input.fault ?? "503"),
+              width: 1280,
+              stress: undefined,
+            },
+          ]
+        : []),
       ...(input.api || input.trpc || input.graphql
         ? [
             {

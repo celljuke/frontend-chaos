@@ -66,6 +66,14 @@ test("doctor detects old copies, preview preserves them and update is idempotent
       .replace(
         "Campaigns keep one image for each failing case.",
         "Campaigns default to no screenshots.",
+      )
+      .replace(
+        "Keep credentials out of responses. Show screenshots only through the image lines a tool returns.",
+        "Keep credentials and private screenshots out of responses.",
+      )
+      .replace(
+        "Paste the returned image lines into your answer.",
+        "Return local paths if inline images are unsupported.",
       );
   const legacy = previous(current);
   write(skill, legacy);
@@ -162,14 +170,14 @@ test("Cursor upgrades rotate the known server alias without losing comments or d
   expect(run("update", "--agent=cursor").status).toBe(0);
   const refreshed = read(file);
   expect(refreshed).toMatch(/^\/\/ preserve/);
-  expect(refreshed).toContain("frontend-chaos-v1-3-0");
+  expect(refreshed).toContain("frontend-chaos-v1-3-1");
   expect(run("update", "--agent=cursor").stdout).not.toContain("[change]");
   expect(run("init", "--agent=cursor", "--skip-browser", "--yes").status).toBe(
     0,
   );
   expect(read(file)).toBe(refreshed);
   expect(run("update", "--agent=cursor", "--refresh-mcp").status).toBe(0);
-  expect(read(file)).toContain("frontend-chaos-v1-3-0-r1");
+  expect(read(file)).toContain("frontend-chaos-v1-3-1-r1");
   const doctor = run("doctor", "--agent=cursor", "--offline");
   expect(doctor.status, doctor.stdout).toBe(0);
   expect(doctor.stdout).toContain("chaos_plan");
@@ -212,6 +220,18 @@ test("Cursor installs natural requests and /chaos, switches modes and preserves 
     "name: chaos\ndisable-model-invocation: true",
   );
   expect(existsSync(at(hooks))).toBe(false);
+  // The rule from 1.3.0 told agents not to show screenshots.
+  const installed = read(rule);
+  write(
+    rule,
+    installed.replace(
+      /Testing alone.*/,
+      "Testing alone does not authorize code changes, writes or screenshots.",
+    ),
+  );
+  expect(run("update", "--agent=cursor").status).toBe(0);
+  expect(read(rule)).toBe(installed);
+  expect(installed).toContain("paste each one unchanged");
   const existing = { version: 1, hooks: { stop: [{ command: "other" }] } };
   write(hooks, JSON.stringify(existing));
   const change = (mode, ...flags) =>

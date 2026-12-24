@@ -44,6 +44,9 @@ import {
   readResult,
   verifyChange,
   closeups,
+  imageLine,
+  scanImages,
+  type ShownImage,
   description,
   explainScroll,
   type ProgressHandler,
@@ -64,13 +67,25 @@ import {
 
 const screenshotsOff =
   'Images are disabled. screenshots is "off" in frontend-chaos.config.ts.';
-// A result that also shows images. They leave the machine with the agent's context.
+// Two audiences. Attached files go to the model and most clients never display
+// them. Lines in show are for the person, and only their paths reach the model.
 class WithImages {
   constructor(
     readonly value: unknown,
     readonly files: string[],
+    readonly show: ShownImage[] = [],
   ) {}
 }
+const showText = (images: ShownImage[], attached: boolean) =>
+  [
+    "The user cannot see any image yet. Paste each line below unchanged into your answer, on its own line next to the finding it shows. Do not put it in backticks, a table or a link, and do not replace it with a file name.",
+    ...(attached
+      ? []
+      : [
+          "You were not sent these images. Do not open the files unless the user asks, because that sends them to your AI provider.",
+        ]),
+    ...images.map(imageLine),
+  ].join("\n");
 function imageContent(path: string) {
   if (
     [".frontend-chaos", join(path, ".."), path].some((f) =>
@@ -89,7 +104,7 @@ function imageContent(path: string) {
 
 export async function start() {
   const server = new McpServer(
-    { name: "frontend-chaos", version: "1.3.0" },
+    { name: "frontend-chaos", version: "1.3.1" },
     {
       instructions:
         "For authorized protected tasks, use chaos_login on login_required. Tell the user to sign in only in the browser, wait with action wait until verified, then retry the same request once. Never request credentials. Review related findings and screenshots before repair. Preserve roles, single-line input behavior, keyboard access and original assertions. Report suspected false positives. Request screenshot on both runs to compare visually.",
@@ -217,8 +232,19 @@ export async function start() {
       project,
     });
     remember(report.dir, plan);
-    return report;
+    return scenarioResult(report);
   }
+  const scenarioResult = (
+    report: { dir: string; screenshot?: boolean },
+    label = "Page when the scenario ended",
+  ) =>
+    new WithImages(
+      report,
+      [],
+      report.screenshot
+        ? [{ file: join(report.dir, "screen.png"), label }]
+        : [],
+    );
   function tool<T extends z.ZodRawShape>(
     name: string,
     description: string,
@@ -265,14 +291,20 @@ export async function start() {
         };
         try {
           const result = await fn(z.object(inputSchema).parse(args), progress);
-          const { value, files } =
-            result instanceof WithImages
-              ? result
-              : { value: result, files: [] };
+          const { value, files, show } =
+            result instanceof WithImages ? result : new WithImages(result, []);
           return {
             content: [
               { type: "text", text: json(value) },
               ...files.map(imageContent),
+              ...(show.length
+                ? [
+                    {
+                      type: "text" as const,
+                      text: showText(show, files.length > 0),
+                    },
+                  ]
+                : []),
             ],
           };
         } catch (err) {
@@ -383,11 +415,11 @@ export async function start() {
         omittedMissing: Math.max(0, (row.missing?.length ?? 0) - 10),
       })),
     };
-    return images.length ? new WithImages(value, images) : value;
+    return new WithImages(value, images, scanImages(report, input.screenshot));
   }
   tool(
     "scan",
-    "Run a local scan and return grouped evidence and local Playwright source path. Omit profiles to discover responsive breakpoints, or supply widths for a matrix. Use the input object from chaos_plan. Only request auth or screenshot when the user authorizes them. Leave screenshot out to keep masked images of confirmed defects only, with up to three close-ups in the reply. Set it to false for none. Never report incomplete or review as a pass. summary.coverage lists blocked requests, exceptions and unmeasured areas.",
+    "Run a local scan and return grouped evidence and local Playwright source path. Omit profiles to discover responsive breakpoints, or supply widths for a matrix. Use the input object from chaos_plan. Only request auth or screenshot when the user authorizes them. Leave screenshot out to keep masked images of confirmed defects only, with up to three close-ups in the reply. Paste the returned image lines into your answer so the user sees them. Set it to false for none. Never report incomplete or review as a pass. summary.coverage lists blocked requests, exceptions and unmeasured areas.",
     {
       ...scanShape,
       compare: z
@@ -557,7 +589,17 @@ export async function start() {
         throw Error("Image unavailable. Request screenshots when scanning.");
       const path = join(dir, file);
       return {
-        content: [{ type: "text" as const, text: path }, imageContent(path)],
+        content: [
+          { type: "text" as const, text: path },
+          imageContent(path),
+          {
+            type: "text" as const,
+            text: showText(
+              [{ file: path, label: check + " " + variant }],
+              true,
+            ),
+          },
+        ],
       };
     },
   );
@@ -573,7 +615,7 @@ export async function start() {
     {},
     () => ({
       origin,
-      version: "1.3.0",
+      version: "1.3.1",
       examples: examples.map((e) => e.plan.name),
       schema: description(),
     }),
@@ -747,7 +789,11 @@ export async function start() {
         if (off) throw Error(screenshotsOff);
         const dir = newDir("capture");
         await evidence(page, dir, input.mask ?? []);
-        return { dir, requests: session.summary() };
+        return new WithImages(
+          { dir, requests: session.summary() },
+          [],
+          [{ file: join(dir, "screen.png"), label: "Current page" }],
+        );
       }
       const plan = parseScenario({ ...input, expect: assertion.parse(expect) });
       const report = await session.check(plan.expect);
@@ -764,7 +810,7 @@ export async function start() {
       save(join(dir, "report.json"), json(result));
       remember(dir, plan);
       await stop();
-      return result;
+      return scenarioResult(result);
     },
   );
   tool(
@@ -832,13 +878,19 @@ export async function start() {
         previous: rerun,
         progress,
       });
+      const shown = new Map<string, ShownImage>();
+      for (const item of result.items)
+        for (const file of item.evidence)
+          if (file.endsWith(".png") && !shown.has(file) && shown.size < 3)
+            shown.set(file, {
+              file,
+              label: [item.page, item.title].filter(Boolean).join(" · "),
+            });
       // A signed-in page can show real data, so its images stay local.
       const images =
         config.storageState || input.pages.some((p) => p.auth)
           ? []
-          : [...new Set(result.items.flatMap((i) => i.evidence))]
-              .filter((f) => f.endsWith(".png"))
-              .slice(0, 3);
+          : [...shown.keys()];
       const value = {
         verdict: result.verdict,
         dir: result.dir,
@@ -850,7 +902,7 @@ export async function start() {
           .slice(0, 30),
         ...(images.length ? { attachedImages: images } : {}),
       };
-      return images.length ? new WithImages(value, images) : value;
+      return new WithImages(value, images, [...shown.values()]);
     },
   );
   tool(

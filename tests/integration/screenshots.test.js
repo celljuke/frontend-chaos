@@ -3,6 +3,7 @@ import { chromium } from "playwright";
 import { createServer } from "node:http";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -19,6 +20,7 @@ import {
   campaign,
   closeups,
   execute,
+  imageLine,
   scan,
 } from "../../dist/packages/reporter/src/index.js";
 import {
@@ -282,11 +284,59 @@ test("agents receive close-ups of confirmed defects unless images are off", asyn
   configure({});
   await session(async (call) => {
     const bad = await call("scan", { path: "/", depth: "quick" });
-    expect(types(bad)).toEqual(["text", "image"]);
+    expect(types(bad)).toEqual(["text", "image", "text"]);
     expect(JSON.parse(bad.content[0].text).attachedImages).toHaveLength(1);
+    // The person sees images only through absolute paths in the answer.
+    const lines = bad.content[2].text.match(/^!\[.*$/gm);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("-annotated.png");
+    expect(lines[1]).toContain("Save blocked by");
+    for (const line of lines) {
+      const path = line.match(/\]\(<?(\/.*?\.png)>?\)$/)[1];
+      expect(existsSync(path)).toBe(true);
+    }
+    const scenario = {
+      name: "shot",
+      path: "/ok",
+      expect: { selector: "button", text: "Other" },
+    };
+    const failed = await call("run", { scenario });
+    expect(failed.content.at(-1).text).toContain("/screen.png)");
     expect(types(await call("scan", { path: "/ok", depth: "quick" }))).toEqual([
       "text",
     ]);
+  });
+  // A signed-in page shows its images to the person without sending them.
+  mkdirSync(join(cwd, ".frontend-chaos"), { recursive: true });
+  writeFileSync(
+    join(cwd, ".frontend-chaos/state.json"),
+    JSON.stringify({
+      cookies: [
+        {
+          name: "session",
+          value: "synthetic",
+          domain: "127.0.0.1",
+          path: "/",
+          expires: -1,
+          httpOnly: true,
+          secure: false,
+          sameSite: "Lax",
+        },
+      ],
+      origins: [],
+    }),
+    { mode: 0o600 },
+  );
+  configure({ storageState: ".frontend-chaos/state.json" });
+  await session(async (call) => {
+    const bad = await call("scan", {
+      path: "/",
+      depth: "quick",
+      ready: "main",
+    });
+    expect(types(bad)).toEqual(["text", "text"]);
+    expect(bad.content[1].text).toContain("were not sent");
+    expect(bad.content[1].text.match(/^!\[/gm)).toHaveLength(2);
   });
   configure({ screenshots: "off" });
   await session(async (call) => {
@@ -313,4 +363,14 @@ test("agents receive close-ups of confirmed defects unless images are off", asyn
   );
   expect(cli.code).toBe(1);
   expect(cli.stderr).toContain("No images will be saved");
+});
+
+test("image lines survive spaces, brackets and private text", () => {
+  const line = imageLine({
+    file: "/a b/(c)/x.png",
+    label: "Mail [jane@example.com] `x`",
+  });
+  expect(line).toMatch(/^!\[Mail  .*\]\(<\/a b\/\(c\)\/x\.png>\)$/);
+  expect(line).not.toContain("jane@");
+  expect(line.match(/[[\]]/g)).toHaveLength(2);
 });

@@ -42,6 +42,26 @@ export default {
 
 Scenario reports list the same evidence under `blocked`, `pageErrors` and `consoleErrors`. The assertion still decides the result. Add `"strict": true` to a scenario to fail it on an uncaught exception and to mark it incomplete when an undeclared request to a local origin was blocked. Query strings are removed from this evidence. Exception and console text can still contain page data.
 
+## Screenshots in 1.3.0
+
+A scan now keeps images of confirmed defects without being asked. Each one has the full page, an annotated copy and a close-up of the affected control. Passing and review checks keep none. After a repair, a scan with `--compare` keeps one image of the fixed page so you can see both sides.
+
+Choose what to keep with `screenshots` in `frontend-chaos.config.ts`, then restart MCP.
+
+| Value | Images kept |
+| --- | --- |
+| `"failures"` (default) | Confirmed scan defects and failed scenarios |
+| `"all"` | Every check, the same as adding `--screenshots` |
+| `"off"` | None. This overrides every flag and agent request |
+
+**Your agent sees close-ups.** `chaos_scan` attaches up to three close-ups of distinct confirmed defects to its reply. Your agent's AI provider receives them. Scans of signed-in pages attach none unless `screenshot` is true. Use `"off"` if page images must never leave your machine.
+
+**Private text is masked first.** Form fields, avatars and email links were already covered. Email addresses, card numbers, formatted phone numbers, access tokens, labeled passwords and long opaque identifiers are now covered wherever they appear as page text. If text keeps changing and cannot be masked, no image is saved.
+
+Masking has limits. It cannot recognize names, postal addresses or account balances. It cannot read text inside images, canvas, CSS content or closed shadow DOM. Add `data-chaos-private` to those elements, or pass `--mask=SELECTOR`. Masks apply to images only, not to the text in reports. Use synthetic data.
+
+A plan saved before 1.3.0 may contain `"screenshot": false`. That still means no images. Remove the line to use the project setting.
+
 ## Resilience campaigns in 1.0.0
 
 A campaign starts with one trusted scenario. It runs the original and each variant in a fresh page at least twice, saves evidence locally, and exports standalone Playwright specs for reproducible assertion failures. The coding agent edits application code. Frontend Chaos verifies the repair with the same scenario, fixtures and assertions.
@@ -110,7 +130,7 @@ Use a unique CSS selector for the control scope and relative selectors for requi
 
 Inspect `campaign.json`, each trial's report, and comparison HTML. A verified repair requires a stable failure before, all passes after, and no ambiguous baseline checks. An already green baseline cannot prove a fix. CLI exit codes are 0 for success, 1 for stable failures and 2 for incomplete, intermittent, unverified or invalid checks. Run the generated spec against both revisions before adopting it in CI. Set a loopback CHAOS_ORIGIN, BASE_URL or Playwright baseURL. Review synthetic fixtures and copy only the selected spec into your suite.
 
-Campaign screenshots require opt-in. Screenshot masks include form fields, common avatar images, header images, contact links and explicit private markers. Add selectors to the scenario's mask for app-specific data. Inspect images before sharing. Masking does not sanitize traces, JSON, exported fixture data or arbitrary text. Suppression totals count observations across sampled windows, including possible repeated controls.
+Campaigns keep one image for each failing case. Set `screenshot` to true to capture every trial. Screenshot masks include form fields, common avatar images, header images, contact links and explicit private markers. Add selectors to the scenario's mask for app-specific data. Inspect images before sharing. Masking does not sanitize traces, JSON, exported fixture data or arbitrary text. Suppression totals count observations across sampled windows, including possible repeated controls.
 
 ## Quick start
 
@@ -361,7 +381,7 @@ Other field generators include long-name, hash, url, number, empty, null, date a
 
 ### Evidence privacy
 
-Screenshots require `--screenshots` or `--screenshot`. Inputs, textareas, editable content marked true and `[data-chaos-private]` are masked in scans. Add one `--mask` per required selector. Missing required masks stop capture. For numeric geometry rendered on a blank canvas use `--controls-only`. Raw screenshots may contain other page content. Plans, selectors, routes and screenshots can be sensitive. Keep the whole .frontend-chaos directory local and ignored by Git.
+Passing checks need `--screenshots` or `--screenshot` to keep an image. Inputs, selects, textareas, editable content marked true and `[data-chaos-private]` are masked in scans. Add one `--mask` per required selector. Missing required masks stop capture. For numeric geometry rendered on a blank canvas use `--controls-only`. Raw screenshots may contain other page content. Plans, selectors, routes and screenshots can be sensitive. Keep the whole .frontend-chaos directory local and ignored by Git.
 
 
 ### Find and verify a layout repair
@@ -455,7 +475,7 @@ npx frontend-chaos scan /orders --ready='#loaded' --plan > orders-plan.json
 npx frontend-chaos scan --from=orders-plan.json --json
 ```
 
-Use an independent readiness marker. Text is checked on ordinary and network runs before any artificial text expansion. Screenshots are opt-in for scans. Use repeatable `--mask` selectors on every capture. A missing mask makes that check incomplete. Screenshots may contain private page data. Inspect them locally. Plans can include selectors, URLs and expected text, so use synthetic inputs. `--timeout=15000` controls individual waits in milliseconds, up to 30000. A scan plan is separate from the lower-level scenario format used by `run` and `replay`.
+Use an independent readiness marker. Text is checked on ordinary and network runs before any artificial text expansion. Scans keep images of confirmed defects only, unless you add `--screenshot`. Use repeatable `--mask` selectors on every capture. A missing mask makes that check incomplete. Screenshots may contain private page data. Inspect them locally. Plans can include selectors, URLs and expected text, so use synthetic inputs. `--timeout=15000` controls individual waits in milliseconds, up to 30000. A scan plan is separate from the lower-level scenario format used by `run` and `replay`.
 
 ### Ask Cursor, Claude Code or Codex
 
@@ -505,6 +525,7 @@ export default {
   startPath: "/sign-in",
   // nextDebug: true,
   // allowOrigins: ["https://api.example.test:8000"],
+  // screenshots: "off",
   // storageState: ".frontend-chaos/auth.json",
 };
 ```

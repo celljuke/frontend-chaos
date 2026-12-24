@@ -4,7 +4,7 @@ import {
   type Observed,
 } from "@frontend-chaos/network";
 import { applyCoverage, mergeRuntime } from "./coverage.js";
-import { privateElements } from "./privacy.js";
+import { maskedScreenshot } from "./privacy.js";
 import type { Browser, Page } from "playwright";
 import { planScan, type ScanInput } from "@frontend-chaos/core";
 import { inspect, stress, summarize } from "@frontend-chaos/playwright";
@@ -151,43 +151,40 @@ async function picture(
 ) {
   if (!input.screenshot) return;
   const file = name + ".png";
-  const mask = (input.mask ?? []).map((s) => page.locator(s));
-  for (const locator of mask) if (!(await locator.count())) throw Error("mask");
-  mask.push(page.locator(privateElements));
   const bytes = input.controlsOnly
-    ? await page
-        .evaluate(() => ({
-          width: innerWidth,
-          height: innerHeight,
-          rects: [
-            ...document.querySelectorAll(
-              "button,a[href],input,select,textarea,[role=button]",
-            ),
-          ]
-            .filter((e) =>
-              e.checkVisibility({
-                checkOpacity: true,
-                checkVisibilityCSS: true,
-              }),
-            )
-            .map((e) => {
-              const r = e.getBoundingClientRect();
-              return { x: r.x, y: r.y, w: r.width, h: r.height };
-            }),
-        }))
-        .then((v) => controlMap(v.width, v.height, v.rects))
-    : await page.screenshot({
-        mask,
-        animations: "disabled",
-        caret: "hide",
-        timeout: 5000,
-      });
-  for (const locator of mask.slice(0, -1))
-    if (!(await locator.count())) throw Error("mask disappeared");
-  const { writeFileSync } = await import("node:fs");
-  writeFileSync(join(dir, file), bytes, { flag: "wx", mode: 0o600 });
+    ? await controlOutline(page)
+    : await render(page, input);
+  save(join(dir, file), bytes);
   return file;
 }
+const render = (page: Page, input: ScanInput) =>
+  maskedScreenshot(page, input.mask ?? [], {
+    animations: "disabled",
+    caret: "hide",
+    timeout: 5000,
+  });
+const controlOutline = (page: Page) =>
+  page
+    .evaluate(() => ({
+      width: innerWidth,
+      height: innerHeight,
+      rects: [
+        ...document.querySelectorAll(
+          "button,a[href],input,select,textarea,[role=button]",
+        ),
+      ]
+        .filter((e) =>
+          e.checkVisibility({
+            checkOpacity: true,
+            checkVisibilityCSS: true,
+          }),
+        )
+        .map((e) => {
+          const r = e.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        }),
+    }))
+    .then((v) => controlMap(v.width, v.height, v.rects));
 async function attempt(
   browser: Browser,
   project: ProjectConfig,
@@ -196,6 +193,8 @@ async function attempt(
   check: Check,
   repeat = 0,
   discover = false,
+  // Hold an image in memory until the check is confirmed or a repair is shown.
+  hold?: "failures" | "always",
 ) {
   const fault = check.name.startsWith("retry-");
   const slow = check.name === "slow" ? input.slowMs : undefined;
@@ -219,6 +218,11 @@ async function attempt(
   page.setDefaultTimeout(timeout);
   const url = new URL(input.path, project.origin);
   const observedReads = new Set<string>();
+  let held: Buffer | undefined;
+  const keep = async () => {
+    // A missing image must not change the verdict of an automatic capture.
+    held = await render(page, input).catch(() => undefined);
+  };
   page.on("request", (req) => {
     if (req.method() !== "GET") return;
     const target = new URL(req.url());
@@ -346,8 +350,9 @@ async function attempt(
       if (actual !== input.text) {
         row.detail = "Text assertion mismatch. Reproduction required.";
         row.image = await picture(page, dir, captureName, input);
+        if (hold) await keep();
         row.status = "review";
-        return { row, mismatch: actual };
+        return { row, mismatch: actual, held };
       }
     }
     if (fault || slow) {
@@ -408,6 +413,14 @@ async function attempt(
       row.counts[issue.kind] = (row.counts[issue.kind] ?? 0) + 1;
     row.image = await picture(page, dir, captureName, input);
     row.geometry = await page.evaluate(measureControls);
+    // Measurement restores scroll positions, so the image matches the geometry.
+    if (
+      hold === "always" ||
+      (hold &&
+        (row.geometry.problems.some((p) => p.confidence === "high") ||
+          observations.get(page)?.summary().pageErrors))
+    )
+      await keep();
     row.unmeasured = await page.evaluate(unmeasuredAreas);
     if (input.virtualized) {
       const g = row.geometry;
@@ -518,7 +531,7 @@ async function attempt(
     // Keep the verdict consistent across attempts before exceptions are confirmed.
     if (row.status === "pass" && observations.get(page)?.summary().pageErrors)
       row.status = "review";
-    return { row, points };
+    return { row, points, held };
   } catch {
     if (navigationHint(page)) {
       row.detail = navigationHint(page)!;
@@ -587,6 +600,23 @@ export async function scanProject(config: ProjectConfig, input: ScanInput) {
   }
   return project;
 }
+// Pick one close-up for each distinct confirmed defect, most important first.
+export function closeups(report: ScanReport, limit = 3) {
+  const files: string[] = [];
+  for (const defect of report.defects ?? []) {
+    if (files.length >= limit) break;
+    if (!defect.confirmed) continue;
+    const [name, number] = defect.examples[0].split(/:(?=\d+$)/);
+    const row = report.rows.find((r) => r.name === name);
+    const problem = row?.geometry?.problems[Number(number) - 1];
+    if (!row?.crops || !problem) continue;
+    // Only problems with a position have a close-up.
+    const file =
+      row.crops[row.geometry!.problems.filter((p) => p.rect).indexOf(problem)];
+    if (file) files.push(join(report.dir, file));
+  }
+  return files;
+}
 // Aggregate by structural slot while retaining individual row evidence.
 export function groupControls(rows: Row[]) {
   const groups = new Map<
@@ -647,9 +677,20 @@ export async function scan(
   baseline?: string,
   progress?: ProgressHandler,
 ) {
-  const { input, checks, automatic } = planScan(raw);
+  const { input: planned, checks, automatic } = planScan(raw);
   let breakpoints: number[] | undefined;
-  const project = await scanProject(config, input);
+  const project = await scanProject(config, planned);
+  const setting = project.screenshots ?? "failures";
+  const input: ScanInput = {
+    ...planned,
+    screenshot:
+      setting !== "off" && (planned.screenshot ?? setting === "all")
+        ? true
+        : undefined,
+    ...(setting === "off" ? { windowScreenshots: undefined } : {}),
+  };
+  const automaticImages =
+    setting === "failures" && planned.screenshot === undefined;
   const fingerprint = digest({
     layoutVersion: 7,
     origin: project.origin,
@@ -657,7 +698,20 @@ export async function scan(
     allowOrigins: project.allowOrigins,
     input,
   });
-  const prior = baseline ? readBaseline(baseline, fingerprint) : undefined;
+  // Before 1.3.0 the CLI recorded an unused screenshot option as false.
+  const legacy = digest({
+    layoutVersion: 7,
+    origin: project.origin,
+    session: project.storageState,
+    allowOrigins: project.allowOrigins,
+    input: { ...planned, screenshot: false },
+  });
+  const prior = baseline
+    ? readBaseline(
+        baseline,
+        input.screenshot ? [fingerprint] : [fingerprint, legacy],
+      )
+    : undefined;
   const dir = newDir("scan");
   const rows: Row[] = [];
   let budget = input.maxProbes ?? (input.depth === "deep" ? 10 : 0);
@@ -685,7 +739,7 @@ export async function scan(
   let stopped: ScanReport["stopped"];
   const partial = join(dir, "partial.json");
   if (!input.path.includes("?") && !input.api?.includes("?") && !input.text)
-    save(join(dir, "plan.json"), json(input));
+    save(join(dir, "plan.json"), json(planned));
   const notify = async (check: string, attempt: number) => {
     const event = {
       dir,
@@ -714,6 +768,7 @@ export async function scan(
   };
   for (const check of checks) {
     await notify(check.name, 1);
+    const old = prior?.find((r) => r.name === check.name);
     const result = await attempt(
       browser,
       project,
@@ -722,6 +777,11 @@ export async function scan(
       check,
       0,
       automatic && breakpoints === undefined,
+      automaticImages
+        ? old?.status === "confirmed"
+          ? "always"
+          : "failures"
+        : undefined,
     );
     if (result.points) {
       breakpoints = result.points;
@@ -956,9 +1016,17 @@ export async function scan(
       repeatedErrors,
       check.name.startsWith("retry-") || check.name === "slow",
     );
-    const old = prior?.find((r) => r.name === row.name);
-    if (prior && baseline) {
-      row.comparison = compareRow(row, old);
+    if (prior && baseline) row.comparison = compareRow(row, old);
+    if (
+      result.held &&
+      (row.status === "confirmed" ||
+        row.controlsStatus === "confirmed" ||
+        old?.status === "confirmed")
+    ) {
+      row.image = check.name + ".png";
+      save(join(dir, row.image), result.held);
+    }
+    if (prior && baseline && setting !== "off") {
       if (
         old?.image === check.name + ".png" &&
         row.image &&

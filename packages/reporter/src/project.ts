@@ -34,6 +34,8 @@ const schema = z.strictObject({
     .array(z.string().regex(/^(?:\/|https?:\/\/)/))
     .max(30)
     .optional(),
+  // Which checks keep an image. "off" wins over every flag and agent request.
+  screenshots: z.enum(["failures", "all", "off"]).optional(),
 });
 export type ProjectConfig = z.infer<typeof schema>;
 
@@ -56,7 +58,7 @@ export function readProject(): ProjectConfig | undefined {
     throw Error(
       "Invalid " +
         configFile +
-        " (expected origin, optional app, startPath, caFile, storageState, nextDebug, allowOrigins and ignoreBlocked)",
+        " (expected origin, optional app, startPath, caFile, storageState, nextDebug, allowOrigins, ignoreBlocked and screenshots)",
     );
   return detectNext(result.data);
 }

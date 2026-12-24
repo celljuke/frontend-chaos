@@ -185,7 +185,8 @@ export async function workflow(command: string, args: string[]) {
         screenshot:
           flags.has("screenshot") ||
           flags.has("screenshots") ||
-          flags.has("controls-only"),
+          flags.has("controls-only") ||
+          undefined,
         depth: opt("depth"),
         height: opt("height") ? Number(opt("height")) : undefined,
         readyFailureLimit: opt("ready-failure-limit")
@@ -227,6 +228,10 @@ export async function workflow(command: string, args: string[]) {
     return console.log(json(input));
   }
   await scanProject(config, input);
+  if (config.screenshots === "off" && input.screenshot)
+    console.error(
+      'No images will be saved. screenshots is "off" in frontend-chaos.config.ts.',
+    );
   const browser = await chromium.launch();
   try {
     const report = await scan(

@@ -226,8 +226,10 @@ export async function campaign(
       trials.push(
         await execute(browser, origin, scenario, {
           project,
-          screenshot,
-          captureOnFailure: false,
+          // One image is enough for a repeated failure, plus one after a repair.
+          screenshot:
+            screenshot || (attempt === 1 && previous[i]?.status === "fail"),
+          captureOnFailure: attempt === 1,
         }),
       );
     }

@@ -11,6 +11,10 @@
 | 0.17 | Confirm baseline failures, rerun after the agent edits the app and review standalone specs. A removed required control must fail verification. |
 | 1.0 RC | Run browser, package, setup, demo and repeat checks. Verify 29 tools in a real editor, test a representative app, audit masks and review exported tests before stable release. |
 
+## 1.3.0 · Proof for one change
+
+`verify` gives one verdict for the files that changed, and a checklist compares the result with the request. Confirmed defects keep masked images. Follow-ups are running `verify` in CI, telling old problems on a page from new ones, and testing on real apps outside this repository.
+
 ## 1.2.0 · Trustworthy results
 
 A pass must mean the page was seen. Scans report blocked requests, uncaught exceptions, server errors and unmeasured controls. Follow-ups are measuring open shadow roots and same-origin iframes, matching GraphQL POST reads, and recognizing a handled error with a manual retry button, which is still reported as incomplete.

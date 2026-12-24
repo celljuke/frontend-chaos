@@ -8,8 +8,7 @@ Frontend Chaos opens your local app in a real browser and breaks things on purpo
 
 Use it from the terminal, or let Claude Code, Cursor or Codex run it. It runs on your machine and needs no account or API key.
 
-<!-- Demo video goes here. Replace this image with a poster or GIF that links to it. -->
-![A scan outlines a "Change status" button in blue and the Menu button covering it in red](https://raw.githubusercontent.com/celljuke/frontend-chaos/main/docs/images/covered-button.png)
+![Frontend Chaos finds a Menu button covering Change status, then passes after the fix](https://raw.githubusercontent.com/celljuke/frontend-chaos/main/docs/images/demo.gif)
 
 ## See it catch a bug
 
@@ -33,7 +32,7 @@ Change status blocked by Menu · Change status (button) at 375px
   51% overlap, 55.1% sampled interception
 ```
 
-The last line of the output is a local report with images like the one above. Now change `broken` to `fixed` in the command, and the scan passes.
+The last line of the output is the path of a local report with images of the defect. Now change `broken` to `fixed` in the command, and the scan passes.
 
 ## Add it to your project
 

@@ -2,6 +2,8 @@
 
 A scan now keeps images of confirmed defects without being asked. Each one has the full page, an annotated copy and a close-up of the affected control. Passing and review checks keep none. After a repair, a scan with `--compare` keeps one image of the fixed page so you can see both sides.
 
+![An annotated scan image. The Menu button, outlined in red, covers the Change status button, outlined in blue](images/covered-button.png)
+
 Choose what to keep with `screenshots` in `frontend-chaos.config.ts`, then restart MCP.
 
 | Value | Images kept |

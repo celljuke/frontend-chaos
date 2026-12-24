@@ -1,3 +1,4 @@
+import { hidePrivate } from "./privacy.js";
 import { PNG } from "pngjs";
 import { join } from "node:path";
 import { readFileSync, writeFileSync, lstatSync } from "node:fs";
@@ -176,7 +177,8 @@ export function caption(img: PNG, g: Geometry, font: Font, only?: number) {
   const lines: { s: string; x: number; y: number; color: number[] }[] = [];
   function add(value: string, color: number[], x = 16) {
     let s = "";
-    for (const word of value.split(" ")) {
+    // Control names come from page text.
+    for (const word of hidePrivate(value).split(" ")) {
       if (s && measure(font, s + " " + word) > width - x - 16) {
         lines.push({ s, x, y, color });
         y += 24;

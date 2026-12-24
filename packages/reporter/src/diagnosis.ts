@@ -139,7 +139,7 @@ const priorRow = z.object({
     .optional(),
 });
 const baseline = z.object({ fingerprint: z.string(), rows: z.array(priorRow) });
-export function readBaseline(dir: string, fingerprint: string) {
+export function readBaseline(dir: string, fingerprints: string[]) {
   if (!/^\.frontend-chaos\/scan-[a-zA-Z0-9_-]+$/.test(dir))
     throw Error("Use the previous local .frontend-chaos/scan-ID directory.");
   const path = join(dir, "report.json");
@@ -149,7 +149,7 @@ export function readBaseline(dir: string, fingerprint: string) {
   if (!lstatSync(path).isFile() || lstatSync(path).size > 96000000)
     throw Error("Invalid scan report.");
   const result = baseline.safeParse(JSON.parse(readFileSync(path, "utf8")));
-  if (!result.success || result.data.fingerprint !== fingerprint)
+  if (!result.success || !fingerprints.includes(result.data.fingerprint))
     throw Error(
       "Use a compatible scan of the same origin, session configuration and plan.",
     );

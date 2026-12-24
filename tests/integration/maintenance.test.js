@@ -62,6 +62,10 @@ test("doctor detects old copies, preview preserves them and update is idempotent
       .replace(
         /## Start from a short request[\s\S]*?## Pick a flow/,
         "## Pick a flow",
+      )
+      .replace(
+        "Campaigns keep one image for each failing case.",
+        "Campaigns default to no screenshots.",
       );
   const legacy = previous(current);
   write(skill, legacy);

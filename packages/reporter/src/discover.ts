@@ -252,7 +252,7 @@ export async function discover(
       ready,
       reads: [...reads.values()],
       modules: [...first.modules],
-      notices: [...text.errors, ...text.loading],
+      notices: [...text.errors.slice(0, 20), ...text.loading],
     };
   } finally {
     await first.close();

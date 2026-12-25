@@ -2,6 +2,10 @@
 
 Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
 
+## 1.4.2
+
+- **Empty states with error words.** When a request fails, text such as “No failed logins” or “0 errors” no longer counts as an error message. A page that only shows such text is now a confirmed defect, in `scan` and in `verify`. Text that could be either, such as “Sorry, no results found”, gets REVIEW in `scan` and INCOMPLETE in `verify`.
+
 ## 1.4.1
 
 - **Readable demo.** `npx frontend-chaos demo` prints a short result instead of JSON. Add `--json` for the old output.

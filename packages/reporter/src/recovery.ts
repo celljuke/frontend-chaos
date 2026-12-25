@@ -1,4 +1,5 @@
 import { cleanText } from "@frontend-chaos/network";
+import { errorLines, isEmptyState } from "./notice.js";
 import type { ScanInput } from "@frontend-chaos/core";
 import type { JSHandle, Page, Request, Response } from "playwright";
 
@@ -39,8 +40,6 @@ export function pageText(loading: string): PageText {
 const busySelector = '[aria-busy="true"],[role="progressbar"]';
 // Counters and times change on every load.
 const same = (line: string) => line.toLowerCase().replace(/\d+/g, "#");
-const emptyText =
-  /^(no|none|nothing|empty)\b|\b(no|nothing|not|empty)\b.*\b(found|yet|available|results?|data|items?|match\w*)\b|^all (clear|caught up)\b/i;
 // Decide what a failing page is missing. An unknown language or wording must
 // not turn into a confirmed defect.
 export function compareLoads(
@@ -69,13 +68,14 @@ export function compareLoads(
       added.some(
         (line) =>
           /\p{L}{2}/u.test(line) &&
-          !emptyText.test(line) &&
+          !isEmptyState(line) &&
           !/^(loading|please wait)\b/i.test(line),
       ),
-    empty: failing.lines.some((line) => emptyText.test(line)),
+    empty: failing.lines.some((line) => isEmptyState(line)),
   };
 }
-// Visible lines that read like an error or a loading message.
+// Visible lines that may be an error, an empty state or a loading message.
+// The patterns are broad. readNotice decides what a line really says.
 export function noticeLines() {
   const pick = (expression: RegExp) => [
     ...new Set(
@@ -87,8 +87,11 @@ export function noticeLines() {
   ];
   return {
     errors: pick(
-      /\b(errors?|failed|failure|unable|wrong|problem|unavailable|try again|retry|reload|offline|oops|sorry)\b|\b(could|can|did|was)( not|n['’]t)\b|\bcannot\b/i,
-    ).slice(0, 20),
+      /\b(errors?|failed|failure|unable|wrong|problem|unavailable|try again|retry|reload|offline|oops|sorry)\b|\b(could|can|did|was)( not|n['’]t)\b|\bcannot\b|\bno\b.*\bcould be\b|\bno (internet|network|connection)\b/i,
+    ).slice(0, 100),
+    empty: pick(
+      /\b(no|none|nothing|empty|not|0|zero|find|match)\b|n['’]t\b|^all (clear|caught up)\b/i,
+    ).slice(0, 100),
     loading: pick(/^(loading|please wait)\b/i).slice(0, 20),
     blank:
       !document.body.innerText.trim() &&
@@ -203,7 +206,7 @@ export async function watchRead(
   const generic = !input.errorMarker;
   let baseline: JSHandle<WeakMap<Element, string>> | undefined;
   let baselineCount: number | undefined;
-  let baselineErrors: string[] = [];
+  let baselineLines: string[] = [];
   const events: {
     stage: string;
     ms: number;
@@ -266,7 +269,8 @@ export async function watchRead(
           remember: true,
         })
       ).length;
-      baselineErrors = (await page.evaluate(noticeLines)).errors;
+      const { errors, empty } = await page.evaluate(noticeLines);
+      baselineLines = [...errors, ...empty];
       await record("before-response");
     } catch {
       baseline = undefined;
@@ -512,6 +516,16 @@ export async function watchRead(
       await alerts.evaluateAll(readAlerts, { prior: baseline, generic })
     )
       .filter((a) => !a.known && (!a.line || !usual.has(same(a.line))))
+      // An empty state can use the alert role too.
+      .filter(
+        (a) =>
+          input.errorMarker ||
+          !a.line ||
+          !a.line
+            .split("\n")
+            .filter((line) => line.trim())
+            .every((line) => isEmptyState(line.trim())),
+      )
       .map((a) => a.line);
     if (alert.some((line) => line || input.errorMarker))
       return {
@@ -519,8 +533,11 @@ export async function watchRead(
         via: input.errorMarker ? "marker" : "alert",
         lines: clean(alert.filter(Boolean)),
       };
-    const fresh = text.errors.filter(
-      (l) => !baselineErrors.includes(l) && !usual.has(same(l)),
+    const isNew = (l: string) =>
+      !baselineLines.includes(l) && !usual.has(same(l));
+    const fresh = errorLines(
+      text.errors.filter(isNew),
+      text.empty.filter(isNew),
     );
     if (fresh.length && !input.errorMarker)
       return { kind: "error-shown", via: "text", lines: clean(fresh) };

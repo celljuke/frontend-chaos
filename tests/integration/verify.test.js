@@ -128,12 +128,14 @@ test("endless loading, a blank page and silence are told apart", async (t) => {
     "/orders": list(""),
     "/blank": list(`document.body.innerHTML=""`),
     "/quiet": list(`slot.innerHTML="<p>Orders</p>"`),
+    "/none": list(`slot.innerHTML="<p>No failed orders</p>"`),
   });
   const failed = "Failed GET /api/orders";
-  const [stuck, blank, quiet, optional] = await Promise.all([
+  const [stuck, blank, quiet, none, optional] = await Promise.all([
     app.verify("/orders"),
     app.verify("/blank"),
     app.verify("/quiet"),
+    app.verify("/none"),
     app.verify("/quiet", "--optional-read=/api/orders"),
   ]);
   expect(stuck).toMatchObject({ verdict: "FAIL", code: 1 });
@@ -142,6 +144,8 @@ test("endless loading, a blank page and silence are told apart", async (t) => {
   expect(blank.item(failed).reason).toContain("blank");
   expect(quiet).toMatchObject({ verdict: "FAIL", code: 1 });
   expect(quiet.item(failed).reason).toContain("no data and no error message");
+  expect(none).toMatchObject({ verdict: "FAIL", code: 1 });
+  expect(none.item(failed).reason).toContain("no data and no error message");
   expect(optional.status(failed)).toBe("look-at");
   expect(optional.verdict).toBe("PASS");
 }, 90000);

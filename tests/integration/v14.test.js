@@ -236,3 +236,29 @@ test("stress text never becomes part of a control name", async (t) => {
   for (const mode of ["expand", "unicode", "names"])
     expect(await names(mode), mode).toEqual(expected);
 });
+
+test("an empty state with error words does not pass as an error message", async (t) => {
+  const show = (html) => list(`slot.innerHTML='${html}'`);
+  const { fails } = await setup(t, {
+    "/no-failed": show("<p>No failed logins</p>"),
+    "/alert-role": show("<p role=alert>No failed logins</p>"),
+    "/real": show("<p>No data, the request failed</p>"),
+    "/both": show("<p>No failed logins</p><p>Could not load alerts</p>"),
+    "/open": show("<p>No failed logins</p><button>Try again</button>"),
+  });
+  const [noFailed, alertRole, real, both, open] = await Promise.all(
+    ["/no-failed", "/alert-role", "/real", "/both", "/open"].map((path) =>
+      fails(path),
+    ),
+  );
+  for (const { row, report } of [noFailed, alertRole]) {
+    expect(row.status, row.detail).toBe("confirmed");
+    expect(report.defects[0].cause).toBe("Missing error state");
+  }
+  for (const { row } of [real, both])
+    expect(row, row.detail).toMatchObject({
+      status: "pass",
+      recovery: "error-shown",
+    });
+  expect(open.row.status, open.row.detail).toBe("review");
+}, 90000);

@@ -121,8 +121,10 @@ Scans cover layout, controls and failed page data. `verify` also tries simple fo
 
 - **Start:** [Setup](https://github.com/celljuke/frontend-chaos/blob/main/docs/setup.md) · [Coding agents and MCP](https://github.com/celljuke/frontend-chaos/blob/main/docs/agents.md) · [Troubleshooting](https://github.com/celljuke/frontend-chaos/blob/main/docs/troubleshooting.md) · [Upgrading](https://github.com/celljuke/frontend-chaos/blob/main/docs/upgrading.md)
 - **Test:** [Scan a page](https://github.com/celljuke/frontend-chaos/blob/main/docs/scan.md) · [Verify a change](https://github.com/celljuke/frontend-chaos/blob/main/docs/verify.md) · [Signed-in pages](https://github.com/celljuke/frontend-chaos/blob/main/docs/sign-in.md) · [Results](https://github.com/celljuke/frontend-chaos/blob/main/docs/results.md) · [Screenshots and privacy](https://github.com/celljuke/frontend-chaos/blob/main/docs/screenshots.md)
-- **Go further:** [Scenarios, exported tests and CI](https://github.com/celljuke/frontend-chaos/blob/main/docs/scenarios.md) · [Resilience campaigns](https://github.com/celljuke/frontend-chaos/blob/main/docs/campaigns.md) · [Chrome extension](https://github.com/celljuke/frontend-chaos/blob/main/docs/extension.md)
+- **Go further:** [Check pull requests on GitHub](https://github.com/celljuke/frontend-chaos/blob/main/docs/ci.md) · [Scenarios and exported tests](https://github.com/celljuke/frontend-chaos/blob/main/docs/scenarios.md) · [Resilience campaigns](https://github.com/celljuke/frontend-chaos/blob/main/docs/campaigns.md) · [Chrome extension](https://github.com/celljuke/frontend-chaos/blob/main/docs/extension.md)
 
 Found a bug or a wrong result? [Open an issue](https://github.com/celljuke/frontend-chaos/issues). To work on the code, read [Contributing](https://github.com/celljuke/frontend-chaos/blob/main/CONTRIBUTING.md).
+
+Every check is free and stays free. A paid plan for teams is planned. See [Pricing](https://github.com/celljuke/frontend-chaos/blob/main/docs/pricing.md).
 
 Licensed under [MIT](https://github.com/celljuke/frontend-chaos/blob/main/LICENSE).

@@ -5,7 +5,7 @@ permissions:
 jobs:
   chromium:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
@@ -26,3 +26,35 @@ jobs:
       - run: bash tests/smoke.sh
       - run: bash scripts/verify-package.sh
       - run: pnpm run repeat
+  # Runs the action from this checkout on an app with one old and one new problem.
+  action:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm install --global pnpm@10.5.2
+      - run: pnpm install --frozen-lockfile
+      - run: npm pack --ignore-scripts && mv frontend-chaos-*.tgz package.tgz
+      - run: bash tests/action/create.sh action-app
+      - id: chaos
+        continue-on-error: true
+        uses: ./
+        with:
+          working-directory: action-app
+          pages: /orders
+          setup: echo yes > ready.txt
+          start: node server.mjs
+          package: ${{ github.workspace }}/package.tgz
+      - run: |
+          test "$OUTCOME" = failure
+          test "$VERDICT" = FAIL
+          grep -q "New problems (2)" action-app/.frontend-chaos/verify-*/summary.md
+          grep -q "Already broken before this change (1)" action-app/.frontend-chaos/verify-*/summary.md
+        env:
+          OUTCOME: ${{ steps.chaos.outcome }}
+          VERDICT: ${{ steps.chaos.outputs.verdict }}

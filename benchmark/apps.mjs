@@ -45,7 +45,7 @@ tab2.onclick=reviews</script>`,
     bug: "Load more does nothing and says nothing when its request fails",
     page: (
       fixed,
-    ) => `<h1>Orders</h1><ul id="orders" data-testid="orders"></ul><p id="note"></p><button id="more">Load more</button><script>
+    ) => `<h1>Orders</h1><ul id="orders" data-testid="orders"></ul><p id="note" role="status"></p><button id="more">Load more</button><script>
 let n=1;const next=()=>get("/api/orders?page="+n).then(d=>{orders.insertAdjacentHTML("beforeend",rows(d));n++;note.textContent=""})
 .catch(()=>{${fixed ? `note.textContent="Could not load more orders. Try again."` : ""}});
 more.onclick=next;next()</script>`,
@@ -83,7 +83,7 @@ try{await send("/api/orders",{});note.textContent="Order placed"}catch{note.text
     bug: "A slow answer to an old search replaces the newer result",
     page: (
       fixed,
-    ) => `<h1>Search</h1><input id="q" type="search" aria-label="Search"><p id="found">Type to search</p><script>
+    ) => `<h1>Search</h1><input id="q" type="search" aria-label="Search"><p id="found" role="status">Type to search</p><script>
 let last=0;q.oninput=async()=>{const mine=++last;try{const d=await get("/api/search?q="+encodeURIComponent(q.value));${fixed ? "if(mine===last)" : ""}found.textContent="Result for "+d[0].name}catch{found.textContent="Search failed. Try again."}}</script>`,
   },
   {
@@ -117,7 +117,7 @@ const load=()=>send("/graphql",{operationName:"Inbox",query:"query Inbox { messa
     bug: "The reply is cleared although it was not sent",
     page: (
       fixed,
-    ) => `<h1>Reply</h1><form id="f"><label>Message <textarea name="text" required></textarea></label><button>Send</button></form><p id="note"></p><script>
+    ) => `<h1>Reply</h1><form id="f"><label>Message <textarea name="text" required></textarea></label><button>Send</button></form><p id="note" role="status"></p><script>
 f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;const text=f.text.value;${fixed ? "" : "f.reset();"}
 try{await send("/api/replies",{text});f.reset();note.textContent="Sent"}catch{note.textContent="Your reply was not sent. Try again."}b.disabled=false}</script>`,
   },
@@ -151,7 +151,7 @@ customElements.define("send-box",class extends HTMLElement{connectedCallback(){t
     bug: "Try again only hides the error and never sends the message",
     page: (
       fixed,
-    ) => `<h1>Contact us</h1><form id="f">${field("Email", "email", "email")}<button>Send</button></form><div id="note"></div><script>
+    ) => `<h1>Contact us</h1><form id="f">${field("Email", "email", "email")}<button>Send</button></form><div id="note" role="status"></div><script>
 let busy=false;const go=async()=>{if(busy)return;busy=true;note.innerHTML="";try{await send("/api/contact",{});note.textContent="Message sent"}
 catch{note.innerHTML='<p role="alert">Your message was not sent.</p><button type="button" id="again">Try again</button>';again.onclick=${fixed ? "go" : `()=>{again.disabled=true}`}}busy=false};
 f.onsubmit=e=>{e.preventDefault();go()}</script>`,
@@ -176,7 +176,7 @@ function load(){slot.innerHTML=${spinner};send("/api/users/search",{status:"acti
     bug: "Saving the settings fails without any message",
     page: (
       fixed,
-    ) => `<h1>Settings</h1><form id="f"><label>Team name <input name="team" value="Blue"></label><button>Save</button></form><p id="note"></p><script>
+    ) => `<h1>Settings</h1><form id="f"><label>Team name <input name="team" value="Blue"></label><button>Save</button></form><p id="note" role="status"></p><script>
 f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{await send("/api/settings",{});note.textContent="Saved"}catch{${fixed ? `note.textContent="The settings could not be saved."` : ""}}b.disabled=false}</script>`,
   },
   {
@@ -211,7 +211,7 @@ const load=()=>get("/api/users").then(d=>{slot.innerHTML='<ul data-testid="users
     id: "admin/keyboard",
     bug: "A menu item cannot be reached with the keyboard",
     page: (fixed) =>
-      `<h1>Team</h1><button>Invite</button> ${fixed ? `<button id="x">Edit roles</button>` : `<span id="x" class="link">Edit roles</span>`}<p id="note"></p><style>.link{cursor:pointer;text-decoration:underline}</style><script>x.onclick=()=>{note.textContent="Roles"}</script>`,
+      `<h1>Team</h1><button>Invite</button> ${fixed ? `<button id="x">Edit roles</button>` : `<span id="x" class="link">Edit roles</span>`}<p id="note" role="status"></p><style>.link{cursor:pointer;text-decoration:underline}</style><script>x.onclick=()=>{note.textContent="Roles"}</script>`,
   },
   {
     id: "admin/contrast",
@@ -224,15 +224,49 @@ const load=()=>get("/api/users").then(d=>{slot.innerHTML='<ul data-testid="users
     bug: "A double click in the new user dialog creates two users",
     page: (
       fixed,
-    ) => `<h1>Users</h1><button id="add">New user</button><dialog id="d"><form id="f">${field("Name", "name")}<button>Create</button></form><p id="note"></p></dialog><script>
+    ) => `<h1>Users</h1><button id="add">New user</button><dialog id="d"><form id="f">${field("Name", "name")}<button>Create</button></form><p id="note" role="status"></p></dialog><script>
 add.onclick=()=>d.showModal();f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");${fixed ? "if(b.disabled)return;b.disabled=true;" : ""}try{await send("/api/users",{});note.textContent="Created"}catch{note.textContent="The user could not be created."}b.disabled=false}</script>`,
+  },
+  {
+    id: "admin/unlabelled",
+    bug: "A screen reader cannot tell what a text field is for",
+    page: (fixed) =>
+      `<h1>Invite</h1><p>Email address</p><input type="email"${fixed ? ` aria-label="Email address"` : ""}><button>Invite</button>`,
+  },
+  {
+    id: "admin/silent-error",
+    bug: "A screen reader is not told that saving failed",
+    page: (
+      fixed,
+    ) => `<h1>Profile</h1><form id="f"><label>Display name <input name="name" value="Sam"></label><button>Save</button></form><p id="note"${fixed ? ` role="status"` : ""}></p><script>
+f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{await send("/api/profile",{});note.textContent="Saved"}catch{note.textContent="Your profile could not be saved."}b.disabled=false}</script>`,
+  },
+  {
+    id: "admin/session",
+    bug: "An expired session sends the user to sign in and the text is lost",
+    page: (
+      fixed,
+    ) => `<div id="app"><h1>New article</h1><form id="f"><label>Text <textarea name="text" required></textarea></label><button>Publish</button></form><p id="note" role="status"></p></div><script>
+f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;const text=f.text.value;
+const r=await fetch("/api/articles",{method:"POST",body:text}).catch(()=>({}));
+if(r.status===401){${fixed ? `sessionStorage.setItem("draft",text);` : ""}history.pushState({},"","/sign-in");app.innerHTML="<h1>Sign in</h1><button>Sign in</button>";return}
+note.textContent=r.ok?"Published":"The article could not be published. Try again.";b.disabled=false}</script>`,
+  },
+  {
+    id: "admin/offline",
+    bug: "Show more stays disabled after the connection was lost for a moment",
+    page: (
+      fixed,
+    ) => `<h1>Events</h1><ul id="events" data-testid="events"></ul><p id="note" role="status"></p><button id="more">Show more</button><script>
+let n=1;const next=()=>get("/api/events?page="+n).then(d=>{events.insertAdjacentHTML("beforeend",rows(d));n++;note.textContent="";more.disabled=false});
+more.onclick=()=>{more.disabled=true;next().catch(()=>{note.textContent="Could not load more events.";${fixed ? "more.disabled=false" : ""}})};next().catch(()=>{note.textContent="Could not load the events."})</script>`,
   },
   // Booking
   {
     id: "booking/next-week",
     bug: "The calendar disappears when the next week cannot be loaded",
     page: (fixed) => `<div id="app"></div><script>
-let week=0;const show=()=>get("/api/week?n="+week).then(d=>{app.innerHTML='<h1>Free times</h1><ul data-testid="times">'+rows(d)+'</ul><p id="note"></p><button onclick="next()">Next week</button>'});
+let week=0;const show=()=>get("/api/week?n="+week).then(d=>{app.innerHTML='<h1>Free times</h1><ul data-testid="times">'+rows(d)+'</ul><p id="note" role="status"></p><button onclick="next()">Next week</button>'});
 function next(){week++;show().catch(()=>{week--;${fixed ? `note.textContent="Could not load the next week. Try again."` : `app.innerHTML=""`}})}
 show().catch(()=>{app.innerHTML=${alertBox("Could not load the times.", "show")}})</script>`,
   },
@@ -241,7 +275,7 @@ show().catch(()=>{app.innerHTML=${alertBox("Could not load the times.", "show")}
     bug: "The booking form says Saving forever when the request fails",
     page: (
       fixed,
-    ) => `<h1>Book a table</h1><form id="f">${field("Name", "name")}${field("Guests", "guests", "number")}<button>Book</button></form><p id="note"></p><script>
+    ) => `<h1>Book a table</h1><form id="f">${field("Name", "name")}${field("Guests", "guests", "number")}<button>Book</button></form><p id="note" role="status"></p><script>
 f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;note.textContent="Saving...";try{await send("/api/bookings",{});note.textContent="Booked"}catch{${fixed ? `note.textContent="The booking failed. Try again.";b.disabled=false` : ""}}}</script>`,
   },
   {
@@ -257,7 +291,7 @@ f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.d
     bug: "The page says booked although the reply says it failed",
     page: (
       fixed,
-    ) => `<h1>Confirm</h1><form id="f">${field("Email", "email", "email")}<button>Confirm</button></form><p id="note"></p><script>
+    ) => `<h1>Confirm</h1><form id="f">${field("Email", "email", "email")}<button>Confirm</button></form><p id="note" role="status"></p><script>
 f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{const r=await send("/api/confirm",{});${fixed ? `if(!r.ok)throw Error("refused");` : ""}note.textContent="Booked"}catch{note.textContent="The booking failed. Try again."}b.disabled=false}</script>`,
   },
   {
@@ -273,7 +307,7 @@ customElements.define("rate-us",class extends HTMLElement{connectedCallback(){th
     bug: "A cancelled booking disappears although the request failed",
     page: (
       fixed,
-    ) => `<h1>My bookings</h1><p id="row">Friday 19:00 <button id="x">Cancel booking</button></p><p id="note"></p><script>
+    ) => `<h1>My bookings</h1><p id="row">Friday 19:00 <button id="x">Cancel booking</button></p><p id="note" role="status"></p><script>
 x.onclick=async()=>{x.disabled=true;row.hidden=true;try{await send("/api/cancel",{})}catch{${fixed ? `row.hidden=false;x.disabled=false;note.textContent="The booking could not be cancelled."` : ""}}}</script>`,
   },
 ];
@@ -288,10 +322,15 @@ const frame = (
 <div><button>Save</button><i>Draft</i></div>`;
 
 // Every page lives at /<app>/<name>/broken and /<app>/<name>/fixed.
-export function serve(port = 0) {
+// Neutral addresses hide which one is which.
+export function serve(port = 0, addresses = new Map()) {
   const server = createServer((req, res) => {
-    const { pathname, searchParams } = new URL(req.url, "http://localhost");
+    const url = new URL(req.url, "http://localhost");
+    const { searchParams } = url;
+    const pathname = addresses.get(url.pathname) ?? url.pathname;
     const html = (body, status = 200) => {
+      for (const [address, path] of addresses)
+        body = body.replaceAll(`"${path}"`, `"${address}"`);
       res.writeHead(status, { "content-type": "text/html; charset=utf-8" });
       res.end(body);
     };
@@ -309,6 +348,8 @@ export function serve(port = 0) {
       });
     if (pathname === "/api/confirm") return json({ ok: false });
     if (pathname.startsWith("/api/")) {
+      if (pathname === "/api/search")
+        return json([{ name: searchParams.get("q") || "nothing" }]);
       const n = Number(searchParams.get("page") ?? searchParams.get("n") ?? 0);
       return json(
         ["First", "Second", "Third"].map((x, i) => ({

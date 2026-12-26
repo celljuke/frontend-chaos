@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { execFile } from "node:child_process";
-import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import {
   graphqlName,
@@ -13,6 +9,7 @@ import {
 import { measureControls } from "../../dist/packages/playwright/src/index.js";
 import { execute } from "../../dist/packages/reporter/src/index.js";
 import { measureFrames } from "../../dist/packages/reporter/src/probes.js";
+import { setup } from "../helpers/verify.js";
 import { bugs, document as render } from "../../benchmark/apps.mjs";
 
 let browser;
@@ -20,62 +17,6 @@ beforeAll(async () => {
   browser = await chromium.launch();
 });
 afterAll(() => browser.close());
-
-const cli = resolve("src/cli.js");
-async function setup(t, pages, config = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "fc-v16-"));
-  t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  const writes = [];
-  const server = createServer(async (req, res) => {
-    const path = req.url.split("?")[0];
-    if (req.method !== "GET") {
-      let body = "";
-      for await (const chunk of req) body += chunk;
-      writes.push({ path, body });
-    }
-    const page = pages[path];
-    res.setHeader("content-type", page ? "text/html" : "application/json");
-    if (page)
-      return res.end(
-        '<!doctype html><html lang="en"><title>t</title><style>button{min-width:120px;min-height:48px}</style><body><main>' +
-          page +
-          "</main>",
-      );
-    res.end(
-      path === "/graphql"
-        ? '{"data":{"orders":[{"name":"Order one"}]}}'
-        : '[{"name":"Order one"}]',
-    );
-  });
-  await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  t.onTestFinished(() => server.close());
-  const origin = "http://127.0.0.1:" + server.address().port;
-  writeFileSync(
-    join(dir, "frontend-chaos.config.ts"),
-    "export default " + JSON.stringify({ origin, ...config }),
-  );
-  const run = (...args) =>
-    new Promise((done) =>
-      execFile(
-        process.execPath,
-        [cli, ...args],
-        { cwd: dir, encoding: "utf8", maxBuffer: 1e7 },
-        (error, stdout, stderr) =>
-          done({ code: error?.code ?? 0, stdout, stderr }),
-      ),
-    );
-  const verify = async (...args) => {
-    const out = await run("verify", "--json", ...args);
-    if (!out.stdout) throw Error(out.stderr);
-    const result = JSON.parse(out.stdout);
-    return {
-      ...result,
-      code: out.code,
-      find: (part) => result.items.find((i) => i.id.includes(part)),
-    };
-  };
-  return { dir, origin, writes, pages, run, verify };
-}
 
 test("only a document made of queries counts as a GraphQL read", () => {
   const types = (text) => graphqlOperations(text)?.map((o) => o.type);
@@ -195,8 +136,11 @@ test("a failed request after a click advises first and fails with --strict", asy
   expect(strictly.verdict).toBe("INCOMPLETE");
 }, 90000);
 
-const form = (submit, fields = '<input name="email" type="email" required>') =>
-  `<h1>Join</h1><form id="f">${fields}<button>Send</button></form><p id="note"></p><script>
+const form = (
+  submit,
+  fields = '<input name="email" type="email" aria-label="Email" required>',
+) =>
+  `<h1>Join</h1><form id="f">${fields}<button>Send</button></form><p id="note" role="status"></p><script>
 const b=f.querySelector("button"),post=()=>fetch("/api/join",{method:"POST",body:"{}"}).then(r=>{if(!r.ok)throw Error("x")});
 f.onsubmit=async e=>{e.preventDefault();${submit}}</script>`;
 
@@ -208,7 +152,10 @@ test("simple forms are filled and nothing reaches the server", async (t) => {
     "/good": form(
       `if(b.disabled)return;b.disabled=true;try{await post();note.textContent="Thanks"}catch{note.textContent="It could not be sent. Try again."}b.disabled=false`,
     ),
-    "/card": form(`await post()`, '<input name="card-number" required>'),
+    "/card": form(
+      `await post()`,
+      '<input name="card-number" aria-label="Card number" required>',
+    ),
     "/silent": form(`note.textContent="Use a company address"`),
   });
   const [bad, good, card, silent] = await Promise.all([

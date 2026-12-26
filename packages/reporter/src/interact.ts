@@ -7,11 +7,13 @@ import {
   measureControls,
   type SaveProblem,
 } from "@frontend-chaos/playwright";
-import { isEmptyState } from "@frontend-chaos/ui";
+import { errorLines, isEmptyState } from "@frontend-chaos/ui";
 import { describe, type Read } from "./discover.js";
 import { digest } from "./index.js";
+import { isAnnounced } from "./announced.js";
 import { createLocalPage, type ProjectConfig } from "./project.js";
 import {
+  noticeLines,
   pageText,
   watchRead,
   type FailureUi,
@@ -26,9 +28,16 @@ export type Visit = {
   timeoutMs: number;
 };
 const busy = '[aria-busy="true"],[role="progressbar"]';
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+export const pause = (ms: number) =>
+  new Promise((done) => setTimeout(done, ms));
 // Open the page and wait until it has its data. Undefined means it did not load.
-async function open(browser: Browser, project: ProjectConfig, visit: Visit) {
+export async function open(
+  browser: Browser,
+  project: ProjectConfig,
+  visit: Visit,
+  // Prepare the names that are safe to print.
+  named = false,
+) {
   const page = await createLocalPage(browser, project);
   try {
     page.setDefaultTimeout(visit.timeoutMs);
@@ -53,12 +62,13 @@ async function open(browser: Browser, project: ProjectConfig, visit: Visit) {
       .first()
       .waitFor({ state: "hidden", timeout: 3000 })
       .catch(() => {});
+    if (named) await page.evaluate(measureControls);
     return page;
   } catch {
     await page.close().catch(() => {});
   }
 }
-const text = (page: Page, visit: Visit) =>
+export const text = (page: Page, visit: Visit) =>
   page.evaluate(pageText, visit.loading ?? busy);
 
 type Control = { selector: string; name: string };
@@ -225,6 +235,18 @@ export type Outcome = {
   reason?: string;
   next?: string;
 };
+export const unsure = (reason: string): Outcome => ({
+  status: "look-at",
+  reason,
+});
+// A defect only counts when it happens again on a fresh page.
+export async function repeated(run: () => Promise<Outcome | undefined>) {
+  const first = await run();
+  if (first?.status !== "broke") return first;
+  return (await run())?.status === "broke"
+    ? { ...first, reason: first.reason + ". Repeated 2 of 2" }
+    : unsure("It failed once and not the second time. " + first.reason);
+}
 const same = (line: string) => line.toLowerCase().replace(/\d+/g, "#");
 // What the click should have added, compared with what the failed one shows.
 export function judgeClick(
@@ -291,6 +313,8 @@ export async function checkClick(
   project: ProjectConfig,
   visit: Visit,
   { selector, read }: ClickRead,
+  // Told about each error, and whether a screen reader is told as well.
+  heard?: (announced: boolean | undefined) => void,
 ): Promise<Outcome> {
   const input: ScanInput = {
     path: visit.path,
@@ -300,7 +324,6 @@ export async function checkClick(
     timeoutMs: visit.timeoutMs,
   };
   const origin = new URL(project.origin).origin;
-  const unsure = (reason: string): Outcome => ({ status: "look-at", reason });
   async function run<T>(
     fault: boolean,
     reference: PageText | undefined,
@@ -340,6 +363,8 @@ export async function checkClick(
   const failing = () =>
     run(true, normal.good, async (page, watch) => {
       const failure = await watch.afterRetries();
+      if (failure?.kind === "error-shown")
+        heard?.(failure.announced ?? failure.via === "alert");
       return (
         failure &&
         judgeClick(
@@ -351,13 +376,10 @@ export async function checkClick(
         )
       );
     });
-  const first = await failing();
-  if (!first) return unsure("The click did not send the same request again");
-  if (first.status !== "broke") return first;
-  const second = await failing();
-  return second?.status === "broke"
-    ? { ...first, reason: first.reason + ". Repeated 2 of 2" }
-    : unsure("It failed once and not the second time. " + first.reason);
+  return (
+    (await repeated(failing)) ??
+    unsure("The click did not send the same request again")
+  );
 }
 
 type FormField = {
@@ -369,6 +391,7 @@ export type SimpleForm = {
   index: number;
   name: string;
   submit: string;
+  password: boolean;
   fields: FormField[];
 };
 const fieldList =
@@ -413,6 +436,12 @@ function simpleForms(list: string): SimpleForm[] {
             hint(e),
           ),
       )
+    )
+      return;
+    // A search field on its own is not a form that saves something.
+    if (
+      controls.length === 1 &&
+      /^(?:q|s|query|search|filter|keywords?)$/i.test(controls[0].name)
     )
       return;
     const submit = [
@@ -475,6 +504,7 @@ function simpleForms(list: string): SimpleForm[] {
       index,
       name: names?.(submit[0]) ?? "Form",
       submit: 'button[type="submit"],button:not([type]),input[type="submit"]',
+      password: controls.some((e) => e.type === "password"),
       // Keep what an edit form already shows, except for one changed field.
       fields: empty
         ? fields.filter(
@@ -522,7 +552,13 @@ export async function checkForm(
   visit: Visit,
   form: SimpleForm,
   fixes: Record<SaveProblem, string>,
-): Promise<{ failed?: Outcome; double?: Outcome; silent?: boolean }> {
+  heard?: (announced: boolean | undefined) => void,
+): Promise<{
+  failed?: Outcome;
+  double?: Outcome;
+  session?: Outcome;
+  silent?: boolean;
+}> {
   const origin = new URL(project.origin).origin;
   const allowed = [
     origin,
@@ -534,6 +570,8 @@ export async function checkForm(
       page: Page,
       state: { writes: { key: string; at: number }[]; left: boolean },
     ) => Promise<T>,
+    // The server no longer knows the user, from the first write on.
+    expired = false,
   ): Promise<T | undefined> {
     const page = await open(browser, project, visit);
     if (!page) return;
@@ -547,7 +585,21 @@ export async function checkForm(
         const url = new URL(r.url());
         if (r.isNavigationRequest()) {
           state.left = true;
-          return route.abort();
+          // An empty answer keeps the page open, so its storage can be read.
+          return expired ? route.fulfill({ status: 204 }) : route.abort();
+        }
+        if (
+          expired &&
+          state.writes.length &&
+          ["fetch", "xhr"].includes(r.resourceType()) &&
+          url.origin === origin
+        ) {
+          if (!isRead(r, project.postReads))
+            state.writes.push({
+              key: r.method() + " " + url.pathname,
+              at: Date.now(),
+            });
+          return signedOut(route).catch(() => {});
         }
         if (
           isRead(r, project.postReads) ||
@@ -601,48 +653,111 @@ export async function checkForm(
     pause(100).then(() =>
       route.fulfill({ status: 500, json: { error: "Temporary test outage" } }),
     );
+  const signedOut = (route: Route) =>
+    route.fulfill({ status: 401, json: { error: "Session expired" } });
 
   type Failed =
     | { sent: false; left: boolean }
-    | { sent: true; problems?: SaveProblem[]; unclear?: string };
-  const failing = () =>
-    run<Failed>(refuse, async (page, state) => {
-      const dialogs: string[] = [];
-      page.on("dialog", (d) => {
-        if (d.type() === "alert") dialogs.push(d.message());
-        void d.dismiss().catch(() => {});
-      });
-      const before = await beforeSave(
-        page,
-        form.fields.flatMap((f) => (f.kind === "check" ? [] : [selectorOf(f)])),
-      );
-      await button(page).click({ timeout: 2000 });
-      if (!(await arrived(state))) return { sent: false, left: state.left };
-      try {
-        const problems = await judgeFailedSave(
-          page,
-          {
-            failedSave: "form",
-            success: "frontend-chaos-none",
-            error: visit.errorMarker,
-          },
-          {
-            before,
-            earlySuccess: false,
-            dialogs,
-            timeout: Math.min(visit.timeoutMs, 6000),
-            sent: () => state.writes.length,
-            lastSent: () => state.writes.at(-1)!.at,
-          },
-        );
-        return { sent: true, problems };
-      } catch (error) {
-        return {
-          sent: true,
-          unclear: error instanceof Error ? error.message : "It is not clear",
-        };
-      }
+    | {
+        sent: true;
+        problems?: SaveProblem[];
+        unclear?: string;
+        leaves?: boolean;
+        lost?: boolean;
+      };
+  const typed = form.fields.filter((f) => f.kind === "text");
+  const failing = (expired = false) =>
+    run<Failed>(
+      expired ? signedOut : refuse,
+      (page, state) => use(page, state, expired),
+      expired,
+    );
+  async function use(
+    page: Page,
+    state: { writes: { key: string; at: number }[]; left: boolean },
+    expired: boolean,
+  ): Promise<Failed> {
+    const dialogs: string[] = [];
+    page.on("dialog", (d) => {
+      if (d.type() === "alert") dialogs.push(d.message());
+      void d.dismiss().catch(() => {});
     });
+    const before = await beforeSave(
+      page,
+      form.fields.flatMap((f) => (f.kind === "check" ? [] : [selectorOf(f)])),
+    );
+    const start = new URL(page.url()).pathname;
+    const quiet = await page.evaluate(noticeLines);
+    await button(page).click({ timeout: 2000 });
+    if (!(await arrived(state))) return { sent: false, left: state.left };
+    // The page may leave to a sign-in page. A draft must survive that.
+    const away = async () => {
+      if (!state.left && new URL(page.url()).pathname === start) return;
+      const kept = await page
+        .evaluate(
+          (values) => {
+            const stored = JSON.stringify([
+              { ...sessionStorage },
+              { ...localStorage },
+            ]);
+            return values.every((v) => stored.includes(v));
+          },
+          typed.map((f) => f.value),
+        )
+        .catch(() => undefined);
+      return kept === undefined
+        ? {
+            sent: true as const,
+            unclear: "The page left before its text could be checked",
+          }
+        : { sent: true as const, leaves: true, lost: !kept };
+    };
+    const watchLeaving = async () => {
+      for (let i = 0; expired && i < 8; i++) {
+        const gone = await away();
+        if (gone) return gone;
+        await pause(100);
+      }
+    };
+    const gone = await watchLeaving();
+    if (gone) return gone;
+    try {
+      const problems = await judgeFailedSave(
+        page,
+        {
+          failedSave: "form",
+          success: "frontend-chaos-none",
+          error: visit.errorMarker,
+        },
+        {
+          before,
+          earlySuccess: false,
+          dialogs,
+          timeout: Math.min(visit.timeoutMs, 6000),
+          sent: () => state.writes.length,
+          lastSent: () => state.writes.at(-1)!.at,
+        },
+      );
+      const late = expired && (await away());
+      if (late) return late;
+      if (!problems.length) {
+        const now = await page.evaluate(noticeLines);
+        const errors = errorLines(
+          now.errors.filter((l) => !quiet.errors.includes(l)),
+          now.empty.filter((l) => !quiet.empty.includes(l)),
+        );
+        if (errors.length) heard?.(await page.evaluate(isAnnounced, errors));
+      }
+      return { sent: true, problems };
+    } catch (error) {
+      const late = expired && (await away());
+      if (late) return late;
+      return {
+        sent: true,
+        unclear: error instanceof Error ? error.message : "It is not clear",
+      };
+    }
+  }
   const first = await failing();
   if (!first) return {};
   if (!first.sent) return first.left ? {} : { silent: true };
@@ -686,8 +801,43 @@ export async function checkForm(
     );
   let count = await twice();
   if (count && count > 1) count = Math.min(count, (await twice()) ?? 0);
+  // A sign-in form is not used by someone who is signed in. A save that already
+  // handles failures badly would only be reported twice.
+  const session =
+    failed.status === "passed" && !form.password
+      ? await repeated(async () => {
+          const found = await failing(true);
+          if (!found?.sent) return;
+          if (found.leaves)
+            return found.lost && typed.length
+              ? {
+                  status: "broke",
+                  reason:
+                    "The session expired, and the page left without keeping what the user entered",
+                  next: "Keep the text until the user has signed in again, for example in sessionStorage.",
+                }
+              : { status: "passed" };
+          if (!found.problems)
+            return unsure(found.unclear ?? "It is not clear");
+          const problems = found.problems.filter((p) => p !== "dead-retry");
+          return problems.length
+            ? {
+                status: "broke",
+                reason: problems
+                  .map((p) =>
+                    saveReasons[p]
+                      .replace("the save failed", "the session expired")
+                      .replace("The save failed", "The session expired"),
+                  )
+                  .join(". "),
+                next: "Handle a 401 answer. Say that the session ended and keep the text.",
+              }
+            : { status: "passed" };
+        })
+      : undefined;
   return {
     failed,
+    session,
     double: !count
       ? undefined
       : count > 1

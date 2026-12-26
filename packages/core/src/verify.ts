@@ -14,6 +14,8 @@ export const pageShape = z.strictObject({
   // Requests that may fail without telling the user, such as a badge count.
   optionalReads: z.array(path).max(30).optional(),
 });
+export const browserName = z.enum(["chromium", "firefox", "webkit"]);
+export type BrowserName = z.output<typeof browserName>;
 export const verifyShape = {
   base: z
     .string()
@@ -30,6 +32,9 @@ export const verifyShape = {
   maxReads: z.number().int().min(0).max(40).default(8),
   // Click controls that load data and try simple forms, with made-up answers.
   clicks: z.boolean().default(true),
+  // Labels, contrast and whether a screen reader is told about an error.
+  accessibility: z.boolean().default(true),
+  browser: browserName.default("chromium"),
   // Let the checks that are new in 1.6 fail a change. They only advise otherwise.
   strict: z.boolean().default(false),
   slowMs: z.number().int().min(100).max(8000).default(1500),

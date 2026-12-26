@@ -1,5 +1,6 @@
 import { cleanText, graphqlReads } from "@frontend-chaos/network";
 import { errorLines, isEmptyState } from "@frontend-chaos/ui";
+import { isAnnounced } from "./announced.js";
 import type { ScanInput } from "@frontend-chaos/core";
 import type { JSHandle, Page, Request, Response } from "playwright";
 
@@ -9,6 +10,8 @@ export type FailureUi = {
   // How it was recognized. Text is a guess that needs a second look.
   via?: "marker" | "alert" | "text";
   lines?: string[];
+  // False when only sighted users can notice the error text.
+  announced?: boolean;
   // Set by the check that keeps failing the request.
   retrying?: boolean;
   // Compared with a normal load of the same page. Lines stay in memory.
@@ -565,7 +568,12 @@ export async function watchRead(
       text.empty.filter(isNew),
     );
     if (fresh.length && !input.errorMarker)
-      return { kind: "error-shown", via: "text", lines: clean(fresh) };
+      return {
+        kind: "error-shown",
+        via: "text",
+        lines: clean(fresh),
+        announced: await page.evaluate(isAnnounced, fresh),
+      };
     if (busy) return { kind: "stuck-loading", via: "marker" };
     text.loading = text.loading.filter((l) => !usual.has(same(l)));
     if (text.loading.length)

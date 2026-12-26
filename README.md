@@ -103,16 +103,18 @@ After the fix, `verify` repeats the same checks. You can also [check the result 
 | Network | Slow, failed and out-of-order responses, retries, interrupted streams |
 | Layout | Phone to desktop widths, long text, right-to-left text, large fonts |
 | Controls | Covered, clipped or unreachable buttons, keyboard focus |
+| Search and connection | Old search results that replace new ones, expired sessions, going offline and back |
+| Accessibility | Controls without a name, text with too little contrast, errors that screen readers do not announce |
 | Saving | A “Thanks” after the request failed, lost form text, dead retry buttons, double clicks that send twice. Responses are fake, so no real data changes |
 
-Scans cover layout, controls and failed page data. `verify` also tries simple forms. Other saves and response order need a short [scenario](https://github.com/celljuke/frontend-chaos/blob/main/docs/scenarios.md), which your agent can write. Failures can be exported as Playwright tests.
+Scans cover layout, controls and failed page data. `verify` also tries simple forms, search fields, expired sessions and lost connections, and checks labels and contrast. Other saves and response orders need a short [scenario](https://github.com/celljuke/frontend-chaos/blob/main/docs/scenarios.md), which your agent can write. Failures can be exported as Playwright tests.
 
 ## Know the limits
 
 - **A pass is not proof that a page has no bugs.** It covers the checks in the report and nothing else.
 - **Use it on local apps with test data.** It only opens addresses on your own machine and blocks requests that would change data. It is not a security sandbox.
-- **It tests in Chromium.** Controls inside closed shadow DOM and iframes from other sites are not measured.
-- **It misses bugs.** Our [benchmark](https://github.com/celljuke/frontend-chaos/tree/main/benchmark) has 31 planted bugs and lists the ones we do not catch.
+- **It tests in Chromium unless you choose another browser.** Add `--browser=firefox` or `--browser=webkit` to repeat the checks there. Controls inside closed shadow DOM and iframes from other sites are not measured.
+- **It misses bugs.** Our [benchmark](https://github.com/celljuke/frontend-chaos/tree/main/benchmark) has 35 planted bugs and lists the ones we do not catch.
 - **Images can reach your AI provider.** When an agent runs a scan, it receives close-ups of confirmed defects. Emails, card numbers and tokens are masked, but names are not. Set `screenshots: "off"` to keep [all images](https://github.com/celljuke/frontend-chaos/blob/main/docs/screenshots.md) from being taken.
 
 ## Documentation

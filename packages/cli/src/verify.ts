@@ -13,6 +13,7 @@ import {
   readableVerify,
   readChecklist,
   launchBrowser,
+  parseBrowser,
   readProject,
   readResult,
   verifyChange,
@@ -30,6 +31,7 @@ const single = [
   "from",
   "origin",
   "storage-state",
+  "browser",
 ];
 export async function verify(args: string[]) {
   const flags = new Map<string, string>();
@@ -57,7 +59,14 @@ export async function verify(args: string[]) {
     else if (
       flags.has(key) ||
       !(
-        (["auth", "json", "plan", "strict", "no-clicks"].includes(key) &&
+        ([
+          "auth",
+          "json",
+          "plan",
+          "strict",
+          "no-clicks",
+          "no-accessibility",
+        ].includes(key) &&
           !rest.length) ||
         (single.includes(key) && value)
       )
@@ -107,6 +116,8 @@ export async function verify(args: string[]) {
   if (opt("max-pages")) input.maxPages = Number(opt("max-pages"));
   if (flags.has("strict")) input.strict = true;
   if (flags.has("no-clicks")) input.clicks = false;
+  if (flags.has("no-accessibility")) input.accessibility = false;
+  if (opt("browser")) input.browser = parseBrowser(opt("browser"));
   if (opt("max-reads")) input.maxReads = Number(opt("max-reads"));
 
   const current = readProject();
@@ -139,7 +150,7 @@ export async function verify(args: string[]) {
       }),
     );
   }
-  const browser = await launchBrowser();
+  const browser = await launchBrowser(undefined, input.browser);
   try {
     const result = await verifyChange(browser, config, input, {
       previous,

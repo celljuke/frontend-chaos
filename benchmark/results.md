@@ -1,6 +1,6 @@
 # Benchmark results
 
-Frontend Chaos 1.6.0 caught 21 of 31 planted bugs and missed 10. It reported a problem on 0 of the 31 fixed pages.
+Frontend Chaos 1.6.0 caught 27 of 35 planted bugs and missed 8. It reported a problem on 0 of the 35 fixed pages.
 
 | Page | Planted bug | Broken page | Fixed page |
 | --- | --- | --- | --- |
@@ -10,7 +10,7 @@ Frontend Chaos 1.6.0 caught 21 of 31 planted bugs and missed 10. It reported a p
 | shop/write-review | The review form says thanks although the save failed | Caught | PASS |
 | shop/order | A double click on the order button places two orders | Caught | PASS |
 | shop/cookie-bar | A cookie bar covers the checkout button on a phone | Caught | PASS |
-| shop/search | A slow answer to an old search replaces the newer result | **Missed** | PASS |
+| shop/search | A slow answer to an old search replaces the newer result | Caught | PASS |
 | shop/total | The basket total leaves out the shipping cost | **Missed** | PASS |
 | inbox/graphql | The page goes blank when its GraphQL request fails | Caught | PASS |
 | inbox/empty | A failed request looks like an empty inbox | Caught | PASS |
@@ -27,8 +27,12 @@ Frontend Chaos 1.6.0 caught 21 of 31 planted bugs and missed 10. It reported a p
 | admin/crash | A chart script throws an error on every load | Caught | PASS |
 | admin/loading-flash | The page says there are no users while they are still loading | **Missed** | PASS |
 | admin/keyboard | A menu item cannot be reached with the keyboard | **Missed** | PASS |
-| admin/contrast | Light gray help text on white cannot be read | **Missed** | PASS |
+| admin/contrast | Light gray help text on white cannot be read | Caught | PASS |
 | admin/dialog-form | A double click in the new user dialog creates two users | **Missed** | PASS |
+| admin/unlabelled | A screen reader cannot tell what a text field is for | Caught | PASS |
+| admin/silent-error | A screen reader is not told that saving failed | Caught | PASS |
+| admin/session | An expired session sends the user to sign in and the text is lost | Caught | PASS |
+| admin/offline | Show more stays disabled after the connection was lost for a moment | Caught | PASS |
 | booking/next-week | The calendar disappears when the next week cannot be loaded | Caught | PASS |
 | booking/saving | The booking form says Saving forever when the request fails | Caught | PASS |
 | booking/arrows | The month name covers the arrow buttons on a phone | Caught | PASS |

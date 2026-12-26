@@ -6,7 +6,7 @@
 npx frontend-chaos verify
 ```
 
-It reads the changed files from Git, finds the pages that show them, and checks each page. It opens the page, checks its controls at 1280px and 375px, tries longer text, and makes each data request slow and then fail. Then it clicks controls that load more data and tries simple forms. It ends with one verdict and one page of evidence.
+It reads the changed files from Git, finds the pages that show them, and checks each page. It opens the page, checks its controls at 1280px and 375px, tries longer text, and makes each data request slow and then fail. Then it clicks controls that load more data, tries search fields and simple forms, and checks labels and contrast. It ends with one verdict and one page of evidence.
 
 | Verdict | Meaning | Exit |
 | --- | --- | --- |
@@ -43,15 +43,36 @@ export default { origin: "http://localhost:3000", postReads: ["/api/search"] }
 
 After the page has loaded, `verify` clicks up to four controls that load data. These are tabs, buttons that expand something, and buttons with names such as “Load more” or “Next page”. It skips links and names such as “Delete” or “Sign out”. The request that the click starts then fails, and the page must show an error message.
 
-It also fills up to three simple forms with made-up values, such as `test@example.com`. It makes the save fail and checks the same things as a [failed save scenario](scenarios.md#test-a-failed-save). Then it double-clicks the button and expects one request. The answers are fake, so nothing reaches your server. Forms with payment details, files or search are skipped, and so are forms that only open after a click.
+It also fills up to three simple forms with made-up values, such as `test@example.com`. It makes the save fail and checks the same things as a [failed save scenario](scenarios.md#test-a-failed-save). Then it double-clicks the button and expects one request. The answers are fake, so nothing reaches your server. Forms with payment details or files are skipped, and so are forms that only open after a click.
 
-These checks are new, so by default they only advise. A finding is listed under “look at” and the verdict stays PASS. Add `--strict` to make them fail the change. This also applies to controls in web components and iframes. Use `--no-clicks` to turn clicks and forms off.
+Three more situations are tested on the same page.
+
+- **Fast typing in a search field.** The answer to the first search arrives after the answer to the second one. The page must keep the newer result. Your app gets real searches for this. If every search shows the same result, the report says that nothing could be compared.
+- **A session that expires.** The save gets a 401 answer, and so does every request after it. The page must say so and keep what the user entered. If it moves to a sign-in page, the text must be in `sessionStorage` or `localStorage`. Sign-in forms are skipped.
+- **A lost connection.** The browser goes offline, the first control that loads data is clicked, and the connection comes back. The page must be able to load the data without a reload.
+
+## Labels, contrast and spoken errors
+
+`verify` uses rules from [axe-core](https://github.com/dequelabs/axe-core) to find controls and images without a name, and text with too little contrast. It looks at the page after it has loaded, at 1280px. It also notes when a page shows an error that a screen reader does not announce. Put such a message in an element with `role="alert"`, or link it to the focused field with `aria-describedby`. Use `--no-accessibility` to turn these checks off. They cover a small part of accessibility, so a PASS does not mean that a page is accessible.
+
+## New checks only advise
+
+The checks in the two sections above are new, so by default they only advise. A finding is listed under “look at” and the verdict stays PASS. Add `--strict` to make them fail the change. This also applies to controls in web components and iframes. Use `--no-clicks` to turn clicks and forms off.
 
 ```sh
 npx frontend-chaos verify /orders --strict
 ```
 
 They do not replace the two scenarios for changed code that sends data.
+
+## Other browsers
+
+Checks run in Chromium. Repeat them in Firefox or in WebKit, the engine of Safari, with one option. `scan` has it too. If the browser is missing, the command prints how to install it.
+
+```sh
+npx frontend-chaos verify /orders --browser=firefox
+npx frontend-chaos verify /orders --browser=webkit
+```
 
 ## Check it against your request
 

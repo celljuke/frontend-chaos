@@ -1,6 +1,6 @@
 # Benchmark
 
-31 small pages from four made-up apps, each with one planted bug. Every page also has a fixed version. A tool should report a problem on the broken page and stay silent on the fixed one.
+35 small pages from four made-up apps, each with one planted bug. Every page also has a fixed version. A tool should report a problem on the broken page and stay silent on the fixed one.
 
 See the latest [results](results.md), including the bugs we miss.
 
@@ -24,8 +24,19 @@ A full run takes about three minutes with four pages at a time.
 
 The runner names the page and gives no selectors. The only setting is that `/api/users/search` reads data although it is a `POST`.
 
+## Compare browser tools for agents
+
+`agents.mjs` gives one agent the same prompt with three different tools, one at a time. These are Frontend Chaos, [IronBee DevTools](https://www.npmjs.com/package/@ironbee-ai/devtools) and [Playwright MCP](https://www.npmjs.com/package/@playwright/mcp), each at a fixed version. Page addresses are random, so they do not tell the agent which page is broken. A second call to the same model decides whether a report describes the planted bug. It does not see which tool was used.
+
+```sh
+node benchmark/agents.mjs                                # print how many runs it needs
+node benchmark/agents.mjs --sample=8 --run              # start with 8 bugs, needs Claude Code
+```
+
+Every run costs money on your Claude account. Set `CHROMIUM_PATH` to use an installed browser, and `NO_SANDBOX=1` as root in a container. We have not published a comparison yet.
+
 ## What it does not show
 
-We wrote both the pages and the tool, and we used these pages while building the checks. A high number here does not predict how many bugs it finds in your app. The pages are plain HTML and JavaScript, so they do not cover problems specific to a framework. Bugs we know we cannot catch are included on purpose, such as wrong totals and unreadable colors.
+We wrote both the pages and the tool, and we used these pages while building the checks. A high number here does not predict how many bugs it finds in your app. The pages are plain HTML and JavaScript, so they do not cover problems specific to a framework. Bugs we know we cannot catch are included on purpose, such as wrong totals.
 
 Add a page to [apps.mjs](apps.mjs) with a broken and a fixed version. New pages that we miss are welcome.

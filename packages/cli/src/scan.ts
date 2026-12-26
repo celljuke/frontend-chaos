@@ -5,6 +5,7 @@ import {
   readableScan,
   json,
   launchBrowser,
+  parseBrowser,
   readProject,
   scanProject,
   type ProjectConfig,
@@ -127,6 +128,7 @@ export async function workflow(command: string, args: string[]) {
             "from",
             "compare",
             "storage-state",
+            "browser",
           ];
     if (
       flags.has(key) ||
@@ -177,6 +179,7 @@ export async function workflow(command: string, args: string[]) {
             "plan",
             "storage-state",
             "compare",
+            "browser",
           ].includes(k),
       ))
   )
@@ -224,6 +227,7 @@ export async function workflow(command: string, args: string[]) {
         text: opt("text"),
       };
   const { input } = planScan(raw);
+  const engine = parseBrowser(opt("browser"));
   if (flags.has("plan")) {
     if (opt("compare")) throw Error("Use --compare when executing a scan.");
     if (opt("storage-state"))
@@ -237,7 +241,7 @@ export async function workflow(command: string, args: string[]) {
     console.error(
       'No images will be saved. screenshots is "off" in frontend-chaos.config.ts.',
     );
-  const browser = await launchBrowser();
+  const browser = await launchBrowser(undefined, engine);
   try {
     const report = await scan(
       browser,

@@ -1,11 +1,11 @@
 {
   "summary": {
     "version": "1.6.0",
-    "bugs": 31,
-    "caught": 21,
-    "missed": 10,
+    "bugs": 35,
+    "caught": 27,
+    "missed": 8,
     "falseAlarms": 0,
-    "fixedPassed": 31
+    "fixedPassed": 35
   },
   "results": [
     {
@@ -17,7 +17,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-4e4b461e",
+            "check": "failed-0d6478ec",
             "title": "Failed GET /api/products",
             "reason": "The page kept loading and never showed an error."
           }
@@ -41,7 +41,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-489bfa6d",
+            "check": "click-29fe56d4",
             "title": "Failed GET /api/reviews after Reviews (button)",
             "reason": "The page kept loading and never showed an error. Repeated 2 of 2."
           }
@@ -65,12 +65,12 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-bf408a9b",
+            "check": "failed-d865404f",
             "title": "Failed GET /api/orders",
             "reason": "The page showed no data and no error message after the request kept failing."
           },
           {
-            "check": "click-d62da127",
+            "check": "click-8dc7fff6",
             "title": "Failed GET /api/orders after Load more (button)",
             "reason": "The request failed, and the page showed no data and no error. Repeated 2 of 2."
           }
@@ -160,11 +160,17 @@
     {
       "id": "shop/search",
       "bug": "A slow answer to an old search replaces the newer result",
-      "caught": false,
+      "caught": true,
       "falseAlarm": false,
       "broken": {
-        "verdict": "PASS",
-        "found": [],
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "search-1",
+            "title": "Fast typing in Search (input)",
+            "reason": "A slow answer to an old search replaced the newer result. Repeated 2 of 2."
+          }
+        ],
         "open": [],
         "hints": []
       },
@@ -226,7 +232,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-588c1a62",
+            "check": "failed-67ef4e94",
             "title": "Failed GET /api/messages",
             "reason": "The page showed no data and no error message after the request kept failing."
           }
@@ -274,7 +280,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-d221e86a",
+            "check": "click-c142b52c",
             "title": "Failed GET /api/message after Monthly report (button)",
             "reason": "The request failed, and the page showed no data and no error. Repeated 2 of 2."
           }
@@ -398,7 +404,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-861867f0",
+            "check": "failed-bf0c348e",
             "title": "Failed POST /api/users/search",
             "reason": "The page kept loading and never showed an error."
           }
@@ -558,11 +564,17 @@
     {
       "id": "admin/contrast",
       "bug": "Light gray help text on white cannot be read",
-      "caught": false,
+      "caught": true,
       "falseAlarm": false,
       "broken": {
-        "verdict": "PASS",
-        "found": [],
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "contrast",
+            "title": "Text can be read",
+            "reason": "Text is hard to read against its background in 1 place · p #f2f2f2 on #ffffff has contrast 1.11, needs 4.5. Repeated 2 of 2."
+          }
+        ],
         "open": [],
         "hints": []
       },
@@ -592,6 +604,102 @@
       }
     },
     {
+      "id": "admin/unlabelled",
+      "bug": "A screen reader cannot tell what a text field is for",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "labels",
+            "title": "Controls and images have names",
+            "reason": "A screen reader cannot name a control or an image in 1 place · Email (input). Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/silent-error",
+      "bug": "A screen reader is not told that saving failed",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "announced",
+            "title": "Screen readers are told about errors",
+            "reason": "The page shows an error that a screen reader does not announce · Save (button) · form."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/session",
+      "bug": "An expired session sends the user to sign in and the text is lost",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "form-1-session",
+            "title": "Session expires before Publish (button) · form",
+            "reason": "The session expired, and the page left without keeping what the user entered. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/offline",
+      "bug": "Show more stays disabled after the connection was lost for a moment",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "offline",
+            "title": "Works again after going offline",
+            "reason": "After the connection came back, the page could not load the data again without a reload. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
       "id": "booking/next-week",
       "bug": "The calendar disappears when the next week cannot be loaded",
       "caught": true,
@@ -600,9 +708,14 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-4411ad9e",
+            "check": "click-47d932fb",
             "title": "Failed GET /api/week after Next week (button)",
             "reason": "The page went blank after the request failed. Repeated 2 of 2."
+          },
+          {
+            "check": "offline",
+            "title": "Works again after going offline",
+            "reason": "After the connection came back, the page could not load the data again without a reload. Repeated 2 of 2."
           }
         ],
         "open": [],

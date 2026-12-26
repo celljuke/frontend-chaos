@@ -29,8 +29,11 @@ import {
   checkForm,
   discoverClicks,
   findForms,
+  type ClickRead,
   type Outcome,
 } from "./interact.js";
+import { checkAccessibility } from "./accessibility.js";
+import { checkOffline, checkSearch, findSearch } from "./harder.js";
 import { configFile, type ProjectConfig } from "./project.js";
 import {
   closeups,
@@ -286,6 +289,12 @@ export async function verifyChange(
       continue;
     }
     checked++;
+    // Every error that a check made the page show.
+    const heard = { silent: new Set<string>(), spoken: false };
+    const listen = (name: string) => (announced: boolean | undefined) => {
+      if (announced === false) heard.silent.add(name);
+      else if (announced) heard.spoken = true;
+    };
     for (const m of seen.modules) loaded.add(m);
     // Saved state needs a marker that only a signed-in page shows.
     const ready =
@@ -344,12 +353,43 @@ export async function verifyChange(
           input.maxReads,
         next: "Run again with --max-reads=" + seen.reads.length + ".",
       });
-    if (input.clicks) await interactions(ready);
+    const visit = { ...page, ready, timeoutMs: input.timeoutMs };
+    const report = (name: string, title: string, found: Outcome) =>
+      add({ ...base, id: id(name), title, ...advise(found, input.strict) });
+    if (input.clicks) await interactions();
+    if (input.accessibility) await accessibility();
 
-    async function interactions(ready?: string) {
-      const visit = { ...page, ready, timeoutMs: input.timeoutMs };
-      const report = (name: string, title: string, found: Outcome) =>
-        add({ ...base, id: id(name), title, ...advise(found, input.strict) });
+    async function accessibility() {
+      await step(page.path + " · labels and contrast");
+      try {
+        const found = await checkAccessibility(browser, project, visit);
+        if (found) {
+          report("labels", "Controls and images have names", found.names);
+          report("contrast", "Text can be read", found.contrast);
+        }
+      } catch (error) {
+        report("labels", "Labels and contrast", {
+          status: "look-at",
+          reason:
+            error instanceof Error ? error.message : "They could not be tested",
+        });
+      }
+      if (heard.silent.size || heard.spoken)
+        report(
+          "announced",
+          "Screen readers are told about errors",
+          heard.silent.size
+            ? {
+                status: "broke",
+                reason:
+                  "The page shows an error that a screen reader does not announce · " +
+                  [...heard.silent].slice(0, 3).join(" · "),
+                next: 'Put the message in an element with role="alert".',
+              }
+            : { status: "passed" },
+        );
+    }
+    async function interactions() {
       try {
         await step(page.path + " · clicks");
         // A click that repeats a request of the page itself adds nothing.
@@ -359,9 +399,19 @@ export async function verifyChange(
           report(
             "click-" + click.id,
             "Failed " + click.read.label + " after " + click.name,
-            await checkClick(browser, project, visit, click),
+            await checkClick(
+              browser,
+              project,
+              visit,
+              click,
+              listen(click.name),
+            ),
           );
         }
+        // One control shows how the page handles a lost connection.
+        const offline = clicks[0] && (await lostConnection(clicks[0]));
+        if (offline)
+          report("offline", "Works again after going offline", offline);
         if (clicks.length > maxClicks)
           report("clicks", "More controls that load data", {
             status: "look-at",
@@ -371,21 +421,35 @@ export async function verifyChange(
               " more were found and not tested. The limit is " +
               maxClicks,
           });
+        const fields = await findSearch(browser, project, visit);
+        for (const [i, field] of fields.entries()) {
+          await step(page.path + " · " + field.name);
+          const found = await checkSearch(browser, project, visit, field);
+          if (found)
+            report("search-" + (i + 1), "Fast typing in " + field.name, found);
+        }
         const forms = await findForms(browser, project, visit);
         for (const form of forms.slice(0, maxForms)) {
           await step(page.path + " · " + form.name);
-          const { failed, double, silent } = await checkForm(
+          const { failed, double, session, silent } = await checkForm(
             browser,
             project,
             visit,
             form,
             saveFixes,
+            listen(form.name),
           );
           const name = "form-" + (form.index + 1);
           if (failed)
             report(name + "-failed", "Failed save with " + form.name, failed);
           if (double)
             report(name + "-double", "Double click on " + form.name, double);
+          if (session)
+            report(
+              name + "-session",
+              "Session expires before " + form.name,
+              session,
+            );
           if (silent)
             report(name, form.name, {
               status: "look-at",
@@ -400,6 +464,10 @@ export async function verifyChange(
             error instanceof Error ? error.message : "They could not be tested",
         });
       }
+    }
+    async function lostConnection(click: ClickRead) {
+      await step(page.path + " · offline");
+      return checkOffline(browser, project, visit, click);
     }
     async function layoutChecks(report: ScanReport) {
       const link = report.dir + "/report.html";
@@ -510,6 +578,11 @@ export async function verifyChange(
           : forGood;
       }
       const results = judgeBoth(first);
+      const shown = first.rows.find((r) =>
+        r.name.startsWith("fails-"),
+      )?.failure;
+      if (shown?.kind === "error-shown")
+        listen(read.label)(shown.announced ?? shown.via === "alert");
       // The scan itself repeats a request that fails for good.
       const twice = first.rows.some((r) => r.status === "confirmed");
       const suspicious =
@@ -804,11 +877,16 @@ export async function verifyChange(
       }
       if (item.before === "broke" && item.status === "passed") fixed++;
     }
+    const wanted = (id: string) =>
+      /#(?:labels|contrast|announced)$/.test(id)
+        ? input.accessibility
+        : input.clicks;
     // A check that vanished proves nothing. Missing advice is not a gap.
     for (const old of before.items)
       if (
         !items.some((i) => i.id === old.id) &&
-        ((input.strict && input.clicks) || !isInteraction(old.id)) &&
+        (input.strict || !isInteraction(old.id)) &&
+        !(isInteraction(old.id) && !wanted(old.id)) &&
         (old.status === "passed" || old.status === "broke")
       )
         add({
@@ -865,7 +943,10 @@ export async function verifyChange(
   return result;
 }
 
-const isInteraction = (id: string) => /#(?:click-|clicks$|form-\d)/.test(id);
+const isInteraction = (id: string) =>
+  /#(?:click-|clicks$|form-\d|search-\d|offline$|labels$|contrast$|announced$)/.test(
+    id,
+  );
 const maxClicks = 4,
   maxForms = 3;
 // A project that passed before must not fail only because it was upgraded.

@@ -1,5 +1,5 @@
 export * from "./login.js";
-export { installBrowser, launchBrowser } from "./browser.js";
+export { installBrowser, launchBrowser, parseBrowser } from "./browser.js";
 export { checkPath } from "./check-path.js";
 import { isRead, observations, observe } from "@frontend-chaos/network";
 import { maskedScreenshot } from "./privacy.js";

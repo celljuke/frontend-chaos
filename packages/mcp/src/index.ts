@@ -861,6 +861,11 @@ export async function start() {
           checklist: args.checklist ?? saved.checklist,
           strict: args.strict || saved.strict,
           clicks: args.clicks && saved.clicks !== false,
+          accessibility: args.accessibility && saved.accessibility !== false,
+          browser:
+            args.browser === "chromium"
+              ? (saved.browser ?? args.browser)
+              : args.browser,
           maxPages: Math.max(args.maxPages, saved.maxPages),
           maxReads: Math.max(args.maxReads, saved.maxReads),
           pages: [
@@ -889,10 +894,17 @@ export async function start() {
         (await needsLogin(config))
       )
         return loginRequired("missing-or-invalid");
-      const result = await verifyChange(await ensure(), config, input, {
-        previous: rerun,
-        progress,
-      });
+      // The shared browser is Chromium. Another one lives for this call only.
+      const other =
+        input.browser === "chromium"
+          ? undefined
+          : await launchBrowser(undefined, input.browser);
+      const result = await verifyChange(
+        other ?? (await ensure()),
+        config,
+        input,
+        { previous: rerun, progress },
+      ).finally(() => other?.close());
       const shown = new Map<string, ShownImage>();
       for (const item of result.items)
         for (const file of item.evidence)

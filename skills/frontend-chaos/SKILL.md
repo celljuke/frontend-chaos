@@ -24,7 +24,7 @@ Use this for “verify my changes” and before you say UI work is done.
 
 1. Call chaos_verify_change. It finds changed pages from Git. Name real addresses for dynamic routes, with a ready selector that appears once the data is shown.
 2. PASS is the only verified result. On FAIL repair the app, then call it again with rerun set to the returned dir. On INCOMPLETE do what each next line says. If only the user can unblock it, say what you need.
-   It also clicks tabs and “load more” buttons and fills simple forms with fake answers. Those findings are listed as look-at and do not change the verdict. Repair confirmed ones in code you changed and tell the user about the rest. Set strict true when the user wants them to fail the change. Set clicks false when clicking is out of scope.
+   It also clicks tabs and “load more” buttons, types in search fields, fills simple forms with fake answers, lets the session expire, goes offline, and checks labels, contrast and spoken errors. Those findings are listed as look-at and do not change the verdict. Repair confirmed ones in code you changed and tell the user about the rest. Set strict true when the user wants them to fail the change. Set clicks false when clicking is out of scope and accessibility false when labels and contrast are. Set browser to firefox or webkit to repeat it there.
 3. When changed code sends data, add two scenarios per save button in chaos/, one for a double click and one for a failed save. List the changed file under files. Declare the request once, so a second one is counted and refused.
 
 ```json

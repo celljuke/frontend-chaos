@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { chromium, firefox, webkit } from "playwright";
+import { execute } from "../../dist/packages/reporter/src/index.js";
 import { isAnnounced } from "../../dist/packages/reporter/src/announced.js";
 import { setup } from "../helpers/verify.js";
 
@@ -166,3 +167,38 @@ test("verify and scan can use another browser", async (t) => {
     expect(scan.code, scan.stdout + scan.stderr).toBe(0);
   }
 }, 180000);
+
+test("a scenario waits for its text and notices a late change", async (t) => {
+  const page = (after) =>
+    `<button id="b">Save</button><p id="note">Saving</p><script>b.onclick=()=>fetch("/api/save",{method:"POST"}).then(()=>{${after}})</script>`;
+  const app = await setup(t, {
+    "/slow": page(`setTimeout(()=>{note.textContent="Saved"},400)`),
+    "/changes": page(
+      `note.textContent="Saved";setTimeout(()=>{note.textContent="Lost"},150)`,
+    ),
+  });
+  const browser = await chromium.launch();
+  t.onTestFinished(() => browser.close());
+  const run = (path) =>
+    execute(browser, app.origin, {
+      name: "text",
+      path,
+      requests: [
+        {
+          id: "save",
+          method: "POST",
+          url: "/api/save",
+          response: { kind: "json", body: {} },
+        },
+      ],
+      steps: [
+        { op: "click", selector: "#b" },
+        { op: "hold", id: "save" },
+        { op: "release", id: "save" },
+      ],
+      expect: { selector: "#note", text: "Saved" },
+    });
+  const [slow, changes] = await Promise.all([run("/slow"), run("/changes")]);
+  expect(slow.status).toBe("pass");
+  expect(changes).toMatchObject({ status: "fail", actual: "Lost" });
+}, 30000);

@@ -1,6 +1,6 @@
 # Benchmark
 
-35 small pages from four made-up apps, each with one planted bug. Every page also has a fixed version. A tool should report a problem on the broken page and stay silent on the fixed one.
+36 small pages from four made-up apps, each with one planted bug. Every page also has a fixed version without that bug. A tool should report the bug on the broken page and not on the fixed one.
 
 See the latest [results](results.md), including the bugs we miss.
 
@@ -26,7 +26,7 @@ The runner names the page and gives no selectors. The only setting is that `/api
 
 ## Compare browser tools for agents
 
-`agents.mjs` gives one agent the same prompt with three different tools, one at a time. These are Frontend Chaos, [IronBee DevTools](https://www.npmjs.com/package/@ironbee-ai/devtools) and [Playwright MCP](https://www.npmjs.com/package/@playwright/mcp), each at a fixed version. Page addresses are random, so they do not tell the agent which page is broken. A second call to the same model decides whether a report describes the planted bug. It does not see which tool was used.
+`agents.mjs` gives one agent the same prompt with three different tools, one at a time. These are Frontend Chaos, [IronBee DevTools](https://www.npmjs.com/package/@ironbee-ai/devtools) and [Playwright MCP](https://www.npmjs.com/package/@playwright/mcp), each at a fixed version. Page addresses are random, so they do not tell the agent which page is broken. A second call to the same model decides whether a report describes the planted bug. It does not see which tool was used. The output keeps the report that decided each match, because the judge can be wrong. `namedOnFixed` counts matches on fixed pages. Read those reports before you call one a false alarm.
 
 ```sh
 node benchmark/agents.mjs                                # print how many runs it needs
@@ -37,6 +37,8 @@ Every run costs money on your Claude account. Set `CHROMIUM_PATH` to use an inst
 
 ## What it does not show
 
-We wrote both the pages and the tool, and we used these pages while building the checks. A high number here does not predict how many bugs it finds in your app. The pages are plain HTML and JavaScript, so they do not cover problems specific to a framework. Bugs we know we cannot catch are included on purpose, such as wrong totals.
+Fixed only means that the planted bug is gone. The pages are small and keep some weaknesses of their own. For example, a request that never gets an answer waits forever, some buttons do nothing, and nothing is stored on the server. A tool that reports those is right.
+
+We wrote both the pages and the tool, and we used these pages while building the checks. A high number here does not predict how many bugs it finds in your app. The pages are plain HTML and JavaScript, so they do not cover problems specific to a framework. Bugs we know we cannot catch are included on purpose, such as wrong totals and a form that does not send what was typed.
 
 Add a page to [apps.mjs](apps.mjs) with a broken and a fixed version. New pages that we miss are welcome.

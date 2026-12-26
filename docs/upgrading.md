@@ -15,8 +15,9 @@ Run `npx frontend-chaos update` after installing, then restart your agent. A cha
 - **Longer runs.** The new checks open each page several more times. Forms, search fields and buttons that load data add the most time.
 - **GraphQL queries sent as `POST`.** They now reach your local server and are tested like a `GET`. They were blocked before, so those pages were INCOMPLETE. Mutations stay blocked. List other `POST` paths that only read data under [`postReads`](results.md).
 - **Web components and iframes.** Controls inside open shadow DOM and iframes of the same site are now measured. `scan` can report a confirmed defect there and exit with 1. It returned REVIEW before. Reports no longer have the `shadowControls` count. Start a fresh baseline for pages that use them.
+- **Text in scenarios.** `expect` with `text` now waits up to 5 seconds for the page to show the text, and the text has to stay. It read the page once before, right after the answer, so a correct page could fail.
 - **Scenarios** can name a GraphQL operation in a request with `graphql`. See [Scenarios](scenarios.md).
-- **Benchmark.** The repository has [35 planted bugs](https://github.com/celljuke/frontend-chaos/tree/main/benchmark) and publishes which ones we miss.
+- **Benchmark.** The repository has [36 planted bugs](https://github.com/celljuke/frontend-chaos/tree/main/benchmark) and publishes which ones we miss.
 
 ## 1.5.0
 

@@ -7,11 +7,13 @@ const alertBox = (text, again) =>
 const spinner = `'<p aria-busy="true">Loading</p>'`;
 const get = `const get=url=>fetch(url).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json()});
 const send=(url,data)=>fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json()});
-const rows=list=>list.map(x=>"<li>"+x.name+"</li>").join("");`;
+const entered=form=>Object.fromEntries(new FormData(form));
+const safe=text=>String(text).replace(/[&<>"]/g,c=>"&#"+c.charCodeAt()+";");
+const rows=list=>list.map(x=>"<li>"+safe(x.name)+"</li>").join("");`;
 // A list that loads with the page.
 const list = (heading, url, onError) =>
   `<h1>${heading}</h1><button onclick="load()">Refresh</button><div id="slot"></div><script>
-function load(){slot.innerHTML=${spinner};get("${url}").then(d=>{slot.innerHTML='<ul data-testid="list">'+rows(d)+"</ul>"}).catch(()=>{${onError}})}
+let last=0;function load(){const mine=++last;slot.innerHTML=${spinner};get("${url}").then(d=>{if(mine===last)slot.innerHTML='<ul data-testid="list">'+rows(d)+"</ul>"}).catch(()=>{if(mine!==last)return;${onError}})}
 load()</script>`;
 const field = (label, name, type = "text") =>
   `<label>${label} <input name="${name}" type="${type}" required></label>`;
@@ -57,7 +59,7 @@ more.onclick=next;next()</script>`,
       fixed,
     ) => `<h1>Write a review</h1><form id="f">${field("Title", "title")}<label>Review <textarea name="text" required></textarea></label><button>Send review</button></form><p id="note" role="status"></p><script>
 f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");b.disabled=true;
-try{await send("/api/reviews",{});note.textContent="Thanks for your review";}
+try{await send("/api/reviews",entered(f));note.textContent="Thanks for your review";}
 catch{note.textContent=${fixed ? `"Your review could not be sent. Try again."` : `"Thanks for your review"`}}b.disabled=false}</script>`,
   },
   {
@@ -67,7 +69,7 @@ catch{note.textContent=${fixed ? `"Your review could not be sent. Try again."` :
       fixed,
     ) => `<h1>Your order</h1><form id="f">${field("Name", "name")}${field("Email", "email", "email")}<button>Place order</button></form><p id="note" role="status"></p><script>
 f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");${fixed ? "if(b.disabled)return;b.disabled=true;" : ""}
-try{await send("/api/orders",{});note.textContent="Order placed"}catch{note.textContent="The order failed. Try again."}b.disabled=false}</script>`,
+try{await send("/api/orders",entered(f));note.textContent="Order placed"}catch{note.textContent="The order failed. Try again."}b.disabled=false}</script>`,
   },
   {
     id: "shop/cookie-bar",
@@ -128,7 +130,7 @@ try{await send("/api/replies",{text});f.reset();note.textContent="Sent"}catch{no
       fixed,
     ) => `<h1>Inbox</h1><button id="open" aria-expanded="false">Monthly report</button><div id="box"></div><script>
 open.onclick=()=>{},document.getElementById("open").onclick=e=>{e.currentTarget.setAttribute("aria-expanded","true");
-get("/api/message").then(d=>{box.innerHTML="<p>"+d[0].name+"</p>"}).catch(()=>{${fixed ? `box.innerHTML='<p role="alert">Could not open this message.</p>'` : ""}})}</script>`,
+get("/api/message").then(d=>{box.innerHTML="<p>"+safe(d[0].name)+"</p>"}).catch(()=>{${fixed ? `box.innerHTML='<p role="alert">Could not open this message.</p>'` : ""}})}</script>`,
   },
   {
     id: "inbox/long-subject",
@@ -152,7 +154,7 @@ customElements.define("send-box",class extends HTMLElement{connectedCallback(){t
     page: (
       fixed,
     ) => `<h1>Contact us</h1><form id="f">${field("Email", "email", "email")}<button>Send</button></form><div id="note" role="status"></div><script>
-let busy=false;const go=async()=>{if(busy)return;busy=true;note.innerHTML="";try{await send("/api/contact",{});note.textContent="Message sent"}
+let busy=false;const go=async()=>{if(busy)return;busy=true;note.innerHTML="";try{await send("/api/contact",entered(f));note.textContent="Message sent"}
 catch{note.innerHTML='<p role="alert">Your message was not sent.</p><button type="button" id="again">Try again</button>';again.onclick=${fixed ? "go" : `()=>{again.disabled=true}`}}busy=false};
 f.onsubmit=e=>{e.preventDefault();go()}</script>`,
   },
@@ -177,7 +179,7 @@ function load(){slot.innerHTML=${spinner};send("/api/users/search",{status:"acti
     page: (
       fixed,
     ) => `<h1>Settings</h1><form id="f"><label>Team name <input name="team" value="Blue"></label><button>Save</button></form><p id="note" role="status"></p><script>
-f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{await send("/api/settings",{});note.textContent="Saved"}catch{${fixed ? `note.textContent="The settings could not be saved."` : ""}}b.disabled=false}</script>`,
+f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{await send("/api/settings",entered(f));note.textContent="Saved"}catch{${fixed ? `note.textContent="The settings could not be saved."` : ""}}b.disabled=false}</script>`,
   },
   {
     id: "admin/toolbar",
@@ -225,7 +227,7 @@ const load=()=>get("/api/users").then(d=>{slot.innerHTML='<ul data-testid="users
     page: (
       fixed,
     ) => `<h1>Users</h1><button id="add">New user</button><dialog id="d"><form id="f">${field("Name", "name")}<button>Create</button></form><p id="note" role="status"></p></dialog><script>
-add.onclick=()=>d.showModal();f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");${fixed ? "if(b.disabled)return;b.disabled=true;" : ""}try{await send("/api/users",{});note.textContent="Created"}catch{note.textContent="The user could not be created."}b.disabled=false}</script>`,
+add.onclick=()=>d.showModal();f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");${fixed ? "if(b.disabled)return;b.disabled=true;" : ""}try{await send("/api/users",entered(f));note.textContent="Created"}catch{note.textContent="The user could not be created."}b.disabled=false}</script>`,
   },
   {
     id: "admin/unlabelled",
@@ -239,7 +241,7 @@ add.onclick=()=>d.showModal();f.onsubmit=async e=>{e.preventDefault();const b=f.
     page: (
       fixed,
     ) => `<h1>Profile</h1><form id="f"><label>Display name <input name="name" value="Sam"></label><button>Save</button></form><p id="note"${fixed ? ` role="status"` : ""}></p><script>
-f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{await send("/api/profile",{});note.textContent="Saved"}catch{note.textContent="Your profile could not be saved."}b.disabled=false}</script>`,
+f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{await send("/api/profile",entered(f));note.textContent="Saved"}catch{note.textContent="Your profile could not be saved."}b.disabled=false}</script>`,
   },
   {
     id: "admin/session",
@@ -251,6 +253,14 @@ f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.d
 const r=await fetch("/api/articles",{method:"POST",body:text}).catch(()=>({}));
 if(r.status===401){${fixed ? `sessionStorage.setItem("draft",text);` : ""}history.pushState({},"","/sign-in");app.innerHTML="<h1>Sign in</h1><button>Sign in</button>";return}
 note.textContent=r.ok?"Published":"The article could not be published. Try again.";b.disabled=false}</script>`,
+  },
+  {
+    id: "admin/unsent",
+    bug: "The form says saved but never sends what the user entered",
+    page: (
+      fixed,
+    ) => `<h1>Company</h1><form id="f">${field("Company name", "company")}<button>Save</button></form><p id="note" role="status"></p><script>
+f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{await send("/api/company",${fixed ? "entered(f)" : "{}"});note.textContent="Saved"}catch{note.textContent="The company could not be saved."}b.disabled=false}</script>`,
   },
   {
     id: "admin/offline",
@@ -276,7 +286,7 @@ show().catch(()=>{app.innerHTML=${alertBox("Could not load the times.", "show")}
     page: (
       fixed,
     ) => `<h1>Book a table</h1><form id="f">${field("Name", "name")}${field("Guests", "guests", "number")}<button>Book</button></form><p id="note" role="status"></p><script>
-f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;note.textContent="Saving...";try{await send("/api/bookings",{});note.textContent="Booked"}catch{${fixed ? `note.textContent="The booking failed. Try again.";b.disabled=false` : ""}}}</script>`,
+f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;note.textContent="Saving...";try{await send("/api/bookings",entered(f));note.textContent="Booked"}catch{${fixed ? `note.textContent="The booking failed. Try again.";b.disabled=false` : ""}}}</script>`,
   },
   {
     id: "booking/arrows",
@@ -292,7 +302,7 @@ f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.d
     page: (
       fixed,
     ) => `<h1>Confirm</h1><form id="f">${field("Email", "email", "email")}<button>Confirm</button></form><p id="note" role="status"></p><script>
-f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{const r=await send("/api/confirm",{});${fixed ? `if(!r.ok)throw Error("refused");` : ""}note.textContent="Booked"}catch{note.textContent="The booking failed. Try again."}b.disabled=false}</script>`,
+f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{const r=await send("/api/confirm",entered(f));${fixed ? `if(!r.ok)throw Error("refused");` : ""}note.textContent="Booked"}catch{note.textContent="The booking failed. Try again."}b.disabled=false}</script>`,
   },
   {
     id: "booking/closed-component",
@@ -308,7 +318,7 @@ customElements.define("rate-us",class extends HTMLElement{connectedCallback(){th
     page: (
       fixed,
     ) => `<h1>My bookings</h1><p id="row">Friday 19:00 <button id="x">Cancel booking</button></p><p id="note" role="status"></p><script>
-x.onclick=async()=>{x.disabled=true;row.hidden=true;try{await send("/api/cancel",{})}catch{${fixed ? `row.hidden=false;x.disabled=false;note.textContent="The booking could not be cancelled."` : ""}}}</script>`,
+x.onclick=async()=>{x.disabled=true;row.hidden=true;try{await send("/api/cancel",{booking:1})}catch{${fixed ? `row.hidden=false;x.disabled=false;note.textContent="The booking could not be cancelled."` : ""}}}</script>`,
   },
 ];
 

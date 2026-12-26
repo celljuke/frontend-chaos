@@ -13,7 +13,7 @@
 
 ## 1.3.0 · Proof for one change
 
-`verify` gives one verdict for the files that changed, and a checklist compares the result with the request. Confirmed defects keep masked images. Follow-ups are running `verify` in CI, telling old problems on a page from new ones, and testing on real apps outside this repository.
+`verify` gives one verdict for the files that changed, and a checklist compares the result with the request. Confirmed defects keep masked images. Running `verify` in CI and telling old problems from new ones are covered since 1.6. A follow-up is testing on real apps outside this repository.
 
 ## 1.2.0 · Trustworthy results
 

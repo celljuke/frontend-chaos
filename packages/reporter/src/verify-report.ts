@@ -22,7 +22,7 @@ const scope = (r: VerifyResult) =>
       ? "The request checklist was approved by the developer."
       : "The request checklist is waiting for the developer's approval.";
 // One cause often stops several checks. Say it once.
-function merge(items: VerifyItem[]) {
+export function merge(items: VerifyItem[]) {
   const groups = new Map<string, VerifyItem & { titles: string[] }>();
   for (const item of items) {
     const key = JSON.stringify([

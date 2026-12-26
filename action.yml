@@ -1,0 +1,81 @@
+name: Frontend Chaos
+description: Check the pages a pull request changes, and tell new problems from old ones.
+author: celljuke
+branding:
+  icon: zap
+  color: orange
+inputs:
+  start:
+    description: Command that starts your app, for example "npm run preview". Leave it out if an earlier step already started it.
+  setup:
+    description: Command that installs and builds your app, for example "npm ci && npm run build". It also runs for the old version when something broke.
+  pages:
+    description: Pages to check, separated by spaces, for example "/ /orders/42". Pages of changed files are found by themselves for Next.js, SvelteKit, Nuxt and Astro.
+  origin:
+    description: Address of the running app. Taken from frontend-chaos.config.ts or guessed from your framework if left out.
+  args:
+    description: More options for verify, separated by spaces, for example "--strict --ready=main".
+  browser:
+    description: chromium, firefox or webkit.
+    default: chromium
+  wait:
+    description: Seconds to wait until the app answers.
+    default: "120"
+  require-complete:
+    description: Set to "true" to also fail when a check could not run.
+    default: "false"
+  working-directory:
+    description: Folder of the app.
+    default: .
+  retention-days:
+    description: How long GitHub keeps the evidence.
+    default: "14"
+  package:
+    description: npm package to run. Defaults to the version of this action.
+outputs:
+  verdict:
+    description: PASS, FAIL or INCOMPLETE. Problems that are older than the change do not count.
+    value: ${{ steps.verify.outputs.verdict }}
+runs:
+  using: composite
+  steps:
+    - id: verify
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      # Inputs go through the environment, so that none of them is read as code here.
+      env:
+        FC_START: ${{ inputs.start }}
+        FC_SETUP: ${{ inputs.setup }}
+        FC_PAGES: ${{ inputs.pages }}
+        FC_ORIGIN: ${{ inputs.origin }}
+        FC_ARGS: ${{ inputs.args }}
+        FC_BROWSER: ${{ inputs.browser }}
+        FC_WAIT: ${{ inputs.wait }}
+        FC_COMPLETE: ${{ inputs.require-complete }}
+        FC_PACKAGE: ${{ inputs.package }}
+      run: |
+        package="$FC_PACKAGE"
+        if [ -z "$package" ]; then
+          package="frontend-chaos@$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$GITHUB_ACTION_PATH/package.json")"
+        fi
+        read -r -a pages <<< "$FC_PAGES"
+        read -r -a more <<< "$FC_ARGS"
+        options=("--browser=$FC_BROWSER" "--wait=$FC_WAIT" --install-browser)
+        if [ -n "$FC_START" ]; then options+=("--start=$FC_START"); fi
+        if [ -n "$FC_SETUP" ]; then options+=("--setup=$FC_SETUP"); fi
+        if [ -n "$FC_ORIGIN" ]; then options+=("--origin=$FC_ORIGIN"); fi
+        if [ "$FC_COMPLETE" = "true" ]; then options+=(--require-complete); fi
+        npx --yes --package="$package" frontend-chaos ci "${pages[@]}" "${more[@]}" "${options[@]}"
+    # The evidence stays in your own GitHub. A saved session is never part of it.
+    - if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: frontend-chaos-${{ github.job }}-${{ strategy.job-index }}-${{ inputs.browser }}
+        path: |
+          ${{ inputs.working-directory }}/.frontend-chaos/verify-*
+          ${{ inputs.working-directory }}/.frontend-chaos/scan-*
+          ${{ inputs.working-directory }}/.frontend-chaos/run-*
+          ${{ inputs.working-directory }}/.frontend-chaos/app*.log
+        include-hidden-files: true
+        if-no-files-found: ignore
+        retention-days: ${{ inputs.retention-days }}

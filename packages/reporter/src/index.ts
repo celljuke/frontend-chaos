@@ -298,6 +298,7 @@ export {
   type VerifyItem,
 } from "./verify.js";
 export { readableVerify } from "./verify-report.js";
+export { annotations, compareVerify, verifyMarkdown } from "./ci-report.js";
 export {
   approveChecklist,
   checklistDigest,

@@ -74,6 +74,10 @@ npx frontend-chaos verify /orders --browser=firefox
 npx frontend-chaos verify /orders --browser=webkit
 ```
 
+## Check every pull request
+
+The [GitHub Action](ci.md) runs `verify` on GitHub and tells new problems from old ones.
+
 ## Check it against your request
 
 Your agent can turn your request into a short list with `chaos_checklist`, before it judges its own work. You approve the list in the editor if it supports that, or with

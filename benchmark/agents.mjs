@@ -1,18 +1,23 @@
 // Gives the same agent and the same prompt three different browser tools and
 // counts which planted bugs it finds with each. Every run is paid agent usage,
 // so without --run this only prints what it would do.
-// Usage: node benchmark/agents.mjs [filter] [--tool=NAME] [--model=NAME]
-//          [--sample=N] [--jobs=2] [--budget=1] [--claude=PATH] [--run]
-import { execFile } from "node:child_process";
+// Usage: node benchmark/agents.mjs [filter] [--fresh] [--tool=NAME]
+//          [--model=NAME] [--sample=N] [--jobs=2] [--budget=1] [--max=30]
+//          [--out=FILE] [--claude=PATH] [--run]
+// Finished runs are kept in the output file. Start it again to go on.
+import { execFile, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bugs, serve } from "./apps.mjs";
+import * as apps from "./apps.mjs";
+import * as fresh from "./fresh.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
+const isFresh = args.includes("--fresh");
+const { bugs } = isFresh ? fresh : apps;
 const opt = (name, usual) =>
   args.find((a) => a.startsWith("--" + name + "="))?.slice(name.length + 3) ??
   usual;
@@ -86,14 +91,37 @@ if (!args.includes("--run")) {
 }
 
 const addresses = new Map();
-for (const { id } of [...bugs, { id: "frame" }])
+for (const { id } of [...apps.bugs, { id: "frame" }])
   for (const version of ["broken", "fixed"])
     addresses.set("/" + randomUUID().slice(0, 8), `/${id}/${version}`);
-const { origin, close } = await serve(0, addresses);
-const addressOf = (path) =>
-  origin + [...addresses].find(([, real]) => real === path)[0];
+const { origin, close, open } = isFresh
+  ? await fresh.serve()
+  : await apps.serve(0, addresses);
+const addressOf = (bug, version) =>
+  open
+    ? open(bug, version === "fixed")
+    : origin +
+      [...addresses].find(([, real]) => real === `/${bug.id}/${version}`)[0];
 
-let cost = 0;
+// The checks that were used. A result only counts for this version.
+const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root })
+  .toString()
+  .trim();
+if (
+  execFileSync("git", ["status", "--porcelain", "-uno"], { cwd: root }).length
+)
+  throw Error(
+    "Commit or undo your changes first, so that the result is clear.",
+  );
+const out = opt(
+  "out",
+  join(root, "benchmark", isFresh ? "fresh-run.json" : "run.json"),
+);
+const old = existsSync(out) ? JSON.parse(readFileSync(out, "utf8")) : undefined;
+if (old && (old.commit !== commit || old.model !== model))
+  throw Error(out + " is from another version or model. Move it away first.");
+const max = Number(opt("max", 30));
+let cost = old?.costUsd ?? 0;
 function agent(text, schema, server) {
   return new Promise((done) => {
     const cwd = mkdtempSync(join(tmpdir(), "fc-agents-"));
@@ -150,16 +178,27 @@ async function names(bug, problems) {
 // Fail now rather than once per page, for example without a login.
 if (!(await names("The page is blank", ["The page is blank"]))?.found)
   throw Error("The agent gave no usable answer. Its message is above.");
-const results = [];
-const queue = tools.flatMap((tool) => chosen.map((bug) => ({ tool, bug })));
+const finished = (r) => r.caught !== undefined && r.namedOnFixed !== undefined;
+const results = (old?.results ?? []).filter(finished);
+// Every tool gets the same bug before the next one, so an early end is fair.
+const queue = chosen
+  .flatMap((bug) => tools.map((tool) => ({ tool, bug })))
+  .filter(
+    ({ tool, bug }) => !results.some((r) => r.tool === tool && r.id === bug.id),
+  );
+const save = () => {
+  const text = JSON.stringify(report(), null, 2) + "\n";
+  writeFileSync(out, text);
+  return text;
+};
 await Promise.all(
   Array.from({ length: Number(opt("jobs", 2)) }, async () => {
-    for (let job; (job = queue.shift());) {
+    for (let job; cost < max && (job = queue.shift());) {
       const { tool, bug } = job;
       const row = { tool, id: bug.id };
       for (const version of ["broken", "fixed"]) {
         const answer = await agent(
-          prompt(addressOf(`/${bug.id}/${version}`)),
+          prompt(addressOf(bug, version)),
           reportSchema,
           servers[tool],
         );
@@ -170,35 +209,38 @@ await Promise.all(
         if (verdict?.found) row[version + "Match"] = verdict.report;
       }
       results.push(row);
+      save();
       console.error(
         `${tool} · ${bug.id} · ${row.caught === undefined ? "no answer" : row.caught ? "caught" : "missed"}${row.namedOnFixed ? " · ALSO ON THE FIXED PAGE" : ""}`,
       );
     }
   }),
 );
+function report() {
+  const summary = tools.map((tool) => {
+    const rows = results.filter((r) => r.tool === tool);
+    const count = (f) => rows.filter(f).length;
+    return {
+      tool,
+      bugs: rows.length,
+      caught: count((r) => r.caught),
+      missed: count((r) => r.caught === false),
+      // Not always wrong. Check these reports by hand before calling them false.
+      namedOnFixed: count((r) => r.namedOnFixed),
+      otherReportsOnFixedPages: rows
+        .filter((r) => !r.namedOnFixed)
+        .reduce((n, r) => n + (r.fixed?.length ?? 0), 0),
+      noAnswer: count(
+        (r) => r.caught === undefined || r.namedOnFixed === undefined,
+      ),
+    };
+  });
+  return { commit, model, costUsd: Number(cost.toFixed(2)), summary, results };
+}
 close();
-const summary = tools.map((tool) => {
-  const rows = results.filter((r) => r.tool === tool);
-  const count = (f) => rows.filter(f).length;
-  return {
-    tool,
-    bugs: rows.length,
-    caught: count((r) => r.caught),
-    missed: count((r) => r.caught === false),
-    // Not always wrong. Check these reports by hand before calling them false.
-    namedOnFixed: count((r) => r.namedOnFixed),
-    otherReportsOnFixedPages: rows
-      .filter((r) => !r.namedOnFixed)
-      .reduce((n, r) => n + (r.fixed?.length ?? 0), 0),
-    noAnswer: count(
-      (r) => r.caught === undefined || r.namedOnFixed === undefined,
-    ),
-  };
-});
-console.log(
-  JSON.stringify(
-    { model, costUsd: Number(cost.toFixed(2)), summary, results },
-    null,
-    2,
-  ),
+console.log(save());
+console.error(
+  (queue.length ? "Stopped at the limit of $" + max + ". " : "") +
+    "Saved in " +
+    out,
 );

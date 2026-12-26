@@ -1,6 +1,6 @@
 # Benchmark results
 
-Frontend Chaos 1.6.0 caught 28 of 36 planted bugs and missed 8. It reported a problem on 0 of the 36 fixed pages.
+Frontend Chaos 1.7.0 caught 33 of 36 planted bugs and missed 3. It reported a problem on 0 of the 36 fixed pages.
 
 | Page | Planted bug | Broken page | Fixed page |
 | --- | --- | --- | --- |
@@ -25,10 +25,10 @@ Frontend Chaos 1.6.0 caught 28 of 36 planted bugs and missed 8. It reported a pr
 | admin/toolbar | The export button is cut off on a phone | Caught | PASS |
 | admin/frame | A label covers the save button inside an embedded page | Caught | PASS |
 | admin/crash | A chart script throws an error on every load | Caught | PASS |
-| admin/loading-flash | The page says there are no users while they are still loading | **Missed** | PASS |
-| admin/keyboard | A menu item cannot be reached with the keyboard | **Missed** | PASS |
+| admin/loading-flash | The page says there are no users while they are still loading | Caught | PASS |
+| admin/keyboard | A menu item cannot be reached with the keyboard | Caught | PASS |
 | admin/contrast | Light gray help text on white cannot be read | Caught | PASS |
-| admin/dialog-form | A double click in the new user dialog creates two users | **Missed** | PASS |
+| admin/dialog-form | A double click in the new user dialog creates two users | Caught | PASS |
 | admin/unlabelled | A screen reader cannot tell what a text field is for | Caught | PASS |
 | admin/silent-error | A screen reader is not told that saving failed | Caught | PASS |
 | admin/session | An expired session sends the user to sign in and the text is lost | Caught | PASS |
@@ -38,7 +38,7 @@ Frontend Chaos 1.6.0 caught 28 of 36 planted bugs and missed 8. It reported a pr
 | booking/saving | The booking form says Saving forever when the request fails | Caught | PASS |
 | booking/arrows | The month name covers the arrow buttons on a phone | Caught | PASS |
 | booking/false-ok | The page says booked although the reply says it failed | **Missed** | PASS |
-| booking/closed-component | A label covers a button inside a closed web component | **Missed** | PASS |
-| booking/cancel | A cancelled booking disappears although the request failed | **Missed** | PASS |
+| booking/closed-component | A label covers a button inside a closed web component | Caught | PASS |
+| booking/cancel | A cancelled booking disappears although the request failed | Caught | PASS |
 
 This file is written by `node benchmark/run.mjs --save`. Every finding is in [results.json](results.json).

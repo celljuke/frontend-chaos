@@ -1,9 +1,9 @@
 {
   "summary": {
-    "version": "1.6.0",
+    "version": "1.7.0",
     "bugs": 36,
-    "caught": 28,
-    "missed": 8,
+    "caught": 33,
+    "missed": 3,
     "falseAlarms": 0,
     "fixedPassed": 36
   },
@@ -17,7 +17,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-abaf07b2",
+            "check": "failed-227ee9fb",
             "title": "Failed GET /api/products",
             "reason": "The page kept loading and never showed an error."
           }
@@ -41,7 +41,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-2395fb27",
+            "check": "click-2009f27a",
             "title": "Failed GET /api/reviews after Reviews (button)",
             "reason": "The page kept loading and never showed an error. Repeated 2 of 2."
           }
@@ -65,12 +65,12 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-4da5859a",
+            "check": "failed-d55a9356",
             "title": "Failed GET /api/orders",
             "reason": "The page showed no data and no error message after the request kept failing."
           },
           {
-            "check": "click-ca3fe8e4",
+            "check": "click-ee37c720",
             "title": "Failed GET /api/orders after Load more (button)",
             "reason": "The request failed, and the page showed no data and no error. Repeated 2 of 2."
           }
@@ -232,7 +232,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-88b267fc",
+            "check": "failed-e017b02c",
             "title": "Failed GET /api/messages",
             "reason": "The page showed no data and no error message after the request kept failing."
           }
@@ -280,7 +280,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-2ba1f841",
+            "check": "click-1b23592e",
             "title": "Failed GET /api/message after Monthly report (button)",
             "reason": "The request failed, and the page showed no data and no error. Repeated 2 of 2."
           }
@@ -404,7 +404,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-3160e299",
+            "check": "failed-d6378bea",
             "title": "Failed POST /api/users/search",
             "reason": "The page kept loading and never showed an error."
           }
@@ -528,11 +528,17 @@
     {
       "id": "admin/loading-flash",
       "bug": "The page says there are no users while they are still loading",
-      "caught": false,
+      "caught": true,
       "falseAlarm": false,
       "broken": {
-        "verdict": "PASS",
-        "found": [],
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "empty",
+            "title": "Says it is loading",
+            "reason": "The page said that there is nothing to show while the data was still loading. Repeated 2 of 2."
+          }
+        ],
         "open": [],
         "hints": []
       },
@@ -546,11 +552,17 @@
     {
       "id": "admin/keyboard",
       "bug": "A menu item cannot be reached with the keyboard",
-      "caught": false,
+      "caught": true,
       "falseAlarm": false,
       "broken": {
-        "verdict": "PASS",
-        "found": [],
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "keyboard",
+            "title": "Works without a mouse",
+            "reason": "Something that can be clicked cannot be reached with the keyboard in 1 place · Edit roles (control). Repeated 2 of 2."
+          }
+        ],
         "open": [],
         "hints": []
       },
@@ -588,11 +600,17 @@
     {
       "id": "admin/dialog-form",
       "bug": "A double click in the new user dialog creates two users",
-      "caught": false,
+      "caught": true,
       "falseAlarm": false,
       "broken": {
-        "verdict": "PASS",
-        "found": [],
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "dialog-055adf63-form-1-double",
+            "title": "Double click on Create (button) · form",
+            "reason": "A double click sent 2 requests. Repeated 2 of 2."
+          }
+        ],
         "open": [],
         "hints": []
       },
@@ -732,7 +750,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-e70335cc",
+            "check": "click-139d4e85",
             "title": "Failed GET /api/week after Next week (button)",
             "reason": "The page went blank after the request failed. Repeated 2 of 2."
           },
@@ -821,11 +839,27 @@
     {
       "id": "booking/closed-component",
       "bug": "A label covers a button inside a closed web component",
-      "caught": false,
+      "caught": true,
       "falseAlarm": false,
       "broken": {
-        "verdict": "PASS",
-        "found": [],
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "desktop",
+            "title": "Controls work at 1280px",
+            "reason": "Rate blocked by New at 1280px. Repeated 2 of 2."
+          },
+          {
+            "check": "mobile",
+            "title": "Controls work at 375px",
+            "reason": "Rate blocked by New at 375px. Repeated 2 of 2."
+          },
+          {
+            "check": "expand",
+            "title": "Long text fits",
+            "reason": "Rate blocked by New at 1280px. Repeated 2 of 2."
+          }
+        ],
         "open": [],
         "hints": []
       },
@@ -839,11 +873,17 @@
     {
       "id": "booking/cancel",
       "bug": "A cancelled booking disappears although the request failed",
-      "caught": false,
+      "caught": true,
       "falseAlarm": false,
       "broken": {
-        "verdict": "PASS",
-        "found": [],
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "action-7668b52f",
+            "title": "Failed request after Action (button)",
+            "reason": "The request failed, but the page changed as if it had worked and showed no error message. Repeated 2 of 2."
+          }
+        ],
         "open": [],
         "hints": []
       },

@@ -20,6 +20,15 @@ export function measureControls(
   const above = (e: Element): Element | null =>
     e.assignedSlot ?? e.parentElement ?? hostOf(e);
   let layered = false;
+  // A closed tree is only known when the page was watched from the start.
+  const closed = (
+    window as unknown as Record<
+      symbol,
+      WeakMap<Element, ShadowRoot> | undefined
+    >
+  )[Symbol.for("frontend-chaos.closed-roots")];
+  const shadowOf = (e: Element | null) =>
+    e && (e.shadowRoot ?? closed?.get(e) ?? null);
   function near(el: Element, wanted: string) {
     for (let e: Element | null = el; e; e = hostOf(e)) {
       const found = e.closest(wanted);
@@ -35,8 +44,8 @@ export function measureControls(
   }
   function topAt(x: number, y: number) {
     let found = document.elementFromPoint(x, y);
-    while (found?.shadowRoot) {
-      const inner = found.shadowRoot.elementFromPoint(x, y);
+    for (let root = shadowOf(found); found && root; root = shadowOf(found)) {
+      const inner = root.elementFromPoint(x, y);
       if (!inner || inner === found || !holds(found, inner)) break;
       found = inner;
     }
@@ -51,15 +60,14 @@ export function measureControls(
   };
   function collect(root: Document | ShadowRoot): Element[] {
     const found = [...root.querySelectorAll(selector)];
-    for (const e of root.querySelectorAll("*"))
+    for (const e of root.querySelectorAll("*")) {
+      const inner = shadowOf(e);
       // Development toolbars are not part of the app.
-      if (
-        e.shadowRoot &&
-        !/^(nextjs-portal|astro-dev-toolbar)$/.test(e.localName)
-      ) {
+      if (inner && !/^(nextjs-portal|astro-dev-toolbar)$/.test(e.localName)) {
         layered = true;
-        found.push(...collect(e.shadowRoot));
+        found.push(...collect(inner));
       }
+    }
     return found;
   }
   // React's development build knows which component rendered an element. The

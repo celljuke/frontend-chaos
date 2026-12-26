@@ -43,7 +43,7 @@ export default { origin: "http://localhost:3000", postReads: ["/api/search"] }
 
 After the page has loaded, `verify` clicks up to four controls that load data. These are tabs, buttons that expand something, and buttons with names such as “Load more” or “Next page”. It skips links and names such as “Delete” or “Sign out”. The request that the click starts then fails, and the page must show an error message.
 
-It also fills up to three simple forms with made-up values, such as `test@example.com`. It makes the save fail and checks the same things as a [failed save scenario](scenarios.md#test-a-failed-save). Then it double-clicks the button and expects one request. The answers are fake, so nothing reaches your server. Forms with payment details or files are skipped, and so are forms that only open after a click.
+It also fills up to three simple forms with made-up values, such as `test@example.com`. It makes the save fail and checks the same things as a [failed save scenario](scenarios.md#test-a-failed-save). Then it double-clicks the button and expects one request. The answers are fake, so nothing reaches your server. Forms with payment details or files are skipped. A form that a button opens, such as “New user”, is tested too.
 
 Three more situations are tested on the same page.
 
@@ -52,9 +52,17 @@ Three more situations are tested on the same page.
 - **A session that expires.** The save gets a 401 answer, and so does every request after it. The page must say so and keep what the user entered. If it moves to a sign-in page, the text must be in `sessionStorage` or `localStorage`. Sign-in forms are skipped.
 - **A lost connection.** The browser goes offline, the first control that loads data is clicked, and the connection comes back. The page must be able to load the data without a reload.
 
+- **Data that takes a while.** The page must not say “No users” while the users are still loading.
+
+### Buttons that change something
+
+`verify` presses up to six buttons outside forms whose name says that they change something, such as “Delete”, “Cancel booking” or “Archive”. Their request is refused, so nothing reaches your server. The page must show an error message. If it already removed the item, it must bring it back. A question such as “Are you sure?” is answered with yes.
+
+Buttons about payments or accounts are skipped. So are changes that your app sends as a `GET`, when the address says so, for example `/delete`. A `GET` with an unclear address is still sent. Use `--no-clicks` if your app changes data that way.
+
 ## Labels, contrast and spoken errors
 
-`verify` uses rules from [axe-core](https://github.com/dequelabs/axe-core) to find controls and images without a name, and text with too little contrast. It looks at the page after it has loaded, at 1280px. It also notes when a page shows an error that a screen reader does not announce. Put such a message in an element with `role="alert"`, or link it to the focused field with `aria-describedby`. Use `--no-accessibility` to turn these checks off. They cover a small part of accessibility, so a PASS does not mean that a page is accessible.
+`verify` uses rules from [axe-core](https://github.com/dequelabs/axe-core) to find controls and images without a name, and text with too little contrast. It also finds elements that react to a click but cannot be reached with the keyboard. It looks at the page after it has loaded, at 1280px. It also notes when a page shows an error that a screen reader does not announce. Put such a message in an element with `role="alert"`, or link it to the focused field with `aria-describedby`. Use `--no-accessibility` to turn these checks off. They cover a small part of accessibility, so a PASS does not mean that a page is accessible.
 
 ## New checks only advise
 

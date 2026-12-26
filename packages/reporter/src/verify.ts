@@ -31,7 +31,10 @@ import {
   findForms,
   type ClickRead,
   type Outcome,
+  type SimpleForm,
+  type Visit,
 } from "./interact.js";
+import { checkAction, checkEmptyFlash, findActions } from "./actions.js";
 import { checkAccessibility } from "./accessibility.js";
 import { checkOffline, checkSearch, findSearch } from "./harder.js";
 import { configFile, type ProjectConfig } from "./project.js";
@@ -366,6 +369,7 @@ export async function verifyChange(
         if (found) {
           report("labels", "Controls and images have names", found.names);
           report("contrast", "Text can be read", found.contrast);
+          report("keyboard", "Works without a mouse", found.keyboard);
         }
       } catch (error) {
         report("labels", "Labels and contrast", {
@@ -391,6 +395,11 @@ export async function verifyChange(
     }
     async function interactions() {
       try {
+        if (seen!.reads.length) {
+          await step(page.path + " · text while loading");
+          const flash = await checkEmptyFlash(browser, project, visit);
+          if (flash) report("empty", "Says it is loading", flash);
+        }
         await step(page.path + " · clicks");
         // A click that repeats a request of the page itself adds nothing.
         const clicks = await discoverClicks(browser, project, visit);
@@ -429,40 +438,42 @@ export async function verifyChange(
             report("search-" + (i + 1), "Fast typing in " + field.name, found);
         }
         const forms = await findForms(browser, project, visit);
-        for (const form of forms.slice(0, maxForms)) {
-          await step(page.path + " · " + form.name);
-          const { failed, double, sent, session, silent } = await checkForm(
+        for (const form of forms.slice(0, maxForms)) await saves(form, visit);
+        const actions = await findActions(browser, project, visit);
+        let opened = 0;
+        for (const action of actions.slice(0, maxActions)) {
+          await step(page.path + " · " + action.name);
+          const { outcome, forms = [] } = await checkAction(
             browser,
             project,
             visit,
-            form,
+            action,
             saveFixes,
-            listen(form.name),
           );
-          const name = "form-" + (form.index + 1);
-          if (failed)
-            report(name + "-failed", "Failed save with " + form.name, failed);
-          if (double)
-            report(name + "-double", "Double click on " + form.name, double);
-          if (sent)
+          if (outcome)
             report(
-              name + "-sent",
-              "Typed text is sent with " + form.name,
-              sent,
+              "action-" + action.id,
+              "Failed request after " + action.name,
+              outcome,
             );
-          if (session)
-            report(
-              name + "-session",
-              "Session expires before " + form.name,
-              session,
+          for (const form of forms.slice(0, maxForms - opened)) {
+            opened++;
+            await saves(
+              form,
+              { ...visit, opener: action.selector },
+              "dialog-" + action.id + "-",
             );
-          if (silent)
-            report(name, form.name, {
-              status: "look-at",
-              reason:
-                "The form sent nothing when it was filled with made-up values, so its save was not tested",
-            });
+          }
         }
+        if (actions.length > maxActions)
+          report("actions", "More buttons that change something", {
+            status: "look-at",
+            reason:
+              actions.length -
+              maxActions +
+              " more were found and not tested. The limit is " +
+              maxActions,
+          });
       } catch (error) {
         report("clicks", "Clicks and forms", {
           status: "look-at",
@@ -470,6 +481,36 @@ export async function verifyChange(
             error instanceof Error ? error.message : "They could not be tested",
         });
       }
+    }
+    async function saves(form: SimpleForm, where: Visit, prefix = "") {
+      await step(page.path + " · " + form.name);
+      const { failed, double, sent, session, silent } = await checkForm(
+        browser,
+        project,
+        where,
+        form,
+        saveFixes,
+        listen(form.name),
+      );
+      const name = prefix + "form-" + (form.index + 1);
+      if (failed)
+        report(name + "-failed", "Failed save with " + form.name, failed);
+      if (double)
+        report(name + "-double", "Double click on " + form.name, double);
+      if (sent)
+        report(name + "-sent", "Typed text is sent with " + form.name, sent);
+      if (session)
+        report(
+          name + "-session",
+          "Session expires before " + form.name,
+          session,
+        );
+      if (silent)
+        report(name, form.name, {
+          status: "look-at",
+          reason:
+            "The form sent nothing when it was filled with made-up values, so its save was not tested",
+        });
     }
     async function lostConnection(click: ClickRead) {
       await step(page.path + " · offline");
@@ -950,11 +991,12 @@ export async function verifyChange(
 }
 
 const isInteraction = (id: string) =>
-  /#(?:click-|clicks$|form-\d|search-\d|offline$|labels$|contrast$|announced$)/.test(
+  /#(?:click-|clicks$|action-|actions$|dialog-|form-\d|search-\d|offline$|empty$|labels$|contrast$|keyboard$|announced$)/.test(
     id,
   );
 const maxClicks = 4,
-  maxForms = 3;
+  maxForms = 3,
+  maxActions = 6;
 // A project that passed before must not fail only because it was upgraded.
 function advise(found: Outcome, strict: boolean): Outcome {
   if (strict || found.status !== "broke") return found;

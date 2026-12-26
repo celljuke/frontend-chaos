@@ -141,7 +141,7 @@ const form = (
   fields = '<input name="email" type="email" aria-label="Email" required>',
 ) =>
   `<h1>Join</h1><form id="f">${fields}<button>Send</button></form><p id="note" role="status"></p><script>
-const b=f.querySelector("button"),post=()=>fetch("/api/join",{method:"POST",body:"{}"}).then(r=>{if(!r.ok)throw Error("x")});
+const b=f.querySelector("button"),post=()=>fetch("/api/join",{method:"POST",body:new URLSearchParams(new FormData(f))}).then(r=>{if(!r.ok)throw Error("x")});
 f.onsubmit=async e=>{e.preventDefault();${submit}}</script>`;
 
 test("simple forms are filled and nothing reaches the server", async (t) => {

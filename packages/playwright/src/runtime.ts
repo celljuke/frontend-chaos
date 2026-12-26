@@ -644,8 +644,17 @@ export async function openSession(
         pass = actual <= expected;
       } else {
         expected = expect.text;
-        actual = (await target.innerText({ timeout })).trim();
-        pass = expected === actual;
+        // The page needs a moment after an answer. A late change must count too,
+        // so the text has to stay the same for a while before it passes.
+        const end = Date.now() + Math.min(timeout, 5000);
+        let since = 0;
+        do {
+          actual = (await target.innerText({ timeout })).trim();
+          if (actual !== expected) since = 0;
+          else since ||= Date.now();
+          pass = !!since && Date.now() - since >= 300;
+          if (!pass) await new Promise((done) => setTimeout(done, 25));
+        } while (!pass && (since || Date.now() < end));
       }
     }
     if (

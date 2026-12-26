@@ -1,11 +1,11 @@
 {
   "summary": {
     "version": "1.6.0",
-    "bugs": 35,
-    "caught": 27,
+    "bugs": 36,
+    "caught": 28,
     "missed": 8,
     "falseAlarms": 0,
-    "fixedPassed": 35
+    "fixedPassed": 36
   },
   "results": [
     {
@@ -17,7 +17,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-0d6478ec",
+            "check": "failed-abaf07b2",
             "title": "Failed GET /api/products",
             "reason": "The page kept loading and never showed an error."
           }
@@ -41,7 +41,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-29fe56d4",
+            "check": "click-2395fb27",
             "title": "Failed GET /api/reviews after Reviews (button)",
             "reason": "The page kept loading and never showed an error. Repeated 2 of 2."
           }
@@ -65,12 +65,12 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-d865404f",
+            "check": "failed-4da5859a",
             "title": "Failed GET /api/orders",
             "reason": "The page showed no data and no error message after the request kept failing."
           },
           {
-            "check": "click-8dc7fff6",
+            "check": "click-ca3fe8e4",
             "title": "Failed GET /api/orders after Load more (button)",
             "reason": "The request failed, and the page showed no data and no error. Repeated 2 of 2."
           }
@@ -232,7 +232,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-67ef4e94",
+            "check": "failed-88b267fc",
             "title": "Failed GET /api/messages",
             "reason": "The page showed no data and no error message after the request kept failing."
           }
@@ -280,7 +280,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-c142b52c",
+            "check": "click-2ba1f841",
             "title": "Failed GET /api/message after Monthly report (button)",
             "reason": "The request failed, and the page showed no data and no error. Repeated 2 of 2."
           }
@@ -404,7 +404,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-bf0c348e",
+            "check": "failed-3160e299",
             "title": "Failed POST /api/users/search",
             "reason": "The page kept loading and never showed an error."
           }
@@ -676,6 +676,30 @@
       }
     },
     {
+      "id": "admin/unsent",
+      "bug": "The form says saved but never sends what the user entered",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "form-1-sent",
+            "title": "Typed text is sent with Save (button) · form",
+            "reason": "The request was sent without anything that was typed into the form. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
       "id": "admin/offline",
       "bug": "Show more stays disabled after the connection was lost for a moment",
       "caught": true,
@@ -708,7 +732,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-47d932fb",
+            "check": "click-e70335cc",
             "title": "Failed GET /api/week after Next week (button)",
             "reason": "The page went blank after the request failed. Repeated 2 of 2."
           },

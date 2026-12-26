@@ -227,11 +227,11 @@ test("pages with no measurable controls need review", async (t) => {
       "<button>Light</button><iframe srcdoc='<p>Text</p>'></iframe>",
   });
   const shadow = await run("/shadow");
-  expect(shadow.status).toBe("review");
-  expect(shadow.rows[0].unmeasured.shadowControls).toBe(1);
+  expect(shadow.status).toBe("confirmed");
+  expect(shadow.rows[0].unmeasured).toBeUndefined();
   const frame = await run("/frame");
-  expect(frame.status).toBe("review");
-  expect(frame.rows[0].unmeasured.frames).toBe(1);
+  expect(frame.status).toBe("confirmed");
+  expect(frame.rows[0].unmeasured).toBeUndefined();
   const empty = await run("/empty");
   expect(empty.status).toBe("review");
   expect(empty.rows[0].controlsStatus).toBeUndefined();

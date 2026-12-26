@@ -1,0 +1,721 @@
+{
+  "summary": {
+    "version": "1.6.0",
+    "bugs": 31,
+    "caught": 21,
+    "missed": 10,
+    "falseAlarms": 0,
+    "fixedPassed": 31
+  },
+  "results": [
+    {
+      "id": "shop/products",
+      "bug": "The product list keeps loading forever when its request fails",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "failed-4e4b461e",
+            "title": "Failed GET /api/products",
+            "reason": "The page kept loading and never showed an error."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "shop/reviews",
+      "bug": "The Reviews tab keeps loading forever when its request fails",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "click-489bfa6d",
+            "title": "Failed GET /api/reviews after Reviews (button)",
+            "reason": "The page kept loading and never showed an error. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "shop/load-more",
+      "bug": "Load more does nothing and says nothing when its request fails",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "failed-bf408a9b",
+            "title": "Failed GET /api/orders",
+            "reason": "The page showed no data and no error message after the request kept failing."
+          },
+          {
+            "check": "click-d62da127",
+            "title": "Failed GET /api/orders after Load more (button)",
+            "reason": "The request failed, and the page showed no data and no error. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "shop/write-review",
+      "bug": "The review form says thanks although the save failed",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "form-1-failed",
+            "title": "Failed save with Send review (button) · form",
+            "reason": "The page showed a success message after the save failed. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "shop/order",
+      "bug": "A double click on the order button places two orders",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "form-1-double",
+            "title": "Double click on Action (button) · form",
+            "reason": "A double click sent 2 requests. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "shop/cookie-bar",
+      "bug": "A cookie bar covers the checkout button on a phone",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "mobile",
+            "title": "Controls work at 375px",
+            "reason": "Action blocked by Action at 375px. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "shop/search",
+      "bug": "A slow answer to an old search replaces the newer result",
+      "caught": false,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "shop/total",
+      "bug": "The basket total leaves out the shipping cost",
+      "caught": false,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "inbox/graphql",
+      "bug": "The page goes blank when its GraphQL request fails",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "failed-3607931b",
+            "title": "Failed Inbox",
+            "reason": "The page went blank after the request failed."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "inbox/empty",
+      "bug": "A failed request looks like an empty inbox",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "failed-588c1a62",
+            "title": "Failed GET /api/messages",
+            "reason": "The page showed no data and no error message after the request kept failing."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "inbox/reply",
+      "bug": "The reply is cleared although it was not sent",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "form-1-failed",
+            "title": "Failed save with Send (button) · form",
+            "reason": "The save failed and what the user entered was gone. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "inbox/details",
+      "bug": "Opening a message shows an empty box when its request fails",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "click-d221e86a",
+            "title": "Failed GET /api/message after Monthly report (button)",
+            "reason": "The request failed, and the page showed no data and no error. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "inbox/long-subject",
+      "bug": "A long subject pushes the archive button out of reach",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "mobile",
+            "title": "Controls work at 375px",
+            "reason": "Archive is unreachable at 375px. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "inbox/component",
+      "bug": "A badge covers the send button inside a web component",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "desktop",
+            "title": "Controls work at 1280px",
+            "reason": "Send blocked by New at 1280px. Repeated 2 of 2."
+          },
+          {
+            "check": "mobile",
+            "title": "Controls work at 375px",
+            "reason": "Send blocked by New at 375px. Repeated 2 of 2."
+          },
+          {
+            "check": "expand",
+            "title": "Long text fits",
+            "reason": "Send blocked by New at 1280px. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "inbox/retry",
+      "bug": "Try again only hides the error and never sends the message",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "form-1-failed",
+            "title": "Failed save with Send (button) · form",
+            "reason": "The retry button did not send the request again. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "inbox/unread",
+      "bug": "The unread count stays the same after reading a message",
+      "caught": false,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/search-users",
+      "bug": "Users loaded with a POST search keep loading forever on failure",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "failed-861867f0",
+            "title": "Failed POST /api/users/search",
+            "reason": "The page kept loading and never showed an error."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/settings",
+      "bug": "Saving the settings fails without any message",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "form-1-failed",
+            "title": "Failed save with Save (button) · form",
+            "reason": "The save failed and the page showed no error message. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/toolbar",
+      "bug": "The export button is cut off on a phone",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "mobile",
+            "title": "Controls work at 375px",
+            "reason": "Export is unreachable at 375px. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/frame",
+      "bug": "A label covers the save button inside an embedded page",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "desktop",
+            "title": "Controls work at 1280px",
+            "reason": "Save blocked by Draft at 1280px. Repeated 2 of 2."
+          },
+          {
+            "check": "mobile",
+            "title": "Controls work at 375px",
+            "reason": "Save blocked by Draft at 375px. Repeated 2 of 2."
+          },
+          {
+            "check": "expand",
+            "title": "Long text fits",
+            "reason": "Save blocked by Draft at 1280px. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/crash",
+      "bug": "A chart script throws an error on every load",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "opens",
+            "title": "Opens without errors",
+            "reason": "Uncaught exception on every load · TypeError: Cannot read properties of undefined (reading 'length')."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/loading-flash",
+      "bug": "The page says there are no users while they are still loading",
+      "caught": false,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/keyboard",
+      "bug": "A menu item cannot be reached with the keyboard",
+      "caught": false,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/contrast",
+      "bug": "Light gray help text on white cannot be read",
+      "caught": false,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "admin/dialog-form",
+      "bug": "A double click in the new user dialog creates two users",
+      "caught": false,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "booking/next-week",
+      "bug": "The calendar disappears when the next week cannot be loaded",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "click-4411ad9e",
+            "title": "Failed GET /api/week after Next week (button)",
+            "reason": "The page went blank after the request failed. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "booking/saving",
+      "bug": "The booking form says Saving forever when the request fails",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "form-1-failed",
+            "title": "Failed save with Action (button) · form",
+            "reason": "The save failed and the page kept loading. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "booking/arrows",
+      "bug": "The month name covers the arrow buttons on a phone",
+      "caught": true,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "FAIL",
+        "found": [
+          {
+            "check": "mobile",
+            "title": "Controls work at 375px",
+            "reason": "Previous blocked by Action at 375px. Repeated 2 of 2."
+          }
+        ],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "booking/false-ok",
+      "bug": "The page says booked although the reply says it failed",
+      "caught": false,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "booking/closed-component",
+      "bug": "A label covers a button inside a closed web component",
+      "caught": false,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    },
+    {
+      "id": "booking/cancel",
+      "bug": "A cancelled booking disappears although the request failed",
+      "caught": false,
+      "falseAlarm": false,
+      "broken": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      },
+      "fixed": {
+        "verdict": "PASS",
+        "found": [],
+        "open": [],
+        "hints": []
+      }
+    }
+  ]
+}

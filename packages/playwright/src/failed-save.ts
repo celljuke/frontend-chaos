@@ -86,11 +86,16 @@ const valueOf = (page: Page, selector: string) =>
     )
     .catch(() => undefined);
 
-export async function beforeSave(page: Page, plan: Plan): Promise<BeforeSave> {
+export async function beforeSave(
+  page: Page,
+  plan: Pick<Plan, "steps"> | string[],
+): Promise<BeforeSave> {
   const selectors = new Set(
-    plan.steps.flatMap((s) =>
-      s.op === "fill" || s.op === "select" ? [s.selector] : [],
-    ),
+    Array.isArray(plan)
+      ? plan
+      : plan.steps.flatMap((s) =>
+          s.op === "fill" || s.op === "select" ? [s.selector] : [],
+        ),
   );
   const fields: Field[] = [];
   for (const selector of selectors) {

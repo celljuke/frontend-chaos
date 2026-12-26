@@ -86,6 +86,147 @@ export async function readyAssets(limit = 2000) {
   };
 }
 
+// Controls in a frame of the same site. Its positions are moved to the page, and
+// each control is also tested against whatever the page puts over the frame.
+export async function measureFrames(
+  page: Page,
+  geometry: ReturnType<typeof measureControls>,
+) {
+  for (const frame of page.frames().slice(1, 11)) {
+    try {
+      const element = await frame.frameElement();
+      const place = await element.evaluate((node) => {
+        const frame = node as HTMLIFrameElement;
+        const r = frame.getBoundingClientRect(),
+          css = getComputedStyle(frame);
+        // Only a frame of the page itself, and one that script may read.
+        if (
+          frame.ownerDocument !== document ||
+          !frame.contentDocument ||
+          r.width <= 1 ||
+          r.height <= 1 ||
+          css.transform !== "none" ||
+          !frame.checkVisibility({
+            checkOpacity: true,
+            checkVisibilityCSS: true,
+          })
+        )
+          return;
+        let index = 0;
+        for (const other of document.querySelectorAll("iframe")) {
+          if (other === frame) break;
+          index++;
+        }
+        return {
+          index,
+          x: r.left + frame.clientLeft + parseFloat(css.paddingLeft),
+          y: r.top + frame.clientTop + parseFloat(css.paddingTop),
+        };
+      });
+      if (!place) continue;
+      const inner = await frame.evaluate(measureControls, true);
+      const prefix = "frame " + (place.index + 1) + " · ";
+      const move = <T extends { x: number; y: number } | undefined>(
+        box: T,
+      ): T => box && { ...box, x: box.x + place.x, y: box.y + place.y };
+      for (const [reason, n] of Object.entries(inner.suppressed))
+        geometry.suppressed[reason] = (geometry.suppressed[reason] ?? 0) + n;
+      geometry.evaluated += inner.evaluated;
+      geometry.scrollable += inner.scrollable;
+      geometry.ids.push(...inner.ids.map((id) => prefix + id));
+      geometry.errors.push(...inner.errors.map((e) => prefix + e));
+      for (const p of inner.problems)
+        geometry.problems.push({
+          ...p,
+          id: prefix + p.id,
+          name: p.name + " · iframe",
+          selector: "iframe >> nth=" + place.index + " · " + p.selector,
+          component: prefix + p.component,
+          ancestor: prefix + p.ancestor,
+          measured: move(p.measured),
+          rect: move(p.rect),
+          blocker: move(p.blocker),
+          intersection: move(p.intersection),
+          constraint: move(p.constraint),
+          measuredBlocker: move(p.measuredBlocker),
+          measuredIntersection: move(p.measuredIntersection),
+        });
+      const known = new Set(inner.problems.map((p) => p.id));
+      const reachable = inner.observations.filter((o) => !known.has(o.id));
+      const covered = await element.evaluate(
+        (node, points) => {
+          const frame = node as HTMLIFrameElement;
+          return points.map(({ x, y }) => {
+            const at = { left: scrollX, top: scrollY };
+            const blocker = (dy: number) => {
+              const top = document.elementFromPoint(x, y - dy);
+              return top && top !== frame && !top.contains(frame)
+                ? top
+                : undefined;
+            };
+            // Points that are clipped or off screen say nothing about a cover.
+            if (!blocker(0)) return;
+            // A sticky bar may only be in the way at this scroll position.
+            scrollBy({ top: y - innerHeight / 2, behavior: "instant" });
+            const top = blocker(scrollY - at.top);
+            scrollTo({ ...at, behavior: "instant" });
+            if (!top) return;
+            const r = top.getBoundingClientRect();
+            const box = frame.getBoundingClientRect();
+            if (x < box.left || x > box.right || y < box.top || y > box.bottom)
+              return;
+            const css = getComputedStyle(top);
+            return {
+              positioned: /absolute|fixed|sticky/.test(css.position),
+              rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+            };
+          });
+        },
+        reachable.map(({ original: r }) => ({
+          x: place.x + r.x + r.w / 2,
+          y: place.y + r.y + r.h / 2,
+        })),
+      );
+      covered.forEach((cover, i) => {
+        if (!cover) return;
+        const control = reachable[i],
+          rect = move(control.original);
+        const id = prefix + control.id;
+        geometry.errors.push(
+          prefix + control.name + " covered (click-intercepted) by the page",
+        );
+        geometry.problems.push({
+          id,
+          component: id,
+          name: control.name + " · iframe",
+          selector: "iframe >> nth=" + place.index,
+          kind: "click-intercepted",
+          receiver: "Page overlay",
+          receiverPath: "page",
+          measured: rect,
+          rect,
+          blocker: cover.rect,
+          measuredBlocker: cover.rect,
+          geometricCoverage: 0,
+          sampledInterception: 100,
+          centerIntercepted: true,
+          samples: 1,
+          visiblePercent: 100,
+          confidence: "high",
+          cause: cover.positioned
+            ? "Positioned element intercepts input"
+            : "Overlapping hit targets",
+          fix: "Move the element on the page so that it does not cover the iframe.",
+          ancestor: "iframe >> nth=" + place.index,
+          scrolled: false,
+        });
+      });
+    } catch {
+      // The frame went away or holds a page that cannot be read.
+    }
+  }
+}
+
 // Name the parts of the page that measureControls cannot see.
 export function unmeasuredAreas() {
   const controls =
@@ -98,29 +239,31 @@ export function unmeasuredAreas() {
       el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
     );
   };
-  const total = { frames: 0, shadowControls: 0 };
-  function visit(root: Document | ShadowRoot, shadow: boolean) {
-    if (shadow)
-      total.shadowControls += [...root.querySelectorAll(controls)].filter(
-        shown,
-      ).length;
+  const total = { frames: 0 };
+  function visit(root: Document | ShadowRoot, nested: boolean) {
     for (const el of root.querySelectorAll("*")) {
       if (el instanceof HTMLIFrameElement && shown(el)) {
         const doc = el.contentDocument;
-        // An opaque frame may contain controls. An empty readable frame does not.
-        if (!doc || [...doc.querySelectorAll(controls)].some(shown))
+        // An opaque frame may contain controls. A readable one is measured,
+        // unless it is inside another frame or drawn at another size.
+        if (
+          !doc ||
+          ((nested || getComputedStyle(el).transform !== "none") &&
+            [...doc.querySelectorAll(controls)].some(shown))
+        )
           total.frames++;
+        if (doc) visit(doc, true);
       }
       // Development toolbars are not part of the app.
       if (
         el.shadowRoot &&
         !["nextjs-portal", "astro-dev-toolbar"].includes(el.localName)
       )
-        visit(el.shadowRoot, true);
+        visit(el.shadowRoot, nested);
     }
   }
   visit(document, false);
-  return total.frames || total.shadowControls ? total : undefined;
+  return total.frames ? total : undefined;
 }
 
 export async function focusAudit(

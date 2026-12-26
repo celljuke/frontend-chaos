@@ -1,4 +1,4 @@
-import { cleanText } from "@frontend-chaos/network";
+import { cleanText, graphqlReads } from "@frontend-chaos/network";
 import { errorLines, isEmptyState } from "@frontend-chaos/ui";
 import type { ScanInput } from "@frontend-chaos/core";
 import type { JSHandle, Page, Request, Response } from "playwright";
@@ -152,8 +152,28 @@ const withoutKeys = (value: string, ignored: string[]) => {
 };
 
 // Keep query inputs in memory only. tRPC may reorder or split the retry batch.
-export function matchRead(url: URL, origin: string, input: ScanInput) {
+export function matchRead(
+  url: URL,
+  origin: string,
+  input: ScanInput,
+  // The body of a read that is sent as a POST.
+  body?: string | null,
+) {
   if (url.origin !== (input.apiOrigin ?? origin)) return;
+  if (body !== undefined) {
+    if (input.graphql) {
+      if (url.pathname !== (input.endpoint ?? "/graphql")) return;
+      const reads = graphqlReads(body);
+      const index = reads?.findIndex((r) => r.name === input.graphql) ?? -1;
+      return index < 0
+        ? undefined
+        : { key: JSON.stringify(["POST", reads![index].variables]), index };
+    }
+    return input.method === "POST" && url.pathname + url.search === input.api
+      ? { key: "POST " + body, index: 0 }
+      : undefined;
+  }
+  if (input.method === "POST") return;
   if (input.api && input.ignoreQuery) {
     const key = withoutKeys(url.href, input.ignoreQuery);
     return key === withoutKeys(input.api, input.ignoreQuery)
@@ -332,7 +352,9 @@ export async function watchRead(
   const match = (req: Request) =>
     req.method() === "GET"
       ? matchRead(new URL(req.url()), origin, input)
-      : undefined;
+      : req.method() === "POST"
+        ? matchRead(new URL(req.url()), origin, input, req.postData())
+        : undefined;
   page.on("response", (res) => {
     if (sent.has(res.request())) void record("injected-response", res.status());
   });
@@ -417,7 +439,10 @@ export async function watchRead(
           return false;
         if (input.api) return true;
         const body = await res.json().catch(() => null);
-        if (input.graphql) return body?.data != null && !body?.errors?.length;
+        if (input.graphql) {
+          const reply = Array.isArray(body) ? body[item.index] : body;
+          return reply?.data != null && !reply?.errors?.length;
+        }
         const result = (Array.isArray(body) ? body[item.index] : body)?.result;
         return !!result && Object.hasOwn(result, "data");
       },

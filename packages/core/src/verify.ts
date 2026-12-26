@@ -28,6 +28,10 @@ export const verifyShape = {
   checklist: file.optional(),
   maxPages: z.number().int().min(1).max(50).default(10),
   maxReads: z.number().int().min(0).max(40).default(8),
+  // Click controls that load data and try simple forms, with made-up answers.
+  clicks: z.boolean().default(true),
+  // Let the checks that are new in 1.6 fail a change. They only advise otherwise.
+  strict: z.boolean().default(false),
   slowMs: z.number().int().min(100).max(8000).default(1500),
   timeoutMs: z.number().int().min(2000).max(30000).default(10000),
 };

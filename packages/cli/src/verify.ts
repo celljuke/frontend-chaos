@@ -57,7 +57,8 @@ export async function verify(args: string[]) {
     else if (
       flags.has(key) ||
       !(
-        (["auth", "json", "plan"].includes(key) && !rest.length) ||
+        (["auth", "json", "plan", "strict", "no-clicks"].includes(key) &&
+          !rest.length) ||
         (single.includes(key) && value)
       )
     )
@@ -104,6 +105,8 @@ export async function verify(args: string[]) {
   if (opt("base")) input.base = opt("base");
   if (opt("checklist")) input.checklist = opt("checklist");
   if (opt("max-pages")) input.maxPages = Number(opt("max-pages"));
+  if (flags.has("strict")) input.strict = true;
+  if (flags.has("no-clicks")) input.clicks = false;
   if (opt("max-reads")) input.maxReads = Number(opt("max-reads"));
 
   const current = readProject();

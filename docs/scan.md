@@ -65,16 +65,16 @@ npx frontend-chaos scan /products --ready='#products-loaded' --api=/api/products
 npx frontend-chaos scan /catalog --ready='#catalog-loaded' --graphql=ListProducts
 ```
 
-Choose one matching GET request triggered during page load. The scanner waits for the matching response during each layout check. One separate check returns HTTP 503 every time and looks for an error message once the app stops trying again. Another returns one HTTP 503 and watches for a matching successful request from the app. `--slow=1200` adds a separate check delaying the first matching request by 1200 ms. The scanner does not issue the retry itself.
+Choose one matching request triggered during page load. The scanner waits for the matching response during each layout check. One separate check returns HTTP 503 every time and looks for an error message once the app stops trying again. Another returns one HTTP 503 and watches for a matching successful request from the app. `--slow=1200` adds a separate check delaying the first matching request by 1200 ms. The scanner does not issue the retry itself.
 
 | Option | Match |
 | --- | --- |
 | `--api=/api/products` | Exact GET path including query string, successful HTTP status |
 | `--trpc=messages.list` | Procedure under `/api/trpc`, including batched GETs. The retry must have the same serialized procedure input and a result with data. |
-| `--graphql=ListProducts` | GET to `/graphql` with matching `operationName` and query parameters, non-null data and no GraphQL errors |
+| `--graphql=ListProducts` | GET or `POST` query to `/graphql` with matching operation name and variables, non-null data and no GraphQL errors |
 | `--endpoint=/custom` | Override the tRPC prefix or GraphQL path |
 
-A fault affects the whole HTTP batch. A repeated procedure name in one tRPC batch is ambiguous and skipped. GraphQL POST, server-side fetching, mutations, and click-triggered requests are outside this scan. Use an explicit scenario for mocked writes and interactive flows. A successful GET and a visible marker verify those observations only. Choose a data-specific marker or assert the final text to check the result users see.
+A fault affects the whole HTTP batch. A repeated procedure name in one tRPC batch is ambiguous and skipped. Server-side fetching, mutations and requests that start after a click are outside this scan. `verify` tests [requests after a click](verify.md#clicks-and-forms). Use an explicit scenario for mocked writes and interactive flows. A successful GET and a visible marker verify those observations only. Choose a data-specific marker or assert the final text to check the result users see.
 
 ## Network states and fixtures
 
@@ -136,7 +136,7 @@ The JSON summary gives check counts, skipped and intermittent checks, network ou
 
 The scanner measures a 7 × 7 grid, center point and intersections between eligible peer controls on pages with up to 600 peers. On larger pages, intersection probes focus on peers in the same marked row. It adjusts scroll positions, checks clipping ancestors and restores offsets. **Geometric coverage** is the selected receiver's rectangle intersecting the target as a percentage of target area. **Sampled interception** counts missed points in the visible sampling grid. Neither number measures a user's actual click history. Check partially covered controls even if the center works.
 
-Repeated high-confidence interception and unreachable bounds can produce a confirmed result. Disabled controls, inactive panels, intentional truncation candidates and focus-only links get separate treatment. Inspect the skipped counts, raw measurements and keyboard results before accepting a repair. Browser hit testing is limited to the current document. Shadow trees, iframes, custom canvas controls and animated overlays need targeted tests.
+Repeated high-confidence interception and unreachable bounds can produce a confirmed result. Disabled controls, inactive panels, intentional truncation candidates and focus-only links get separate treatment. Inspect the skipped counts, raw measurements and keyboard results before accepting a repair. Controls inside open shadow DOM and iframes of the same site are measured too. Text overflow and keyboard checks do not look inside them. Closed shadow DOM, iframes from other sites, custom canvas controls and animated overlays need targeted tests.
 
 The offline report includes estimated causes, structural selectors, numbered measurements and PNG overlays. Blue shows the target, red the receiver, orange the intersection or clip, purple the constraint and green a previously affected control. A position measured after scrolling has no marker on the unscrolled image. Readiness waits up to two seconds for visible images, same-origin CSS backgrounds, fonts and stable sampled geometry. Check pending assets even if the controls fit.
 

@@ -12,6 +12,7 @@ import {
 import type { z } from "zod/v4";
 import { executePlan, openSession } from "./runtime.js";
 export type { SaveProblem } from "./failed-save.js";
+export { beforeSave, judgeFailedSave } from "./failed-save.js";
 export {
   parseScenario,
   schema,

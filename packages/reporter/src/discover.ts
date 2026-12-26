@@ -1,6 +1,11 @@
-import type { Browser, Page } from "playwright";
+import type { Browser, Page, Request } from "playwright";
 import type { ScanInput } from "@frontend-chaos/core";
-import { impactOf, procedures } from "@frontend-chaos/network";
+import {
+  graphqlReads,
+  impactOf,
+  isRead,
+  procedures,
+} from "@frontend-chaos/network";
 import {
   createLocalPage,
   navigationHint,
@@ -16,7 +21,13 @@ export type Read = {
   path: string;
   input: Pick<
     ScanInput,
-    "api" | "apiOrigin" | "ignoreQuery" | "trpc" | "graphql" | "endpoint"
+    | "api"
+    | "method"
+    | "apiOrigin"
+    | "ignoreQuery"
+    | "trpc"
+    | "graphql"
+    | "endpoint"
   >;
 };
 export type Discovery = {
@@ -62,7 +73,7 @@ async function open(
     origin,
     ...(project.allowOrigins ?? []).map((v) => new URL(v).origin),
   ]);
-  const requests: URL[] = [],
+  const requests: Request[] = [],
     modules = new Set<string>();
   page.on("requestfinished", async (req) => {
     const url = new URL(req.url());
@@ -72,7 +83,8 @@ async function open(
       return;
     }
     if (
-      req.method() !== "GET" ||
+      req.method() === "HEAD" ||
+      !isRead(req, project.postReads) ||
       !["fetch", "xhr"].includes(req.resourceType()) ||
       !allowed.has(url.origin) ||
       internal.test(url.pathname) ||
@@ -80,7 +92,7 @@ async function open(
       impactOf(
         {
           url: req.url(),
-          method: "GET",
+          method: req.method(),
           type: req.resourceType(),
           headers: req.headers(),
         },
@@ -90,7 +102,7 @@ async function open(
       ) === "note"
     )
       return;
-    requests.push(url);
+    requests.push(req);
   });
   // Hold data requests while looking at the page without its data. Otherwise a
   // fast response makes the marker look like it was always there.
@@ -155,7 +167,12 @@ async function open(
     return fail(navigationHint(page) ?? "The page did not finish loading.");
   }
 }
-function describe(url: URL, origin: string, ignored: string[]): Read[] {
+export function describe(
+  request: Request,
+  origin: string,
+  ignored: string[],
+): Read[] {
+  const url = new URL(request.url());
   const own = url.origin === origin;
   const read = (label: string, input: Read["input"], key: unknown): Read => ({
     id: digest(key).slice(0, 8),
@@ -163,6 +180,26 @@ function describe(url: URL, origin: string, ignored: string[]): Read[] {
     path: url.pathname,
     input,
   });
+  const api = own ? {} : { apiOrigin: url.origin };
+  if (request.method() === "POST") {
+    const path = url.pathname + url.search;
+    const names = graphqlReads(request.postData())?.map((r) => r.name) ?? [];
+    return names.length && names.every(Boolean)
+      ? [...new Set(names)].map((name) =>
+          read(
+            name!,
+            { graphql: name, endpoint: url.pathname, ...api },
+            own ? ["graphql", name] : ["graphql", name, url.origin],
+          ),
+        )
+      : [
+          read(
+            "POST " + (own ? "" : url.origin) + url.pathname,
+            { api: path, method: "POST", ...api },
+            ["POST", url.href],
+          ),
+        ];
+  }
   const endpoint = url.pathname.match(/^(.*\/trpc)\//)?.[1];
   const names = endpoint && own ? procedures(url, endpoint) : [];
   if (endpoint && names.length)
@@ -185,7 +222,7 @@ function describe(url: URL, origin: string, ignored: string[]): Read[] {
       "GET " + (own ? "" : url.origin) + url.pathname,
       {
         api: url.pathname + url.search,
-        ...(own ? {} : { apiOrigin: url.origin }),
+        ...api,
         ...(ignored.length ? { ignoreQuery: ignored } : {}),
       },
       stable.href,
@@ -226,11 +263,14 @@ export async function discover(
     }
     // Query values that differ between two loads cannot identify a request.
     const ignored = new Set<string>();
-    if (first.requests.some((u) => u.search)) {
+    const urls = first.requests
+      .filter((r) => r.method() === "GET")
+      .map((r) => new URL(r.url()));
+    if (urls.some((u) => u.search)) {
       const second = await open(browser, project, input);
-      const later = second.requests;
+      const later = second.requests.map((r) => new URL(r.url()));
       await second.close();
-      for (const url of first.requests) {
+      for (const url of urls) {
         const same = later.filter(
           (u) => u.origin === url.origin && u.pathname === url.pathname,
         );
@@ -241,11 +281,11 @@ export async function discover(
       }
     }
     const reads = new Map<string, Read>();
-    for (const url of first.requests)
+    for (const request of first.requests)
       for (const read of describe(
-        url,
+        request,
         origin,
-        [...ignored].filter((k) => url.searchParams.has(k)),
+        [...ignored].filter((k) => new URL(request.url()).searchParams.has(k)),
       ))
         if (!reads.has(read.id)) reads.set(read.id, read);
     return {

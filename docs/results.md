@@ -11,14 +11,14 @@ The runner blocks writes, redirects and other origins, so the page you test can 
 | An uncaught exception in every attempt | Confirmed, exit 1 |
 | An uncaught exception when a request was also blocked, or in only some attempts | Review, exit 0 |
 | A blocked `fetch` to an external service, or an HTTP 5xx reply | Review, exit 0 |
-| No controls measured, or controls inside an iframe or open shadow DOM | Review, exit 0 |
+| No controls measured, or controls inside an iframe that could not be read | Review, exit 0 |
 | Console errors, HTTP 4xx replies, beacons, external scripts, fonts and images | Listed only |
 
 A confirmed defect decides the result even if other checks are incomplete, so exit 1 can also mean that something went unchecked. The report lists both. Before 1.3.1 such a scan exited with 2.
 
 `scan --changed` exits with 2 when no changed file maps to a page. In CI, read the status as well as the exit code if review should block a merge.
 
-**An API on another local port** needs `allowOrigins`. It opens GET and HEAD to exact loopback origins. Writes stay blocked. **Requests the page does not need**, such as error tracking, go in `ignoreBlocked` as a path or origin prefix. Restart MCP after editing the config.
+**An API on another local port** needs `allowOrigins`. It opens reads to exact loopback origins. Writes stay blocked. **A `POST` that only reads data**, such as a search, needs its path in `postReads`. GraphQL queries are recognized without it. **Requests the page does not need**, such as error tracking, go in `ignoreBlocked` as a path or origin prefix. Restart MCP after editing the config.
 
 ```ts
 export default {

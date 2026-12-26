@@ -28,6 +28,9 @@ import {
   observe,
   observations,
   allowedOrigins,
+  graphqlName,
+  isRead,
+  readRules,
 } from "@frontend-chaos/network";
 import {
   beforeSave,
@@ -190,6 +193,7 @@ export async function openSession(
     );
   }
   page.on("requestfailed", failed);
+  const reads = readRules.get(page) ?? ((request) => isRead(request));
   const intercept = async (route: Route) => {
     const request = route.request(),
       url = request.url(),
@@ -202,7 +206,7 @@ export async function openSession(
     };
     if (!url.startsWith(base + "/")) {
       if (
-        ["GET", "HEAD"].includes(method) &&
+        reads(request) &&
         URL.canParse(url) &&
         allowedOrigins.get(page)?.has(new URL(url).origin)
       )
@@ -211,12 +215,22 @@ export async function openSession(
     }
     const path = url.slice(base.length);
     const k = key(method, path);
-    counts.set(k, (counts.get(k) || 0) + 1);
-    lastSent.set(k, Date.now());
+    // Every GraphQL operation shares one address. Count the ones a rule names.
+    const operations = rules.flatMap((r) =>
+      r.graphql && r.method === method && r.url === path ? [r.graphql] : [],
+    );
+    const operation = operations.length
+      ? graphqlName(request.postData())
+      : undefined;
+    if (!operations.length || operations.includes(operation!)) {
+      counts.set(k, (counts.get(k) || 0) + 1);
+      lastSent.set(k, Date.now());
+    }
     let matching: Pending[];
     try {
       matching = rules.filter((rule) => {
         if (rule.method !== method) return false;
+        if (rule.graphql && rule.graphql !== operation) return false;
         if (!rule.trpc) return rule.url === path;
         const rpc = trpcRead(new URL(url), rule.url, rule.trpc);
         if (!rpc) return false;
@@ -250,7 +264,7 @@ export async function openSession(
       unexpected = "Unplanned repeat: " + matching[0].id;
       return route.abort();
     }
-    if (method !== "GET" && method !== "HEAD") return block("write");
+    if (!reads(request)) return block("write");
     return route.fallback();
   };
   await page.route("**/*", intercept);

@@ -24,6 +24,7 @@ export const history: Record<string, string[]> = {
     "0c3c8785d245191c17be9163074e130fee95f7a26cd5681b8bb6fa8ae5ace95f",
     "d849d8bc753cb75904687345f6cdd9601655b3b11264e581e6d610eca0f6f668",
     "55e5a1bea4609edded0c11cc57f4cc2908382413c981cce1051f7ca2adde1849",
+    "243195f2e152ba6a2e67f57d065e60c073e7ab9d6f7504dd3587640af619fa98",
   ],
   "examples/mobile-labels.json": [
     "7518c9eb39af784fa4898a8f91b5e1fbfff5a9dcfa8b07e1a4a60227bdcba358",
@@ -36,6 +37,7 @@ export const history: Record<string, string[]> = {
   ],
   "references/authoring.md": [
     "0a111341f3cb33a7937fc62d820f8ee05cd5fb5d26c842852258305f95610422",
+    "b0c3f3d63c6b133f52f2977ac42c6ebd987b548bb775673c9da8fe18b5a98743",
   ],
   "scenarios/empty.json": [
     "0fe817c35ddbbf9f46eab33bb047b3a0a5306b7230c516e05e690d20ce2d6eb8",
@@ -57,5 +59,8 @@ export const history: Record<string, string[]> = {
   ],
   "scenarios/timeout.json": [
     "b274b0b0a4b2df289f6edc097fafb1977a7b782e68d9a919ec4e0156f34ff9a1",
+  ],
+  "examples/failed-save.json": [
+    "36287caf49d82700db9da264b8afb946d74b56fa5fe0305d6280b6b096eeeebb",
   ],
 };

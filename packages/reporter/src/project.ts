@@ -7,15 +7,18 @@ import { request as http } from "node:http";
 import { request as https } from "node:https";
 import { isIP } from "node:net";
 import JSON5 from "json5";
-import type { Browser, BrowserContext, Route, Page } from "playwright";
+import type { Browser, BrowserContext, Page, Request, Route } from "playwright";
 import { z } from "zod/v4";
 import { path } from "@frontend-chaos/core";
 import {
   allowedOrigins,
+  impactOf,
+  isRead,
   managedOrigins,
   observations,
   observe,
   peerReads,
+  readRules,
 } from "@frontend-chaos/network";
 
 export const configFile = "frontend-chaos.config.ts";
@@ -27,8 +30,13 @@ const schema = z.strictObject({
   storageState: file.optional(),
   startPath: path.optional(),
   nextDebug: z.boolean().optional(),
-  // Loopback APIs on another port or hostname. GET and HEAD only.
+  // Loopback APIs on another port or hostname. Reads only.
   allowOrigins: z.array(file).max(8).optional(),
+  // POST paths that only read data, such as a search. GraphQL queries are known.
+  postReads: z
+    .array(z.string().regex(/^\/[^?#]*$/))
+    .max(30)
+    .optional(),
   // Blocked requests the page does not need, as a path or origin prefix.
   ignoreBlocked: z
     .array(z.string().regex(/^(?:\/|https?:\/\/)/))
@@ -58,7 +66,7 @@ export function readProject(): ProjectConfig | undefined {
     throw Error(
       "Invalid " +
         configFile +
-        " (expected origin, optional app, startPath, caFile, storageState, nextDebug, allowOrigins, ignoreBlocked and screenshots)",
+        " (expected origin, optional app, startPath, caFile, storageState, nextDebug, allowOrigins, postReads, ignoreBlocked and screenshots)",
     );
   return detectNext(result.data);
 }
@@ -189,7 +197,22 @@ export async function verifyProject(input: ProjectConfig) {
   const storageState = config.storageState
     ? stateFor(config.storageState, url)
     : undefined;
-  return { origin: url.origin, address, ca, storageState, allowed };
+  const read = (request: Request) =>
+    isRead(request, config.postReads) &&
+    // Requests the project said it does not need stay blocked.
+    (request.method() !== "POST" ||
+      impactOf(
+        {
+          url: request.url(),
+          method: "POST",
+          type: request.resourceType(),
+          headers: request.headers(),
+        },
+        "write",
+        url.origin,
+        config.ignoreBlocked,
+      ) !== "note");
+  return { origin: url.origin, address, ca, storageState, allowed, read };
 }
 type Target = Awaited<ReturnType<typeof verifyProject>>;
 
@@ -259,8 +282,7 @@ async function localResponse(
     : target.allowed.get(new URL(req.url()).origin);
   if (
     !address ||
-    (!["GET", "HEAD"].includes(req.method()) &&
-      !(own && interactive && req.method() === "POST"))
+    (!target.read(req) && !(own && interactive && req.method() === "POST"))
   )
     return;
   if (url.origin !== new URL(req.url()).origin) return;
@@ -336,9 +358,7 @@ async function localResponse(
     );
     upstream.on("error", fail);
     upstream.end(
-      interactive && req.method() === "POST"
-        ? (req.postDataBuffer() ?? undefined)
-        : undefined,
+      req.method() === "POST" ? (req.postDataBuffer() ?? undefined) : undefined,
     );
   });
   return response;
@@ -368,6 +388,7 @@ async function openPage(
     storageState: target.storageState,
   });
   observations.set(page, observe(page, target.origin, config.ignoreBlocked));
+  readRules.set(page, target.read);
   allowedOrigins.set(page, new Set(target.allowed.keys()));
   try {
     await page.context().route("**/*", (route) =>

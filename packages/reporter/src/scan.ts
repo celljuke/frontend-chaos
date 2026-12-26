@@ -1,4 +1,5 @@
 import {
+  isRead,
   observations,
   procedures,
   type Observed,
@@ -43,6 +44,7 @@ import {
   focusKey,
   virtualAudit,
   readyAssets,
+  measureFrames,
   unmeasuredAreas,
 } from "./probes.js";
 type Check = ReturnType<typeof planScan>["checks"][number];
@@ -69,6 +71,8 @@ export type Row = {
     map?: string;
     image?: string;
   }[];
+  // The page also reads with POST, so an exported test must let that through.
+  postReads?: boolean;
   trpcReads?: string[];
   recovery?: string;
   // Set when an injected failure was never retried.
@@ -247,6 +251,8 @@ async function attempt(
     held = await render(page, input).catch(() => undefined);
   };
   page.on("request", (req) => {
+    if (req.method() === "POST" && isRead(req, project.postReads))
+      row.postReads = true;
     if (req.method() !== "GET") return;
     const target = new URL(req.url());
     if (target.origin !== url.origin) return;
@@ -295,7 +301,7 @@ async function attempt(
       row.injected = read.injected();
       if (!failure) {
         row.detail =
-          "No matching GET was sent. Check the operation, endpoint and request method.";
+          "No matching request was sent. Check the operation, endpoint and request method.";
         return { row };
       }
       row.failure = failure;
@@ -360,7 +366,7 @@ async function attempt(
         row.detail =
           fault && row.injected
             ? "Fault sent. No matching successful retry observed within the time limit."
-            : "No matching successful GET observed. Check the operation, endpoint and request method.";
+            : "No matching successful request observed. Check the operation, endpoint and request method.";
         return { row };
       }
     }
@@ -507,6 +513,7 @@ async function attempt(
       row.counts[issue.kind] = (row.counts[issue.kind] ?? 0) + 1;
     row.image = await picture(page, dir, captureName, input);
     row.geometry = await page.evaluate(measureControls);
+    await measureFrames(page, row.geometry);
     // Measurement restores scroll positions, so the image matches the geometry.
     if (
       hold === "always" ||
@@ -1433,6 +1440,7 @@ export async function scan(
     false,
     false,
     project.allowOrigins,
+    project.postReads,
   );
   if (source) {
     report.regression = "geometry.spec.mjs.txt";
@@ -1448,6 +1456,7 @@ export async function scan(
           standalone,
           true,
           project.allowOrigins,
+          project.postReads,
         )!,
       );
     report.standalone = "standalone.spec.mjs.txt";
@@ -1461,6 +1470,7 @@ export async function scan(
         true,
         false,
         project.allowOrigins,
+        project.postReads,
       )!,
     );
   }

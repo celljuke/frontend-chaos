@@ -1,0 +1,702 @@
+import type { Browser, Page, Request, Route } from "playwright";
+import type { ScanInput } from "@frontend-chaos/core";
+import { impactOf, isRead } from "@frontend-chaos/network";
+import {
+  beforeSave,
+  judgeFailedSave,
+  measureControls,
+  type SaveProblem,
+} from "@frontend-chaos/playwright";
+import { isEmptyState } from "@frontend-chaos/ui";
+import { describe, type Read } from "./discover.js";
+import { digest } from "./index.js";
+import { createLocalPage, type ProjectConfig } from "./project.js";
+import {
+  pageText,
+  watchRead,
+  type FailureUi,
+  type PageText,
+} from "./recovery.js";
+
+export type Visit = {
+  path: string;
+  ready?: string;
+  loading?: string;
+  errorMarker?: string;
+  timeoutMs: number;
+};
+const busy = '[aria-busy="true"],[role="progressbar"]';
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+// Open the page and wait until it has its data. Undefined means it did not load.
+async function open(browser: Browser, project: ProjectConfig, visit: Visit) {
+  const page = await createLocalPage(browser, project);
+  try {
+    page.setDefaultTimeout(visit.timeoutMs);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const response = await page.goto(new URL(visit.path, project.origin).href, {
+      waitUntil: "load",
+      timeout: Math.max(15000, visit.timeoutMs),
+    });
+    if (!response?.ok()) throw Error("not loaded");
+    if (visit.ready)
+      await page
+        .locator(visit.ready)
+        .filter({ visible: true })
+        .first()
+        .waitFor();
+    await page
+      .waitForLoadState("networkidle", { timeout: 3000 })
+      .catch(() => {});
+    await page
+      .locator(visit.loading ?? busy)
+      .filter({ visible: true })
+      .first()
+      .waitFor({ state: "hidden", timeout: 3000 })
+      .catch(() => {});
+    return page;
+  } catch {
+    await page.close().catch(() => {});
+  }
+}
+const text = (page: Page, visit: Visit) =>
+  page.evaluate(pageText, visit.loading ?? busy);
+
+type Control = { selector: string; name: string };
+// Controls whose role or name says that they show more, not that they change
+// something. Links are left out because they lead to another page.
+function openers(): Control[] {
+  const names = (window as unknown as Record<symbol, (e: Element) => string>)[
+    Symbol.for("frontend-chaos.control-name")
+  ];
+  const more =
+    /^(?:load|show|view|see|fetch) (?:more|all|older|newer|earlier|next|previous|details?|comments?|replies|history)\b|^(?:next|previous) (?:page|day|week|month|year)$|^(?:more|older|newer|next|details)$/i;
+  const never =
+    /\b(?:log ?out|sign ?out|delete|remove|cancel|pay|buy|send|submit|save)\b/i;
+  const found: Control[] = [];
+  const all = [
+    ...document.querySelectorAll<HTMLElement>("button,[role],summary"),
+  ];
+  for (const e of all) {
+    const label = (e.getAttribute("aria-label") ?? e.innerText ?? "").trim();
+    const role = e.getAttribute("role");
+    const wanted =
+      e.localName === "summary"
+        ? !e.parentElement?.matches("details[open]")
+        : role === "tab"
+          ? e.getAttribute("aria-selected") !== "true"
+          : (e.localName === "button" || role === "button") &&
+            (e.getAttribute("aria-expanded") === "false" || more.test(label));
+    if (
+      !wanted ||
+      never.test(label) ||
+      e.matches(':disabled,[aria-disabled="true"],a[href]') ||
+      (e.closest("form") && e.matches('button:not([type="button"])')) ||
+      !e.getClientRects().length ||
+      !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    )
+      continue;
+    const parts: string[] = [];
+    for (
+      let p: Element | null = e;
+      p && p !== document.body;
+      p = p.parentElement
+    )
+      parts.unshift(
+        ":nth-child(" + ([...p.parentElement!.children].indexOf(p) + 1) + ")",
+      );
+    found.push({
+      selector: ["body", ...parts].join(" > "),
+      name: names?.(e) ?? "Control",
+    });
+  }
+  return found.slice(0, 12);
+}
+const identity = (r: Request) =>
+  r.method() + " " + r.url() + " " + (r.postData() ?? "");
+
+export type ClickRead = Control & { id: string; read: Read };
+// Click each control once and note which data it asks for.
+export async function discoverClicks(
+  browser: Browser,
+  project: ProjectConfig,
+  visit: Visit,
+): Promise<ClickRead[]> {
+  const origin = new URL(project.origin).origin;
+  const allowed = [
+    origin,
+    ...(project.allowOrigins ?? []).map((v) => new URL(v).origin),
+  ];
+  const known = new Set<string>();
+  let waiting = new Set<Request>(),
+    fresh: Request[] = [];
+  const start = async () => {
+    const page = await createWatched();
+    if (page) await page.evaluate(measureControls);
+    return page;
+  };
+  const useful = (r: Request) =>
+    ["fetch", "xhr"].includes(r.resourceType()) &&
+    r.method() !== "HEAD" &&
+    isRead(r, project.postReads) &&
+    allowed.includes(new URL(r.url()).origin) &&
+    !("rsc" in r.headers()) &&
+    impactOf(
+      {
+        url: r.url(),
+        method: r.method(),
+        type: r.resourceType(),
+        headers: r.headers(),
+      },
+      "failed",
+      origin,
+      project.ignoreBlocked,
+    ) !== "note";
+  async function createWatched() {
+    waiting = new Set();
+    const page = await open(browser, project, visit);
+    page?.on("request", (r) => {
+      if (!useful(r)) return;
+      waiting.add(r);
+      fresh.push(r);
+    });
+    page?.on("requestfinished", (r) => waiting.delete(r));
+    page?.on("requestfailed", (r) => waiting.delete(r));
+    return page;
+  }
+  let page = await start();
+  if (!page) return [];
+  const found: ClickRead[] = [];
+  try {
+    // What the page asks for again by itself does not belong to a click.
+    await pause(500);
+    const controls = await page.evaluate(openers);
+    const path = new URL(page.url()).pathname;
+    for (const control of controls) {
+      for (const r of fresh) known.add(identity(r));
+      fresh = [];
+      const click = () =>
+        page!
+          .locator(control.selector)
+          .click({ timeout: 1500 })
+          .then(
+            () => true,
+            () => false,
+          );
+      // An earlier click may have changed the page.
+      if (!(await click())) {
+        await page.close();
+        page = await start();
+        if (!page) return found;
+        fresh = [];
+        if (!(await click())) continue;
+      }
+      await pause(400);
+      for (let i = 0; waiting.size && i < 30; i++) await pause(100);
+      const request = fresh.find((r) => !known.has(identity(r)));
+      if (request) {
+        const read = describe(
+          request,
+          origin,
+          [...new Set(new URL(request.url()).searchParams.keys())].slice(0, 20),
+        )[0];
+        // A repair can move the control, so its place is not part of the id.
+        const id = digest([control.name, read.id]).slice(0, 8);
+        const twins = found.filter((f) => f.id.startsWith(id)).length;
+        found.push({
+          ...control,
+          read,
+          id: twins ? id + "-" + (twins + 1) : id,
+        });
+      }
+      if (new URL(page.url()).pathname !== path) {
+        await page.close();
+        page = await start();
+        if (!page) return found;
+      } else await page.keyboard.press("Escape").catch(() => {});
+    }
+    return found;
+  } finally {
+    await page?.close().catch(() => {});
+  }
+}
+
+export type Outcome = {
+  status: "passed" | "broke" | "look-at";
+  reason?: string;
+  next?: string;
+};
+const same = (line: string) => line.toLowerCase().replace(/\d+/g, "#");
+// What the click should have added, compared with what the failed one shows.
+export function judgeClick(
+  before: PageText,
+  good: PageText,
+  after: PageText,
+  failure: FailureUi,
+  explicit = false,
+): Outcome {
+  if (failure.kind === "error-shown") return { status: "passed" };
+  if (failure.retrying)
+    return {
+      status: "look-at",
+      reason: "The page was still sending the failing request",
+    };
+  if (failure.kind === "blank")
+    return {
+      status: "broke",
+      reason: "The page went blank after the request failed",
+      next: "Catch the error and show a message with a way to try again.",
+    };
+  if (failure.kind === "stuck-loading")
+    return {
+      status: "broke",
+      reason: "The page kept loading and never showed an error",
+      next: "Show a message when the request fails.",
+    };
+  const known = new Set(before.lines.map(same)),
+    loaded = new Set(good.lines.map(same)),
+    now = new Set(after.lines.map(same));
+  const added = [...loaded].filter((line) => !known.has(line));
+  const more = good.lines.length - before.lines.length;
+  const missing = added.length
+    ? added.some((line) => !now.has(line))
+    : more > 0
+      ? after.lines.length < good.lines.length
+      : good.media > before.media && after.media < good.media;
+  // The click changed nothing a person can see, so nothing was lost.
+  if (!missing) return { status: "passed" };
+  if (
+    !explicit &&
+    after.lines.some(
+      (line) =>
+        !known.has(same(line)) &&
+        !loaded.has(same(line)) &&
+        /\p{L}{2}/u.test(line) &&
+        !isEmptyState(line),
+    )
+  )
+    return {
+      status: "look-at",
+      reason:
+        "The page shows new text that was not recognized as an error message",
+      next: "Give its selector as the error marker.",
+    };
+  return {
+    status: "broke",
+    reason: "The request failed, and the page showed no data and no error",
+    next: "Show a message with a way to try again when the request fails.",
+  };
+}
+export async function checkClick(
+  browser: Browser,
+  project: ProjectConfig,
+  visit: Visit,
+  { selector, read }: ClickRead,
+): Promise<Outcome> {
+  const input: ScanInput = {
+    path: visit.path,
+    ...read.input,
+    loading: visit.loading,
+    errorMarker: visit.errorMarker,
+    timeoutMs: visit.timeoutMs,
+  };
+  const origin = new URL(project.origin).origin;
+  const unsure = (reason: string): Outcome => ({ status: "look-at", reason });
+  async function run<T>(
+    fault: boolean,
+    reference: PageText | undefined,
+    use: (
+      page: Page,
+      watch: Awaited<ReturnType<typeof watchRead>>,
+      before: PageText,
+    ) => Promise<T>,
+  ) {
+    const page = await open(browser, project, visit);
+    if (!page) return;
+    try {
+      const before = await text(page, visit);
+      const watch = await watchRead(
+        page,
+        origin,
+        input,
+        fault,
+        undefined,
+        fault,
+        reference,
+      );
+      await page.locator(selector).click({ timeout: 3000 });
+      return await use(page, watch, before);
+    } catch {
+      return;
+    } finally {
+      await page.close().catch(() => {});
+    }
+  }
+  const normal = await run(false, undefined, async (page, watch, before) => {
+    if (!(await watch.outcome()).ok) return;
+    await pause(400);
+    return { before, good: await text(page, visit) };
+  });
+  if (!normal) return unsure("The click could not be repeated");
+  const failing = () =>
+    run(true, normal.good, async (page, watch) => {
+      const failure = await watch.afterRetries();
+      return (
+        failure &&
+        judgeClick(
+          normal.before,
+          normal.good,
+          await text(page, visit),
+          failure,
+          !!visit.errorMarker,
+        )
+      );
+    });
+  const first = await failing();
+  if (!first) return unsure("The click did not send the same request again");
+  if (first.status !== "broke") return first;
+  const second = await failing();
+  return second?.status === "broke"
+    ? { ...first, reason: first.reason + ". Repeated 2 of 2" }
+    : unsure("It failed once and not the second time. " + first.reason);
+}
+
+type FormField = {
+  index: number;
+  kind: "text" | "select" | "check";
+  value: string;
+};
+export type SimpleForm = {
+  index: number;
+  name: string;
+  submit: string;
+  fields: FormField[];
+};
+const fieldList =
+  'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]),select,textarea';
+// Forms that made-up values can fill. Payment details, files and captchas need
+// something real, so those forms are left alone.
+function simpleForms(list: string): SimpleForm[] {
+  const names = (window as unknown as Record<symbol, (e: Element) => string>)[
+    Symbol.for("frontend-chaos.control-name")
+  ];
+  const shown = (e: Element) =>
+    e.getClientRects().length > 0 &&
+    e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const values: Record<string, string> = {
+    email: "test@example.com",
+    tel: "5550100123",
+    url: "https://example.com",
+    date: "2030-01-15",
+    time: "10:00",
+    month: "2030-01",
+    week: "2030-W03",
+    "datetime-local": "2030-01-15T10:00",
+    password: "Test-pass-123",
+  };
+  const found: SimpleForm[] = [];
+  [...document.querySelectorAll("form")].forEach((form, index) => {
+    if (!shown(form) || form.matches('[role="search"]')) return;
+    const controls = [
+      ...form.querySelectorAll<
+        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+      >(list),
+    ];
+    const hint = (e: Element) =>
+      [e.getAttribute("name"), e.id, e.getAttribute("autocomplete")].join(" ");
+    if (
+      controls.length > 12 ||
+      form.querySelector("iframe") ||
+      controls.some(
+        (e) =>
+          /^(?:file|search)$/.test(e.type) ||
+          /\bcc-|card|cvc|cvv|iban|captcha|one-time-code|\botp\b/i.test(
+            hint(e),
+          ),
+      )
+    )
+      return;
+    const submit = [
+      ...form.querySelectorAll<HTMLElement>(
+        'button[type="submit"],button:not([type]),input[type="submit"]',
+      ),
+    ].filter(shown);
+    // Two submit buttons can mean two different actions.
+    if (submit.length !== 1) return;
+    const fields: FormField[] = [];
+    let empty = 0;
+    const groups = new Set<string>();
+    controls.forEach((e, at) => {
+      if (!shown(e) || e.disabled) return;
+      if (e instanceof HTMLSelectElement) {
+        const option = [...e.options].find((o) => o.value && !o.disabled);
+        if (!e.value && option)
+          fields.push({ index: at, kind: "select", value: option.value });
+        return;
+      }
+      if (e.readOnly || /^(?:range|color)$/.test(e.type)) return;
+      if (e.type === "checkbox" || e.type === "radio") {
+        const group = e.type + e.name;
+        const wanted =
+          e.type === "radio"
+            ? !groups.has(group) &&
+              !form.querySelector(
+                'input[type="radio"][name="' +
+                  CSS.escape(e.name) +
+                  '"]:checked',
+              )
+            : e.required || /agree|accept|terms|consent|privacy/i.test(hint(e));
+        groups.add(group);
+        if (wanted && !(e as HTMLInputElement).checked)
+          fields.push({ index: at, kind: "check", value: "" });
+        return;
+      }
+      let value =
+        values[e.type] ??
+        (/mail/i.test(hint(e))
+          ? values.email
+          : /zip|postal/i.test(hint(e))
+            ? "12345"
+            : /phone|mobile/i.test(hint(e))
+              ? values.tel
+              : e instanceof HTMLTextAreaElement
+                ? "Test message for this form"
+                : "Test entry");
+      if (e.type === "number") {
+        const { min, max } = e as HTMLInputElement;
+        value = min || (max && Number(max) < 1 ? max : "1");
+      } else if (e.minLength > value.length)
+        value = value.padEnd(e.minLength, " test");
+      if (e.maxLength > 0) value = value.slice(0, e.maxLength);
+      if (!e.value.trim()) empty++;
+      fields.push({ index: at, kind: "text", value });
+    });
+    if (!fields.some((f) => f.kind === "text")) return;
+    found.push({
+      index,
+      name: names?.(submit[0]) ?? "Form",
+      submit: 'button[type="submit"],button:not([type]),input[type="submit"]',
+      // Keep what an edit form already shows, except for one changed field.
+      fields: empty
+        ? fields.filter(
+            (f) => f.kind !== "text" || !controls[f.index].value.trim(),
+          )
+        : fields.filter(
+            (f, i) =>
+              f.kind !== "text" ||
+              i === fields.findIndex((other) => other.kind === "text"),
+          ),
+    });
+  });
+  return found;
+}
+export async function findForms(
+  browser: Browser,
+  project: ProjectConfig,
+  visit: Visit,
+) {
+  const page = await open(browser, project, visit);
+  if (!page) return [];
+  try {
+    await page.evaluate(measureControls);
+    return await page.evaluate(simpleForms, fieldList);
+  } catch {
+    return [];
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+const telemetry =
+  /\/(?:track(?:ing)?|analytics|telemetry|metrics|events?|logs?|collect|beacon|vitals)(?:\/|$)/i;
+const saveReasons: Record<SaveProblem, string> = {
+  "false-success": "The page showed a success message after the save failed",
+  "no-error": "The save failed and the page showed no error message",
+  "still-loading": "The save failed and the page kept loading",
+  "lost-text": "The save failed and what the user entered was gone",
+  "dead-retry": "The retry button did not send the request again",
+};
+// Fill the form and press its button. Every write gets a made-up answer, so
+// nothing reaches the server.
+export async function checkForm(
+  browser: Browser,
+  project: ProjectConfig,
+  visit: Visit,
+  form: SimpleForm,
+  fixes: Record<SaveProblem, string>,
+): Promise<{ failed?: Outcome; double?: Outcome; silent?: boolean }> {
+  const origin = new URL(project.origin).origin;
+  const allowed = [
+    origin,
+    ...(project.allowOrigins ?? []).map((v) => new URL(v).origin),
+  ];
+  async function run<T>(
+    answer: (route: Route) => Promise<void>,
+    use: (
+      page: Page,
+      state: { writes: { key: string; at: number }[]; left: boolean },
+    ) => Promise<T>,
+  ): Promise<T | undefined> {
+    const page = await open(browser, project, visit);
+    if (!page) return;
+    const state = {
+      writes: [] as { key: string; at: number }[],
+      left: false,
+    };
+    try {
+      await page.route("**/*", async (route) => {
+        const r = route.request();
+        const url = new URL(r.url());
+        if (r.isNavigationRequest()) {
+          state.left = true;
+          return route.abort();
+        }
+        if (
+          isRead(r, project.postReads) ||
+          !["fetch", "xhr"].includes(r.resourceType()) ||
+          !allowed.includes(url.origin) ||
+          telemetry.test(url.pathname) ||
+          impactOf(
+            {
+              url: r.url(),
+              method: r.method(),
+              type: r.resourceType(),
+              headers: r.headers(),
+            },
+            "write",
+            origin,
+            project.ignoreBlocked,
+          ) === "note"
+        )
+          return route.fallback();
+        state.writes.push({
+          key: r.method() + " " + url.pathname,
+          at: Date.now(),
+        });
+        await answer(route).catch(() => {});
+      });
+      for (const f of form.fields) {
+        const target = page.locator(selectorOf(f));
+        if (f.kind === "select")
+          await target.selectOption(f.value, { timeout: 2000 });
+        else if (f.kind === "check") await target.check({ timeout: 2000 });
+        else await target.fill(f.value, { timeout: 2000 });
+      }
+      return await use(page, state);
+    } catch {
+      return;
+    } finally {
+      await page.close().catch(() => {});
+    }
+  }
+  const scope = "form >> nth=" + form.index + " >> ";
+  const selectorOf = (f: FormField) =>
+    scope + "css=" + fieldList + " >> nth=" + f.index;
+  const button = (page: Page) =>
+    page.locator(scope + "css=" + form.submit).filter({ visible: true });
+  const arrived = async (state: { writes: unknown[]; left: boolean }) => {
+    for (let i = 0; i < 30 && !state.writes.length && !state.left; i++)
+      await pause(100);
+    return state.writes.length > 0;
+  };
+  const refuse = (route: Route) =>
+    pause(100).then(() =>
+      route.fulfill({ status: 500, json: { error: "Temporary test outage" } }),
+    );
+
+  type Failed =
+    | { sent: false; left: boolean }
+    | { sent: true; problems?: SaveProblem[]; unclear?: string };
+  const failing = () =>
+    run<Failed>(refuse, async (page, state) => {
+      const dialogs: string[] = [];
+      page.on("dialog", (d) => {
+        if (d.type() === "alert") dialogs.push(d.message());
+        void d.dismiss().catch(() => {});
+      });
+      const before = await beforeSave(
+        page,
+        form.fields.flatMap((f) => (f.kind === "check" ? [] : [selectorOf(f)])),
+      );
+      await button(page).click({ timeout: 2000 });
+      if (!(await arrived(state))) return { sent: false, left: state.left };
+      try {
+        const problems = await judgeFailedSave(
+          page,
+          {
+            failedSave: "form",
+            success: "frontend-chaos-none",
+            error: visit.errorMarker,
+          },
+          {
+            before,
+            earlySuccess: false,
+            dialogs,
+            timeout: Math.min(visit.timeoutMs, 6000),
+            sent: () => state.writes.length,
+            lastSent: () => state.writes.at(-1)!.at,
+          },
+        );
+        return { sent: true, problems };
+      } catch (error) {
+        return {
+          sent: true,
+          unclear: error instanceof Error ? error.message : "It is not clear",
+        };
+      }
+    });
+  const first = await failing();
+  if (!first) return {};
+  if (!first.sent) return first.left ? {} : { silent: true };
+  let failed: Outcome;
+  if (!first.problems)
+    failed = {
+      status: "look-at",
+      reason: first.unclear,
+    };
+  else if (!first.problems.length) failed = { status: "passed" };
+  else {
+    const second = await failing();
+    const both = first.problems.filter(
+      (p) => second?.sent && second.problems?.includes(p),
+    );
+    failed = both.length
+      ? {
+          status: "broke",
+          reason:
+            both.map((p) => saveReasons[p]).join(". ") + ". Repeated 2 of 2",
+          next: both.map((p) => fixes[p]).join(" "),
+        }
+      : {
+          status: "look-at",
+          reason:
+            "It failed once and not the second time. " +
+            saveReasons[first.problems[0]],
+        };
+  }
+  // Keep the first request open, as a slow server would.
+  const twice = () =>
+    run(
+      (route) => pause(900).then(() => refuse(route)),
+      async (page, state) => {
+        await button(page).dblclick({ timeout: 2000 });
+        if (!(await arrived(state))) return 0;
+        await pause(600);
+        const { key } = state.writes[0];
+        return state.writes.filter((w) => w.key === key).length;
+      },
+    );
+  let count = await twice();
+  if (count && count > 1) count = Math.min(count, (await twice()) ?? 0);
+  return {
+    failed,
+    double: !count
+      ? undefined
+      : count > 1
+        ? {
+            status: "broke",
+            reason:
+              "A double click sent " + count + " requests. Repeated 2 of 2",
+            next: "Ignore more clicks until the first request has finished.",
+          }
+        : { status: "passed" },
+  };
+}

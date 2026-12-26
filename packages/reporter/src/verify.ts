@@ -6,6 +6,7 @@ import {
   parseScenario,
   sendsData,
   testsDoubleClick,
+  testsFailedSave,
   verifySchema,
   type ScenarioPlan,
   type VerifyInput,
@@ -32,6 +33,7 @@ import {
   type Row,
   type ScanReport,
 } from "./scan.js";
+import type { SaveProblem } from "@frontend-chaos/playwright";
 import { execute, json, newDir, save } from "./index.js";
 import { renderVerify } from "./verify-report.js";
 
@@ -590,16 +592,22 @@ export async function verifyChange(
             ? {
                 status: "broke",
                 reason:
-                  failed && "expected" in failed
-                    ? "Expected " +
-                      String(failed.expected) +
-                      ("count" in s.plan.expect
-                        ? " " + s.plan.expect.method + " " + s.plan.expect.url
-                        : "") +
-                      ", got " +
-                      String(failed.actual) +
-                      ". Repeated 2 of 2"
-                    : "The assertion failed twice",
+                  failed && "saveProblems" in failed
+                    ? failed.actual + ". The save failed 2 of 2 times"
+                    : failed && "expected" in failed
+                      ? "Expected " +
+                        String(failed.expected) +
+                        ("count" in s.plan.expect
+                          ? " " + s.plan.expect.method + " " + s.plan.expect.url
+                          : "") +
+                        ", got " +
+                        String(failed.actual) +
+                        ". Repeated 2 of 2"
+                      : "The assertion failed twice",
+                next:
+                  failed && "saveProblems" in failed
+                    ? failed.saveProblems?.map((p) => saveFixes[p]).join(" ")
+                    : undefined,
                 evidence,
               }
             : {
@@ -637,7 +645,7 @@ export async function verifyChange(
       reason: p.reason,
     });
 
-  // Ask for a double-click test wherever changed code sends data.
+  // Ask for both save tests wherever changed code sends data.
   for (const file of changed) {
     if (change.files[file] === "deleted") continue;
     const users = plan.pages.filter(
@@ -649,30 +657,29 @@ export async function verifyChange(
     if (!/\.([cm]?[jt]sx?|vue|svelte|astro|html)$/i.test(file)) continue;
     const sends = sendsData(readFileSync(file, "utf8"));
     if (sends === "no") continue;
-    const tests = [...outcomes.keys()].filter(
+    const related = [...outcomes.keys()].filter(
       (s) =>
-        testsDoubleClick(s.plan) &&
-        (s.plan.files.includes(file) ||
-          users.some(
-            (p) => p.path.split("?")[0] === s.plan.path.split("?")[0],
-          )),
+        s.plan.files.includes(file) ||
+        users.some((p) => p.path.split("?")[0] === s.plan.path.split("?")[0]),
     );
-    if (tests.length) continue;
-    add({
-      id: file + "#double-click",
-      source: "built-in",
-      page: users[0]?.path,
-      title: "Double click on save",
-      status: sends === "yes" ? "not-checked" : "look-at",
-      reason:
-        sends === "yes"
-          ? file + " sends data and no scenario double-clicks it"
-          : file +
-            " contains a form. If it sends data, nothing tests a double click",
-      next:
-        "Add a scenario in chaos/ with a doubleClick step that expects one request" +
-        (users.length ? "." : ', and list "' + file + '" under files.'),
-    });
+    for (const test of saveTests)
+      if (!related.some((s) => test.covers(s.plan)))
+        add({
+          id: file + "#" + test.id,
+          source: "built-in",
+          page: users[0]?.path,
+          title: test.title,
+          status: sends === "yes" ? "not-checked" : "look-at",
+          reason:
+            sends === "yes"
+              ? file + " sends data and no scenario " + test.missing
+              : file +
+                " contains a form. If it sends data, nothing tests " +
+                test.subject,
+          next:
+            test.next +
+            (users.length ? "." : ', and list "' + file + '" under files.'),
+        });
   }
 
   if (checklist) {
@@ -794,6 +801,31 @@ export async function verifyChange(
   return result;
 }
 
+const saveTests = [
+  {
+    id: "double-click",
+    title: "Double click on save",
+    covers: testsDoubleClick,
+    missing: "double-clicks it",
+    subject: "a double click",
+    next: "Add a scenario in chaos/ with a doubleClick step that expects one request",
+  },
+  {
+    id: "failed-save",
+    title: "Failed save",
+    covers: testsFailedSave,
+    missing: "makes that request fail",
+    subject: "a failed save",
+    next: "Add a scenario in chaos/ that makes the request fail and expects failedSave",
+  },
+];
+const saveFixes: Record<SaveProblem, string> = {
+  "false-success": "Show the success message only after the request succeeded.",
+  "no-error": "Show an error message when the save fails.",
+  "still-loading": "Stop the loading state and show an error message.",
+  "lost-text": "Keep what the user entered until the save succeeds.",
+  "dead-retry": "Make the retry button send the request again.",
+};
 type Judged = {
   status: ItemStatus;
   reason?: string;

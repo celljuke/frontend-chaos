@@ -126,6 +126,16 @@ export const assertion = z.union([
     minSeverity: z.enum(["warning", "error"]).optional(),
   }),
   z.strictObject({ url: path, method: rule.shape.method, count }),
+  // What the user sees after the named write failed.
+  z.strictObject({
+    failedSave: id,
+    // The message or page a successful save shows. It must stay hidden.
+    success: str,
+    // Needed when the error message is not recognized, such as other languages.
+    error: str.optional(),
+    // A button that must send the request again.
+    retry: str.optional(),
+  }),
 ]);
 export const schema = z.strictObject({
   name: id,
@@ -171,6 +181,23 @@ export function parseScenario(input: unknown) {
     !plan.steps.some((s) => s.op === "wait")
   )
     throw Error("Add a wait step before expecting something to be hidden");
+  if ("failedSave" in plan.expect) {
+    const { failedSave } = plan.expect;
+    const save = plan.requests.find((r) => r.id === failedSave);
+    if (
+      !save ||
+      save.method === "GET" ||
+      !(
+        save.response.kind === "abort" ||
+        (save.response.kind === "json" && save.response.status >= 400)
+      )
+    )
+      throw Error(
+        "failedSave needs the id of a POST, PUT, PATCH or DELETE request that aborts or answers with status 400 or higher",
+      );
+    if (!plan.steps.some((s) => s.op === "release" && s.id === failedSave))
+      throw Error("Hold and release the request named in failedSave");
+  }
   if ([...ids.values()].some((x) => x !== "released"))
     throw Error("Hold and release or confirm cancellation of every request");
   return plan;

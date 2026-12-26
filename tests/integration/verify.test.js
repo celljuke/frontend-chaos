@@ -188,6 +188,55 @@ const doubleClick = {
   ],
   expect: { url: "/api/orders", method: "POST", count: 1 },
 };
+// The same page also has to say that the save failed.
+const failedSave = {
+  ...doubleClick,
+  name: "save-fails",
+  requests: [
+    {
+      ...doubleClick.requests[0],
+      response: { kind: "json", status: 500, body: {} },
+    },
+  ],
+  steps: [
+    { op: "click", selector: "#save" },
+    { op: "hold", id: "save" },
+    { op: "release", id: "save" },
+  ],
+  expect: { failedSave: "save", success: "#done" },
+};
+const honest = save("save.disabled=true").replace(
+  "then(()=>{done.hidden=false})",
+  `then(r=>{done.hidden=!r.ok;if(!r.ok)save.insertAdjacentHTML("afterend","<p>Could not save</p>")})`,
+);
+test("a save needs a failed-save test, and a false success is a FAIL", async (t) => {
+  const app = await setup(
+    t,
+    { "/new": save("save.disabled=true") },
+    {
+      "app/new/page.tsx":
+        'const save = () => fetch("/api/orders", { method: "POST" });',
+      "chaos/once.json": doubleClick,
+    },
+  );
+  const missing = await app.verify();
+  expect(missing).toMatchObject({ verdict: "INCOMPLETE", code: 2 });
+  expect(missing.item("Double click on save")).toBeUndefined();
+  expect(missing.item("Failed save").reason).toContain(
+    "no scenario makes that request fail",
+  );
+
+  app.write("chaos/fails.json", failedSave);
+  const broken = await app.verify();
+  expect(broken).toMatchObject({ verdict: "FAIL", code: 1 });
+  expect(broken.item("Failed save")).toBeUndefined();
+  expect(broken.item("save-fails").reason).toContain("a success message");
+  expect(broken.item("save-fails").next).toContain("only after");
+
+  app.pages["/new"] = honest;
+  const fixed = await app.verify(broken.dir.split("/")[1]);
+  expect(fixed).toMatchObject({ verdict: "PASS", code: 0, fixed: 1 });
+}, 90000);
 test("a save needs a double-click test, and the test decides", async (t) => {
   const app = await setup(
     t,
@@ -204,6 +253,7 @@ test("a save needs a double-click test, and the test decides", async (t) => {
   );
 
   app.write("chaos/save.json", doubleClick);
+  app.write("chaos/fails.json", failedSave);
   const broken = await app.verify();
   expect(broken).toMatchObject({ verdict: "FAIL", code: 1 });
   expect(broken.item(doubleClick.name).reason).toContain(
@@ -211,15 +261,15 @@ test("a save needs a double-click test, and the test decides", async (t) => {
   );
   expect(broken.item("Double click on save")).toBeUndefined();
 
-  app.pages["/new"] = save("save.disabled=true");
+  app.pages["/new"] = honest;
   const fixed = await app.verify(broken.dir.split("/")[1]);
-  expect(fixed).toMatchObject({ verdict: "PASS", code: 0, fixed: 1 });
+  expect(fixed).toMatchObject({ verdict: "PASS", code: 0, fixed: 2 });
   expect(fixed.item(doubleClick.name).before).toBe("broke");
 
-  // Editing the failed test, or removing it, is not a fix.
+  // Editing the failed test, or removing it, is not a fix. The other test is.
   app.write("chaos/save.json", { ...doubleClick, seed: 2 });
   const edited = await app.verify(broken.dir.split("/")[1]);
-  expect(edited).toMatchObject({ fixed: 0 });
+  expect(edited).toMatchObject({ fixed: 1 });
   expect(edited.status(doubleClick.name)).toBe("look-at");
   rmSync(join(app.dir, "chaos/save.json"));
   const dropped = await app.verify(broken.dir.split("/")[1]);

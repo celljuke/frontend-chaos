@@ -82,7 +82,7 @@ test("skill examples match the runnable plans in the docs", () => {
     readFileSync("docs/scenarios.md", "utf8").matchAll(/```json\n([\s\S]*?)\n```/g),
     (m) => JSON.parse(m[1]),
   ).filter((x) => x.expect);
-  assert.equal(plans.length, 3);
+  assert.equal(plans.length, 4);
   for (const plan of plans) {
     const path = join("skills/frontend-chaos/examples", plan.name + ".json");
     assert.deepEqual(

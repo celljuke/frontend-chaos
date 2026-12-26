@@ -24,7 +24,7 @@ Use this for “verify my changes” and before you say UI work is done.
 
 1. Call chaos_verify_change. It finds changed pages from Git. Name real addresses for dynamic routes, with a ready selector that appears once the data is shown.
 2. PASS is the only verified result. On FAIL repair the app, then call it again with rerun set to the returned dir. On INCOMPLETE do what each next line says. If only the user can unblock it, say what you need.
-3. When changed code sends data, add one scenario per save button in chaos/. List the changed file under files. Declare the request once, so a second one is counted and refused.
+3. When changed code sends data, add two scenarios per save button in chaos/, one for a double click and one for a failed save. List the changed file under files. Declare the request once, so a second one is counted and refused.
 
 ```json
 {
@@ -42,6 +42,26 @@ Use this for “verify my changes” and before you say UI work is done.
     { "op": "wait", "selector": "#saved" }
   ],
   "expect": { "url": "/api/orders", "method": "POST", "count": 1 }
+}
+```
+
+   The second scenario makes the save fail. Read the success code path and give success the selector of what it shows, such as `#saved` or `text=Thanks`. It must not be visible before the save. The check fails on a success message, a missing error, lost input or a retry button that sends nothing. It fills no fields itself, so fill every field a user would. Add error with a selector only when the error message is not recognized, and retry only when the retry button has an unusual name.
+
+```json
+{
+  "name": "save-order-fails",
+  "path": "/orders/new",
+  "files": ["src/orders/form.tsx"],
+  "requests": [
+    { "id": "save", "url": "/api/orders", "method": "POST", "response": { "kind": "json", "status": 500, "body": {} } }
+  ],
+  "steps": [
+    { "op": "fill", "selector": "#name", "value": "Test order" },
+    { "op": "click", "selector": "#save" },
+    { "op": "hold", "id": "save" },
+    { "op": "release", "id": "save" }
+  ],
+  "expect": { "failedSave": "save", "success": "#saved" }
 }
 ```
 

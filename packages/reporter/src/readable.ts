@@ -14,6 +14,7 @@ export function readable(plan: Scenario) {
     plan.requests.some(
       (r) =>
         r.trpc ||
+        r.graphql ||
         r.response.kind === "pass" ||
         r.delayMs ||
         r.jitterMs ||

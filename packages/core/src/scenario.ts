@@ -37,6 +37,11 @@ export const rule = z
       .max(160)
       .regex(/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/)
       .optional(),
+    // One GraphQL address serves every operation, so a rule can name one.
+    graphql: str
+      .max(160)
+      .regex(/^[A-Za-z_]\w*$/)
+      .optional(),
     method: z.enum(["GET", "POST", "PUT", "DELETE", "PATCH"]).default("GET"),
     response,
     delayMs: ms.default(0),
@@ -48,6 +53,10 @@ export const rule = z
       !r.trpc ||
       (r.method === "GET" && !/[?/]$/.test(r.url) && !r.url.includes("?")),
     "tRPC requires a GET endpoint without query or trailing slash",
+  )
+  .refine(
+    (r) => !r.graphql || (r.method === "POST" && !r.trpc),
+    "graphql names an operation sent as a POST",
   );
 export const profile = z.enum([
   "expand",

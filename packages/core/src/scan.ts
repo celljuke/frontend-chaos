@@ -82,6 +82,8 @@ export const scanShape = {
   graphql: operation.optional(),
   api: path.optional(),
   endpoint: path.optional(),
+  // How the api request is sent. A GraphQL query is found in both.
+  method: z.enum(["GET", "POST"]).optional(),
   // A loopback API listed in allowOrigins, and query keys that change per load.
   apiOrigin: z.string().url().optional(),
   ignoreQuery: z.array(z.string().min(1).max(200)).max(20).optional(),
@@ -111,8 +113,10 @@ export const scanSchema = z.strictObject(scanShape).superRefine((v, ctx) => {
     error(
       "Dialog activation requires keyboard and an anonymous synthetic fixture.",
     );
-  if ((v.apiOrigin || v.ignoreQuery) && !v.api)
-    error("apiOrigin and ignoreQuery require api.");
+  if (v.apiOrigin && !(v.api || v.graphql))
+    error("apiOrigin requires api or graphql.");
+  if ((v.ignoreQuery || v.method) && !v.api)
+    error("ignoreQuery and method require api.");
   if (v.networkOnly && !(v.trpc || v.graphql || v.api))
     error("networkOnly requires a read operation.");
   if (v.endpoint && !(v.graphql || v.trpc))

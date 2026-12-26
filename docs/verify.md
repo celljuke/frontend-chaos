@@ -6,7 +6,7 @@
 npx frontend-chaos verify
 ```
 
-It reads the changed files from Git, finds the pages that show them, and checks each page. It opens the page, checks its controls at 1280px and 375px, tries longer text, and makes each `GET` request slow and then fail. It ends with one verdict and one page of evidence.
+It reads the changed files from Git, finds the pages that show them, and checks each page. It opens the page, checks its controls at 1280px and 375px, tries longer text, and makes each data request slow and then fail. Then it clicks controls that load more data and tries simple forms. It ends with one verdict and one page of evidence.
 
 | Verdict | Meaning | Exit |
 | --- | --- | --- |
@@ -29,7 +29,29 @@ npx frontend-chaos verify verify-ID     # repeat the same checks after a fix
 
 **When changed code sends data**, the verdict stays INCOMPLETE until two scenarios in `chaos/` test it. One double-clicks the button and expects one request. The other makes the request fail and [checks what the user sees](scenarios.md#test-a-failed-save). Responses are fake, so nothing real is sent. Your agent can write both from the templates in the skill. Scenarios can also use `hover`, `select`, `reload` and a `visible` assertion.
 
-`verify` finds writes by reading the changed files. It can miss one that is hidden behind a helper in a file that did not change. It does not test `POST` reads, server-side fetching or requests that only start after a click.
+`verify` finds writes by reading the changed files. It can miss one that is hidden behind a helper in a file that did not change.
+
+**GraphQL queries sent as `POST`** are tested too. Only a request made of nothing but queries reaches your local server. A stored query that sends a hash instead of its text cannot be recognized. If another `POST` address only reads data, such as a search, list it in the project config. Never list an address that also changes data, because its requests are really sent.
+
+```ts
+export default { origin: "http://localhost:3000", postReads: ["/api/search"] }
+```
+
+`verify` does not test data that the server fetches before it sends the page.
+
+## Clicks and forms
+
+After the page has loaded, `verify` clicks up to four controls that load data. These are tabs, buttons that expand something, and buttons with names such as “Load more” or “Next page”. It skips links and names such as “Delete” or “Sign out”. The request that the click starts then fails, and the page must show an error message.
+
+It also fills up to three simple forms with made-up values, such as `test@example.com`. It makes the save fail and checks the same things as a [failed save scenario](scenarios.md#test-a-failed-save). Then it double-clicks the button and expects one request. The answers are fake, so nothing reaches your server. Forms with payment details, files or search are skipped, and so are forms that only open after a click.
+
+These checks are new, so by default they only advise. A finding is listed under “look at” and the verdict stays PASS. Add `--strict` to make them fail the change. This also applies to controls in web components and iframes. Use `--no-clicks` to turn clicks and forms off.
+
+```sh
+npx frontend-chaos verify /orders --strict
+```
+
+They do not replace the two scenarios for changed code that sends data.
 
 ## Check it against your request
 

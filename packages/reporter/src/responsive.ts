@@ -56,6 +56,7 @@ import { measureControls } from "@frontend-chaos/playwright";
 import { readyAssets } from "./probes.js";
 export { measureControls };
 
+const framed = (id: string) => /^frame \d+ · /.test(id);
 export function geometrySpec(
   rows: Row[],
   input: ScanInput,
@@ -64,6 +65,7 @@ export function geometrySpec(
   standalone = false,
   typed = false,
   allowOrigins: string[] = [],
+  postReads: string[] = [],
 ) {
   const cases = rows
     .filter(
@@ -88,13 +90,20 @@ export function geometrySpec(
             .map((p) => p.id),
         })),
       targets: r
-        .geometry!.problems.filter((p) => p.windowIndex === undefined)
+        .geometry!.problems.filter(
+          (p) => p.windowIndex === undefined && !framed(p.id),
+        )
         .map((p) => ({
           id: p.id,
           kind: p.id.split("@")[0],
         })),
     }));
   if (!cases.length) return;
+  const frames = rows.some((r) =>
+    r.geometry?.problems.some((p) => framed(p.id)),
+  );
+  // Only a page that reads with POST needs more than GET and HEAD.
+  const reads = rows.some((r) => r.postReads);
   const clean = cleanText.toString();
   const cleanMessage =
     "(" + (typed ? clean.replace("(text)", "(text:string)") : clean) + ")";
@@ -112,7 +121,18 @@ export function geometrySpec(
   return `// Review route and ready selector. Use a local synthetic fixture for dynamic lists.
 import {test,expect} from "@playwright/test"
 ${functions}
-const checks${typed ? ":Array<{name:string,width:number,height:number,mode?:string,counts:Record<string,number>,exceptions?:string[],windows:Array<{offset:number,ids:string[]}>,targets:{id:string,kind:string}[]}>" : ""}=${JSON.stringify(cases, null, 2)}
+${
+  reads
+    ? `const reads=(request${typed ? ':import("@playwright/test").Request' : ""})=>{
+ if(["GET","HEAD"].includes(request.method()))return true
+ const body=request.postData()??""
+ if(request.method()!=="POST"||/\\b(mutation|subscription)\\b/.test(body))return false
+ if((${JSON.stringify(postReads)}${typed ? " as string[]" : ""}).includes(new URL(request.url()).pathname))return true
+ try{return /^\\s*(query\\b|\\{)/.test(JSON.parse(body).query)}catch{return false}
+}
+`
+    : ""
+}const checks${typed ? ":Array<{name:string,width:number,height:number,mode?:string,counts:Record<string,number>,exceptions?:string[],windows:Array<{offset:number,ids:string[]}>,targets:{id:string,kind:string}[]}>" : ""}=${JSON.stringify(cases, null, 2)}
 test.use({serviceWorkers:"block",...(process.env.CHAOS_STORAGE_STATE?{storageState:process.env.CHAOS_STORAGE_STATE}:{})})
 for(const check of checks)test(check.name+" control geometry",async({browser,page:fixture,baseURL})=>{
  const override=process.env.CHAOS_ORIGIN||(process.env.BASE_URL==="/"?undefined:process.env.BASE_URL)||baseURL
@@ -133,7 +153,7 @@ for(const check of checks)test(check.name+" control geometry",async({browser,pag
  }
  if(page===fixture){
  if(!/^https?:$/.test(new URL(origin).protocol)||!["localhost","127.0.0.1","[::1]"].includes(new URL(origin).hostname))throw Error("Use a loopback CI baseURL or the managed local project export")
-${allowOrigins.length ? " const allowed=" + JSON.stringify(allowOrigins.map((v) => new URL(v).origin)) + "\n" : ""} await page.route("**/*",route=>${allowOrigins.length ? "[origin,...allowed].includes(new URL(route.request().url()).origin)" : "new URL(route.request().url()).origin===origin"}&&["GET","HEAD"].includes(route.request().method())?route.continue():route.abort())
+${allowOrigins.length ? " const allowed=" + JSON.stringify(allowOrigins.map((v) => new URL(v).origin)) + "\n" : ""} await page.route("**/*",route=>${allowOrigins.length ? "[origin,...allowed].includes(new URL(route.request().url()).origin)" : "new URL(route.request().url()).origin===origin"}&&${reads ? "reads(route.request())" : '["GET","HEAD"].includes(route.request().method())'}?route.continue():route.abort())
  await page.routeWebSocket("**/*",ws=>ws.close())
  }
  const thrown${typed ? ":string[]" : ""}=[]
@@ -151,7 +171,12 @@ ${allowOrigins.length ? " const allowed=" + JSON.stringify(allowOrigins.map((v) 
  const result=await page.evaluate(measureControls)
  for(const [kind,n] of Object.entries(check.counts))expect(result.counts[kind]??0,kind+" disappeared").toBeGreaterThanOrEqual(n)
  for(const target of check.targets)expect(result.ids,target.kind+" moved or disappeared").toContain(target.id)
- expect(result.errors).toEqual([])
+${
+  frames
+    ? ` for(const frame of page.frames().slice(1,11))if(await (await frame.frameElement()).isVisible())result.errors.push(...(await frame.evaluate(measureControls)).errors)
+`
+    : ""
+} expect(result.errors).toEqual([])
  for(const window of check.windows){
   await page.evaluate(async offset=>{
    const item=[...document.querySelectorAll("[data-index],[aria-rowindex],[data-chaos-row]")].find(el=>el.getClientRects().length)

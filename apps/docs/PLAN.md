@@ -17,7 +17,7 @@
 
 ## 1.2.0 · Trustworthy results
 
-A pass must mean the page was seen. Scans report blocked requests, uncaught exceptions, server errors and unmeasured controls. Follow-ups are measuring open shadow roots and same-origin iframes, matching GraphQL POST reads, and recognizing a handled error with a manual retry button, which is still reported as incomplete.
+A pass must mean the page was seen. Scans report blocked requests, uncaught exceptions, server errors and unmeasured controls. Open shadow roots, same-origin iframes and GraphQL POST reads are covered since 1.6. A follow-up is recognizing a handled error with a manual retry button, which is still reported as incomplete.
 
 ## 0.10.0 · Interaction testing
 
@@ -44,7 +44,7 @@ The first run should produce an understandable local report without requiring a 
 - Group measurements by layout branch, count new clips on matching elements, and keep screenshots opt-in for scans.
 - Separate repeated assertion mismatches, review items and incomplete checks. Keep strict existing scenarios intact.
 - Let a coding agent propose, inspect, save and execute a scan without writing Playwright glue.
-- Validate exact GET matching with disposable fixtures. Include one delayed response and one 503 recovery test. Support batched tRPC queries and named GraphQL GETs. Defer GraphQL POST support and general request recording.
+- Validate exact GET matching with disposable fixtures. Include one delayed response and one 503 recovery test. Support batched tRPC queries and named GraphQL GETs. Defer general request recording.
 
 ## Release 0.5.0
 

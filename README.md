@@ -105,13 +105,14 @@ After the fix, `verify` repeats the same checks. You can also [check the result 
 | Controls | Covered, clipped or unreachable buttons, keyboard focus |
 | Saving | A “Thanks” after the request failed, lost form text, dead retry buttons, double clicks that send twice. Responses are fake, so no real data changes |
 
-Scans cover layout, controls and failed page data. Saving and response order need a short [scenario](https://github.com/celljuke/frontend-chaos/blob/main/docs/scenarios.md), which your agent can write. Failures can be exported as Playwright tests.
+Scans cover layout, controls and failed page data. `verify` also tries simple forms. Other saves and response order need a short [scenario](https://github.com/celljuke/frontend-chaos/blob/main/docs/scenarios.md), which your agent can write. Failures can be exported as Playwright tests.
 
 ## Know the limits
 
 - **A pass is not proof that a page has no bugs.** It covers the checks in the report and nothing else.
 - **Use it on local apps with test data.** It only opens addresses on your own machine and blocks requests that would change data. It is not a security sandbox.
-- **It tests in Chromium.** Controls inside iframes and shadow DOM are not measured. Those pages get REVIEW, not PASS.
+- **It tests in Chromium.** Controls inside closed shadow DOM and iframes from other sites are not measured.
+- **It misses bugs.** Our [benchmark](https://github.com/celljuke/frontend-chaos/tree/main/benchmark) has 31 planted bugs and lists the ones we do not catch.
 - **Images can reach your AI provider.** When an agent runs a scan, it receives close-ups of confirmed defects. Emails, card numbers and tokens are masked, but names are not. Set `screenshots: "off"` to keep [all images](https://github.com/celljuke/frontend-chaos/blob/main/docs/screenshots.md) from being taken.
 
 ## Documentation

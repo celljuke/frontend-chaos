@@ -77,18 +77,9 @@ export function applyCoverage(row: Row, repeated: string[], injected: boolean) {
   if (row.geometry && !row.geometry.evaluated)
     review("0 controls measured, so check the ready marker and page content");
   if (row.unmeasured) {
-    const { frames, shadowControls } = row.unmeasured;
+    const { frames } = row.unmeasured;
     review(
-      "Not measured · " +
-        [
-          shadowControls &&
-            shadowControls +
-              (shadowControls === 1 ? " control" : " controls") +
-              " in shadow DOM",
-          frames && frames + (frames === 1 ? " iframe" : " iframes"),
-        ]
-          .filter(Boolean)
-          .join(", "),
+      "Not measured · " + frames + (frames === 1 ? " iframe" : " iframes"),
     );
   }
   const blocked = seen?.blocked ?? [];
@@ -137,8 +128,6 @@ export function coverageSummary(rows: Row[]) {
         r.status >= 500 ? 2 : 4,
       );
     for (const e of seen?.consoleErrors ?? []) lines.set("Console · " + e, 4);
-    if (row.unmeasured?.shadowControls)
-      lines.set("Controls inside shadow DOM were not measured", 3);
     if (row.unmeasured?.frames) lines.set("Iframes were not measured", 3);
     if (row.geometry && !row.geometry.evaluated)
       lines.set("0 controls measured", 3);

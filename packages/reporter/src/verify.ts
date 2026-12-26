@@ -24,6 +24,13 @@ import {
 import { checkPath } from "./check-path.js";
 import { checklistFile, isApproved, readChecklist } from "./checklist.js";
 import { discover, type Read } from "./discover.js";
+import {
+  checkClick,
+  checkForm,
+  discoverClicks,
+  findForms,
+  type Outcome,
+} from "./interact.js";
 import { configFile, type ProjectConfig } from "./project.js";
 import {
   closeups,
@@ -337,7 +344,63 @@ export async function verifyChange(
           input.maxReads,
         next: "Run again with --max-reads=" + seen.reads.length + ".",
       });
+    if (input.clicks) await interactions(ready);
 
+    async function interactions(ready?: string) {
+      const visit = { ...page, ready, timeoutMs: input.timeoutMs };
+      const report = (name: string, title: string, found: Outcome) =>
+        add({ ...base, id: id(name), title, ...advise(found, input.strict) });
+      try {
+        await step(page.path + " · clicks");
+        // A click that repeats a request of the page itself adds nothing.
+        const clicks = await discoverClicks(browser, project, visit);
+        for (const click of clicks.slice(0, maxClicks)) {
+          await step(page.path + " · " + click.name);
+          report(
+            "click-" + click.id,
+            "Failed " + click.read.label + " after " + click.name,
+            await checkClick(browser, project, visit, click),
+          );
+        }
+        if (clicks.length > maxClicks)
+          report("clicks", "More controls that load data", {
+            status: "look-at",
+            reason:
+              clicks.length -
+              maxClicks +
+              " more were found and not tested. The limit is " +
+              maxClicks,
+          });
+        const forms = await findForms(browser, project, visit);
+        for (const form of forms.slice(0, maxForms)) {
+          await step(page.path + " · " + form.name);
+          const { failed, double, silent } = await checkForm(
+            browser,
+            project,
+            visit,
+            form,
+            saveFixes,
+          );
+          const name = "form-" + (form.index + 1);
+          if (failed)
+            report(name + "-failed", "Failed save with " + form.name, failed);
+          if (double)
+            report(name + "-double", "Double click on " + form.name, double);
+          if (silent)
+            report(name, form.name, {
+              status: "look-at",
+              reason:
+                "The form sent nothing when it was filled with made-up values, so its save was not tested",
+            });
+        }
+      } catch (error) {
+        report("clicks", "Clicks and forms", {
+          status: "look-at",
+          reason:
+            error instanceof Error ? error.message : "They could not be tested",
+        });
+      }
+    }
     async function layoutChecks(report: ScanReport) {
       const link = report.dir + "/report.html";
       const names: Record<string, string> = {
@@ -392,7 +455,7 @@ export async function verifyChange(
           ...base,
           id: id(row.name),
           title: names[row.name] ?? row.name,
-          ...judgeLayout(row, report),
+          ...judgeLayout(row, report, input.strict),
         });
     }
     async function readChecks(read: Read) {
@@ -745,6 +808,7 @@ export async function verifyChange(
     for (const old of before.items)
       if (
         !items.some((i) => i.id === old.id) &&
+        ((input.strict && input.clicks) || !isInteraction(old.id)) &&
         (old.status === "passed" || old.status === "broke")
       )
         add({
@@ -801,6 +865,20 @@ export async function verifyChange(
   return result;
 }
 
+const isInteraction = (id: string) => /#(?:click-|clicks$|form-\d)/.test(id);
+const maxClicks = 4,
+  maxForms = 3;
+// A project that passed before must not fail only because it was upgraded.
+function advise(found: Outcome, strict: boolean): Outcome {
+  if (strict || found.status !== "broke") return found;
+  return {
+    status: "look-at",
+    reason: found.reason,
+    next: [found.next, "Use --strict to let this fail the change."]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
 const saveTests = [
   {
     id: "double-click",
@@ -832,7 +910,13 @@ type Judged = {
   next?: string;
   evidence?: string[];
 };
-export function judgeLayout(row: Row, report: ScanReport): Judged {
+// Controls in web components and iframes were not measured before 1.6.
+const isNested = (id: string) => id.startsWith("frame ") || id.includes(">>");
+export function judgeLayout(
+  row: Row,
+  report: ScanReport,
+  strict = true,
+): Judged {
   const evidence = [report.dir + "/report.html"];
   const defects = (report.defects ?? []).filter(
     (d) => d.confirmed && d.checks.includes(row.name),
@@ -840,9 +924,16 @@ export function judgeLayout(row: Row, report: ScanReport): Judged {
   const crops = closeups(report, 20)
     .filter((f) => row.crops?.some((c) => join(report.dir, c) === f))
     .slice(0, 3);
+  const repeated = row.reproduction?.attempts ?? 2;
+  const onlyNested = row.geometry?.problems.every(
+    (p, i) =>
+      isNested(p.id) ||
+      p.confidence !== "high" ||
+      row.reproduction?.controlMatches?.[i] !== repeated,
+  );
   if (row.controlsStatus === "confirmed")
     return {
-      status: "broke",
+      status: onlyNested && !strict ? "look-at" : "broke",
       reason:
         defects
           .slice(0, 3)
@@ -851,10 +942,15 @@ export function judgeLayout(row: Row, report: ScanReport): Judged {
         " at " +
         row.width +
         "px. Repeated " +
-        (row.reproduction?.attempts ?? 2) +
+        repeated +
         " of " +
-        (row.reproduction?.attempts ?? 2),
-      next: defects[0]?.fix,
+        repeated,
+      next:
+        onlyNested && !strict
+          ? [defects[0]?.fix, "Use --strict to let this fail the change."]
+              .filter(Boolean)
+              .join(" ")
+          : defects[0]?.fix,
       evidence: [...evidence, ...crops],
     };
   if (row.status === "incomplete")

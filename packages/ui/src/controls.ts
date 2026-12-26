@@ -11,6 +11,57 @@ export function measureControls(
   function skip(reason: string) {
     suppressed[reason] = (suppressed[reason] ?? 0) + 1;
   }
+  // Web components keep controls in open shadow trees. Follow the tree a person
+  // sees, so a slotted element belongs to the component that shows it.
+  const hostOf = (e: Element) => {
+    const root = e.getRootNode();
+    return root instanceof ShadowRoot ? root.host : null;
+  };
+  const above = (e: Element): Element | null =>
+    e.assignedSlot ?? e.parentElement ?? hostOf(e);
+  let layered = false;
+  function near(el: Element, wanted: string) {
+    for (let e: Element | null = el; e; e = hostOf(e)) {
+      const found = e.closest(wanted);
+      if (found) return found;
+    }
+    return null;
+  }
+  function holds(outer: Node, inner: Element | null | undefined) {
+    if (!inner || outer === document || outer.contains(inner)) return !!inner;
+    for (let e = layered && above(inner); e; e = above(e))
+      if (e === outer) return true;
+    return false;
+  }
+  function topAt(x: number, y: number) {
+    let found = document.elementFromPoint(x, y);
+    while (found?.shadowRoot) {
+      const inner = found.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === found || !holds(found, inner)) break;
+      found = inner;
+    }
+    return found;
+  }
+  const allAt = (el: Element, x: number, y: number) => {
+    const root = el.getRootNode();
+    return [
+      ...document.elementsFromPoint(x, y),
+      ...(root instanceof ShadowRoot ? root.elementsFromPoint(x, y) : []),
+    ];
+  };
+  function collect(root: Document | ShadowRoot): Element[] {
+    const found = [...root.querySelectorAll(selector)];
+    for (const e of root.querySelectorAll("*"))
+      // Development toolbars are not part of the app.
+      if (
+        e.shadowRoot &&
+        !/^(nextjs-portal|astro-dev-toolbar)$/.test(e.localName)
+      ) {
+        layered = true;
+        found.push(...collect(e.shadowRoot));
+      }
+    return found;
+  }
   // React's development build knows which component rendered an element. The
   // names come from source code, never from page content.
   const generic =
@@ -45,7 +96,7 @@ export function measureControls(
         .replace(/[-_.\s]+/g, " ")
         .trim()
         .toLowerCase();
-    if (!el.closest(rowSelector)) {
+    if (!near(el, rowSelector)) {
       const id = el.getAttribute("data-testid") ?? el.getAttribute("name");
       if (
         id &&
@@ -59,8 +110,8 @@ export function measureControls(
     }
     // The first part of a route is a page name.
     const route =
-      !el.closest(rowSelector) &&
-      el.closest("nav,aside,header,[role=navigation]") &&
+      !near(el, rowSelector) &&
+      near(el, "nav,aside,header,[role=navigation]") &&
       el.getAttribute("href")?.match(/^\/([a-z]+(?:-[a-z]+)*)(?:[/?#]|$)/)?.[1];
     if (route) return "link to /" + route;
     // Say where it comes from, because it can differ from the visible text.
@@ -115,7 +166,9 @@ export function measureControls(
     const referenced = el
       .getAttribute("aria-labelledby")
       ?.split(/\s+/)
-      .map((id) => textOf(document.getElementById(id)))
+      .map((id) =>
+        textOf((el.getRootNode() as Document | ShadowRoot).getElementById(id)),
+      )
       .join(" ")
       .trim();
     // Only emit a fixed vocabulary. Try other hints when the accessible
@@ -130,7 +183,7 @@ export function measureControls(
     if (
       el.matches("a[href]") &&
       el.querySelector(selector) &&
-      el.closest(rowSelector)
+      near(el, rowSelector)
     )
       return "Row link (a)";
     const icon = el.querySelector("svg");
@@ -177,9 +230,9 @@ export function measureControls(
     }
     // Text inside data rows can be a record, so it needs an exact match above.
     if (
-      !el.closest(rowSelector) ||
-      (el.closest("nav,header,aside,[role=navigation],[role=toolbar]") &&
-        !el.closest("[data-index],[aria-rowindex],[data-chaos-row],tr"))
+      !near(el, rowSelector) ||
+      (near(el, "nav,header,aside,[role=navigation],[role=toolbar]") &&
+        !near(el, "[data-index],[aria-rowindex],[data-chaos-row],tr"))
     )
       for (const value of candidates) {
         const text = value && value.length <= 60 && plainText(value);
@@ -209,19 +262,19 @@ export function measureControls(
     function infer() {
       if (
         el.matches('[role="checkbox"],input[type=checkbox]') &&
-        el.closest(rowSelector)
+        near(el, rowSelector)
       )
         return "Select row";
       if (
         role === "combobox" &&
-        el.closest('header,nav,[role="banner"]') &&
+        near(el, 'header,nav,[role="banner"]') &&
         el.querySelector("svg,img") &&
         /^[a-z]{2}(?:\s+[a-z]{1,2})?$/i.test(textOf(el)?.trim() ?? "")
       )
         return "Language";
-      if (el.matches("a[href]") && el.closest("nav,header,[role=navigation]"))
+      if (el.matches("a[href]") && near(el, "nav,header,[role=navigation]"))
         return "Navigation link";
-      if (el.matches("a[href]") && el.closest(rowSelector)) return "Row link";
+      if (el.matches("a[href]") && near(el, rowSelector)) return "Row link";
       if (has("theme", "moon", "sun")) return "Theme";
       if (
         has("jql") ||
@@ -284,16 +337,16 @@ export function measureControls(
       )
         return role;
       if (
-        el.closest('[role="search"]') ||
+        near(el, '[role="search"]') ||
         el.parentElement?.querySelector(
           ':scope > input[type="search"],:scope > input[role="searchbox"],:scope > input[placeholder*="search" i]',
         )
       )
         return "Search field action";
       if (el.matches("[aria-haspopup]")) {
-        if (el.closest('aside,[role="complementary"]')) return "Sidebar popup";
-        if (el.closest('header,[role="banner"]')) return "Header popup";
-        if (el.closest(rowSelector)) return "Row popup";
+        if (near(el, 'aside,[role="complementary"]')) return "Sidebar popup";
+        if (near(el, 'header,[role="banner"]')) return "Header popup";
+        if (near(el, rowSelector)) return "Row popup";
         return "Popup";
       }
       return el.matches("input,textarea") ? "Field" : "Action";
@@ -315,17 +368,15 @@ export function measureControls(
   }
   function path(el: Element) {
     const parts: string[] = [];
-    for (
-      let p: Element | null = el;
-      p && p !== document.body;
-      p = p.parentElement
-    ) {
+    for (let p: Element | null = el; p && p !== document.body;) {
       let index = 1;
       for (let s = p.previousElementSibling; s; s = s.previousElementSibling)
         index++;
-      parts.unshift(":nth-child(" + index + ")");
+      const host: Element | null = p.parentElement ? null : hostOf(p);
+      parts.unshift((host ? ">> " : "> ") + ":nth-child(" + index + ")");
+      p = p.parentElement ?? host;
     }
-    return "body > " + parts.join(" > ");
+    return ["body", ...parts].join(" ");
   }
   const box = (r: DOMRect) => ({
     x: r.left,
@@ -390,8 +441,8 @@ export function measureControls(
   const rowSelector =
     '[data-index],[aria-rowindex],[data-chaos-row],[role="row"],tr,li,[role="listitem"]';
   const rowOf = (el: Element) =>
-    el.closest("[data-index],[aria-rowindex],[data-chaos-row]") ??
-    el.closest(rowSelector);
+    near(el, "[data-index],[aria-rowindex],[data-chaos-row]") ??
+    near(el, rowSelector);
   const componentPath = (el: Element) => {
     const row = rowOf(el);
     if (!row) return path(el);
@@ -408,10 +459,10 @@ export function measureControls(
       row?.getAttribute("data-chaos-row");
     return value && /^\d{1,8}$/.test(value) ? Number(value) : undefined;
   }
-  const elements = [...document.querySelectorAll(selector)];
+  const elements = collect(document);
   const visible = (e: Element) =>
     e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
-    !e.closest('[aria-hidden="true"],[inert]');
+    !near(e, '[aria-hidden="true"],[inert]');
   const peers = elements.filter(visible);
   const bounds = new Map(peers.map((e) => [e, e.getBoundingClientRect()]));
   const observations: {
@@ -436,11 +487,11 @@ export function measureControls(
         ? " · row " + rowIndex
         : row
           ? " · list"
-          : el.closest("nav")
+          : near(el, "nav")
             ? " · navigation"
-            : el.closest("header")
+            : near(el, "header")
               ? " · header"
-              : el.closest("form")
+              : near(el, "form")
                 ? " · form"
                 : "")
     );
@@ -457,7 +508,7 @@ export function measureControls(
       : document;
   if (!root) throw Error("Control scope not found");
   for (const el of elements) {
-    if (!root.contains(el)) continue;
+    if (!holds(root, el)) continue;
     const original = bounds.get(el);
     if (!original || !original.width || !original.height) {
       skip("hidden or inactive");
@@ -471,11 +522,8 @@ export function measureControls(
     // A normal clipped container or an unrelated actionable child is still measured.
     if (el.matches('a[href^="#"]') && el.getAttribute("href")!.length > 1) {
       let hiddenWrapper = false;
-      for (
-        let p = el.parentElement;
-        p && p !== document.body;
-        p = p.parentElement
-      ) {
+      for (let p = above(el); p && p !== document.body; p = above(p)) {
+        if (!(p instanceof HTMLElement)) continue;
         const s = getComputedStyle(p);
         if (
           p.offsetWidth <= 1 &&
@@ -535,7 +583,7 @@ export function measureControls(
     )
       positions[id] = box(original);
     const parents: Element[] = [];
-    for (let p = el.parentElement; p; p = p.parentElement) parents.push(p);
+    for (let p = above(el); p; p = above(p)) parents.push(p);
     const scrollers = parents
       .filter(
         (p) =>
@@ -632,9 +680,7 @@ export function measureControls(
         };
         const centerHits = () => {
           const b = el.getBoundingClientRect();
-          return el.contains(
-            document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2),
-          );
+          return holds(el, topAt(b.x + b.width / 2, b.y + b.height / 2));
         };
         const nearest = fraction(),
           nearHit = centerHits();
@@ -649,10 +695,10 @@ export function measureControls(
         const end = el.getBoundingClientRect(),
           x = end.x + end.width / 2,
           y = end.y + end.height / 2;
-        const hit = document.elementFromPoint(x, y);
+        const hit = topAt(x, y);
         const ratio = fraction();
         const offsets = movable.map(({ p }) => p.scrollLeft);
-        const centerHit = !!hit && el.contains(hit);
+        const centerHit = !!hit && holds(el, hit);
         if (nearest > ratio || (nearest === ratio && (nearHit || !centerHit)))
           movable.forEach(({ p }, i) =>
             p.scrollTo({ left: saved[i], behavior: "instant" }),
@@ -743,15 +789,15 @@ export function measureControls(
       function hit(x: number, y: number, grid: boolean) {
         if (x < view.l || x >= view.r || y < view.t || y >= view.b)
           return false;
-        const target = document.elementFromPoint(x, y);
+        const target = topAt(x, y);
         // Samples outside rounded corners cannot be pointer targets.
         if (
           target &&
-          !el.contains(target) &&
+          !holds(el, target) &&
           css.pointerEvents !== "none" &&
-          !document.elementsFromPoint(x, y).includes(el) &&
+          !allAt(el, x, y).includes(el) &&
           !el.matches("input,select") &&
-          ![...document.elementsFromPoint(x, y)].some((v) => el.contains(v)) &&
+          ![...allAt(el, x, y)].some((v) => holds(el, v)) &&
           !/^(0px|0)$/.test(css.borderTopLeftRadius)
         ) {
           const radius = Math.min(
@@ -770,35 +816,39 @@ export function measureControls(
         if (grid) samples++;
         if (
           target &&
-          (el.contains(target) ||
-            target.closest("label")?.control === el ||
-            target.closest("label")?.contains(el))
+          (holds(el, target) ||
+            (near(target, "label") as HTMLLabelElement | null)?.control ===
+              el ||
+            near(target, "label")?.contains(el))
         )
           return false;
         // Allow decorative descendants and matching labels; nested action peers are assessed separately.
-        if (target && target.contains(el) && css.pointerEvents !== "none")
+        if (target && holds(target, el) && css.pointerEvents !== "none")
           return false;
         if (grid) miss++;
         if (target) {
           // A link wrapping the entire row is not the size of its child avatar.
-          const action = target.closest(selector);
-          const inner = target.closest(
+          const action = near(target, selector);
+          const inner = near(
+            target,
             'button,[role="button"],[aria-haspopup],[data-chaos-control],[tabindex],[aria-label],[data-radix-collection-item]',
           );
           const receiver =
-            action && !action.contains(el)
+            action && !holds(action, el)
               ? action
-              : inner && !inner.contains(el)
+              : inner && !holds(inner, el)
                 ? inner
-                : (target.closest("svg") ?? target);
+                : (near(target, "svg") ?? target);
           blocked.set(receiver, (blocked.get(receiver) ?? 0) + 1);
         }
         return true;
       }
       let center = false;
-      const localPeers = row
-        ? [...row.querySelectorAll(selector)].filter((p) => bounds.has(p))
-        : [];
+      const localPeers = !row
+        ? []
+        : layered
+          ? peers.filter((p) => holds(row, p))
+          : [...row.querySelectorAll(selector)].filter((p) => bounds.has(p));
       function overlap(a: DOMRect) {
         const x = Math.max(rect.x, a.x),
           y = Math.max(rect.y, a.y);
@@ -824,7 +874,7 @@ export function measureControls(
           }
         if (visibleArea)
           for (const peer of peers.length <= 600 ? peers : localPeers) {
-            if (el.contains(peer) || peer.contains(el)) continue;
+            if (holds(el, peer) || holds(peer, el)) continue;
             const part = overlap(
               scrolled ? peer.getBoundingClientRect() : bounds.get(peer)!,
             );
@@ -903,11 +953,11 @@ export function measureControls(
         }
       }
       const sibling = (e: Element) =>
-        !e.contains(el) &&
-        !el.contains(e) &&
+        !holds(e, el) &&
+        !holds(el, e) &&
         (row
-          ? row === e.closest(rowSelector)
-          : !!el.closest('a[href],[role="link"]')?.contains(e)) &&
+          ? row === near(e, rowSelector)
+          : !!near(el, 'a[href],[role="link"]')?.contains(e)) &&
         e.matches(selector + ", [tabindex], [data-radix-collection-item]");
       const receiver = [...blocked].sort(
         (a, b) => Number(sibling(b[0])) - Number(sibling(a[0])) || b[1] - a[1],
@@ -1052,8 +1102,9 @@ export function measureControls(
         !receiver.querySelector(
           "[onclick],[tabindex],a,button,[role=button]",
         ) &&
-        !receiver.closest(selector) &&
-        !receiver.closest(
+        !near(receiver, selector) &&
+        !near(
+          receiver,
           '[onclick],[role="link"],[tabindex],[contenteditable=true]',
         ) &&
         (receiver.matches('svg,svg *,[aria-hidden="true"]') ||
@@ -1126,11 +1177,7 @@ export function measureControls(
             ? box(ancestor.getBoundingClientRect())
             : undefined,
         stack: center
-          ? document
-              .elementsFromPoint(
-                rect.x + rect.width / 2,
-                rect.y + rect.height / 2,
-              )
+          ? allAt(el, rect.x + rect.width / 2, rect.y + rect.height / 2)
               .slice(0, 5)
               .map(label)
           : undefined,
@@ -1155,8 +1202,10 @@ export function measureControls(
   // A wrapper and the only control inside it are one thing to a person.
   for (let i = problems.length - 1; i >= 0; i--) {
     const outer = targets[i];
-    if (outer.matches("a[href]") && outer.closest(rowSelector)) continue;
-    const inner = [...outer.querySelectorAll(selector)].filter(visible);
+    if (outer.matches("a[href]") && near(outer, rowSelector)) continue;
+    const inner = layered
+      ? peers.filter((p) => p !== outer && holds(outer, p))
+      : [...outer.querySelectorAll(selector)].filter(visible);
     if (inner.length !== 1) continue;
     const j = targets.indexOf(inner[0]);
     if (j < 0) continue;

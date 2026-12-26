@@ -1,7 +1,7 @@
 export * from "./login.js";
 export { installBrowser, launchBrowser } from "./browser.js";
 export { checkPath } from "./check-path.js";
-import { observations, observe } from "@frontend-chaos/network";
+import { isRead, observations, observe } from "@frontend-chaos/network";
 import { maskedScreenshot } from "./privacy.js";
 import {
   createLocalPage,
@@ -72,10 +72,7 @@ export async function pageFor(
   observations.set(page, seen);
   await ctx.route("**/*", async (route) => {
     const req = route.request();
-    if (
-      !req.url().startsWith(base + "/") ||
-      !["GET", "HEAD"].includes(req.method())
-    ) {
+    if (!req.url().startsWith(base + "/") || !isRead(req)) {
       seen.block(
         req,
         req.url().startsWith(base + "/") ? "write" : "cross-origin",

@@ -431,7 +431,7 @@ export async function verifyChange(
         const forms = await findForms(browser, project, visit);
         for (const form of forms.slice(0, maxForms)) {
           await step(page.path + " · " + form.name);
-          const { failed, double, session, silent } = await checkForm(
+          const { failed, double, sent, session, silent } = await checkForm(
             browser,
             project,
             visit,
@@ -444,6 +444,12 @@ export async function verifyChange(
             report(name + "-failed", "Failed save with " + form.name, failed);
           if (double)
             report(name + "-double", "Double click on " + form.name, double);
+          if (sent)
+            report(
+              name + "-sent",
+              "Typed text is sent with " + form.name,
+              sent,
+            );
           if (session)
             report(
               name + "-session",

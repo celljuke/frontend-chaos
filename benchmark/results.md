@@ -1,6 +1,6 @@
 # Benchmark results
 
-Frontend Chaos 1.6.0 caught 27 of 36 planted bugs and missed 9. It reported a problem on 0 of the 36 fixed pages.
+Frontend Chaos 1.6.0 caught 28 of 36 planted bugs and missed 8. It reported a problem on 0 of the 36 fixed pages.
 
 | Page | Planted bug | Broken page | Fixed page |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ Frontend Chaos 1.6.0 caught 27 of 36 planted bugs and missed 9. It reported a pr
 | admin/unlabelled | A screen reader cannot tell what a text field is for | Caught | PASS |
 | admin/silent-error | A screen reader is not told that saving failed | Caught | PASS |
 | admin/session | An expired session sends the user to sign in and the text is lost | Caught | PASS |
-| admin/unsent | The form says saved but never sends what the user entered | **Missed** | PASS |
+| admin/unsent | The form says saved but never sends what the user entered | Caught | PASS |
 | admin/offline | Show more stays disabled after the connection was lost for a moment | Caught | PASS |
 | booking/next-week | The calendar disappears when the next week cannot be loaded | Caught | PASS |
 | booking/saving | The booking form says Saving forever when the request fails | Caught | PASS |

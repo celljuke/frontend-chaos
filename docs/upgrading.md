@@ -9,6 +9,7 @@ Run `npx frontend-chaos update` after installing, then restart your agent. A cha
 - **Requests after a click.** `verify` clicks tabs, expandable buttons and buttons such as “Load more”, then makes the request they start fail. It does not follow links. Use `--no-clicks` to turn this and the form check off. See [Clicks and forms](verify.md#clicks-and-forms).
 - **Simple forms.** `verify` fills them with made-up values, makes the save fail and tries a double click. Nothing reaches your server.
 - **Pull requests.** A GitHub Action runs `verify` on each pull request. Problems that are older than the change do not block it. The same command works elsewhere as `npx frontend-chaos ci`. See [Check pull requests](ci.md).
+- **Typed text.** `verify` checks that a form's request contains something that was typed into it.
 - **Search, sessions and lost connections.** `verify` checks that an old search answer does not replace a newer one, that text survives an expired session, and that a page works again after being offline. `--no-clicks` turns these off as well.
 - **Labels, contrast and spoken errors.** `verify` finds controls without a name, text that is hard to read, and errors that a screen reader does not announce. Use `--no-accessibility` to turn this off. See [Labels, contrast and spoken errors](verify.md#labels-contrast-and-spoken-errors).
 - **Firefox and WebKit.** Add `--browser=firefox` or `--browser=webkit` to `verify` or `scan`.

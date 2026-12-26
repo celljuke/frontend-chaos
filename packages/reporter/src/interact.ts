@@ -544,6 +544,38 @@ const saveReasons: Record<SaveProblem, string> = {
   "lost-text": "The save failed and what the user entered was gone",
   "dead-retry": "The retry button did not send the request again",
 };
+// The body is undefined when the browser does not show it, as with a file.
+type Sent = { url: string; body: string | null | undefined };
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+// Whether a request carries at least one of the typed values. Undefined means
+// that the request cannot tell, for example because its body is encrypted.
+export function carriesTyped(
+  requests: Sent[],
+  typed: string[],
+): boolean | undefined {
+  // Apps rewrite numbers and dates and hash passwords. Other text stays.
+  const values = typed
+    .filter(
+      (v) =>
+        v !== "Test-pass-123" && (/[a-z]{2}/i.test(v) || /^\d{10}$/.test(v)),
+    )
+    .map((v) => plain(v.replace(/^https?:\/\//, "")))
+    .filter((v) => v.length >= 4);
+  if (!values.length || !requests.length) return;
+  const all = requests.map((r) => {
+    const raw = r.url + " " + (r.body ?? "");
+    try {
+      return decodeURIComponent(raw.replace(/\+/g, " "));
+    } catch {
+      return raw;
+    }
+  });
+  if (all.some((s) => values.some((v) => plain(s).includes(v)))) return true;
+  if (requests.some((r) => r.body === undefined)) return;
+  const bodies = requests.map((r) => r.body ?? "").join(" ");
+  if (/[\w+/=]{40,}|[^\t\n\r\x20-\x7e\u00a0-\ufffc]/.test(bodies)) return;
+  return false;
+}
 // Fill the form and press its button. Every write gets a made-up answer, so
 // nothing reaches the server.
 export async function checkForm(
@@ -556,6 +588,7 @@ export async function checkForm(
 ): Promise<{
   failed?: Outcome;
   double?: Outcome;
+  sent?: Outcome;
   session?: Outcome;
   silent?: boolean;
 }> {
@@ -564,6 +597,8 @@ export async function checkForm(
     origin,
     ...(project.allowOrigins ?? []).map((v) => new URL(v).origin),
   ];
+  // What the last run sent. It stays in memory and is never reported.
+  let requests: Sent[] = [];
   async function run<T>(
     answer: (route: Route) => Promise<void>,
     use: (
@@ -573,6 +608,7 @@ export async function checkForm(
     // The server no longer knows the user, from the first write on.
     expired = false,
   ): Promise<T | undefined> {
+    requests = [];
     const page = await open(browser, project, visit);
     if (!page) return;
     const state = {
@@ -622,6 +658,11 @@ export async function checkForm(
         state.writes.push({
           key: r.method() + " " + url.pathname,
           at: Date.now(),
+        });
+        const type = r.headers()["content-type"];
+        requests.push({
+          url: r.url(),
+          body: r.postData() ?? (type ? undefined : null),
         });
         await answer(route).catch(() => {});
       });
@@ -761,6 +802,31 @@ export async function checkForm(
   const first = await failing();
   if (!first) return {};
   if (!first.sent) return first.left ? {} : { silent: true };
+  const values = typed.map((f) => f.value);
+  let sent: Outcome | undefined;
+  const carried = carriesTyped(requests, values);
+  if (carried) sent = { status: "passed" };
+  else if (carried === false) {
+    // Some apps create an empty record first and send the text after that, so
+    // let the first request succeed and watch what follows.
+    await run(
+      (route) =>
+        route.fulfill({ status: 201, json: { id: "1", success: true } }),
+      async (page, state) => {
+        await button(page).click({ timeout: 2000 });
+        if (await arrived(state)) await pause(1500);
+      },
+    );
+    const again = carriesTyped(requests, values);
+    if (again) sent = { status: "passed" };
+    else if (again === false)
+      sent = {
+        status: "broke",
+        reason:
+          "The request was sent without anything that was typed into the form. Repeated 2 of 2",
+        next: "Put the values of the fields in the body of the request.",
+      };
+  }
   let failed: Outcome;
   if (!first.problems)
     failed = {
@@ -837,6 +903,7 @@ export async function checkForm(
       : undefined;
   return {
     failed,
+    sent,
     session,
     double: !count
       ? undefined

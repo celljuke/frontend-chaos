@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { chromium, firefox, webkit } from "playwright";
 import { execute } from "../../dist/packages/reporter/src/index.js";
+import { carriesTyped } from "../../dist/packages/reporter/src/interact.js";
 import { isAnnounced } from "../../dist/packages/reporter/src/announced.js";
 import { setup } from "../helpers/verify.js";
 
@@ -202,3 +203,47 @@ test("a scenario waits for its text and notices a late change", async (t) => {
   expect(slow.status).toBe("pass");
   expect(changes).toMatchObject({ status: "fail", actual: "Lost" });
 }, 30000);
+
+const note = (send) =>
+  `<form id="f"><label>Name <input name="name"></label><button>Save</button></form><p id="note" role="status"></p><script>
+const post=(url,body)=>fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}).then(r=>{if(!r.ok)throw Error();return r.json()});
+f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");if(b.disabled)return;b.disabled=true;try{${send};note.textContent="Saved"}catch{note.textContent="The name could not be saved."}b.disabled=false}</script>`;
+test("a form must send what was typed", async (t) => {
+  const { verify, writes } = await setup(t, {
+    "/empty": note(`await post("/api/names",{})`),
+    "/full": note(`await post("/api/names",{name:f.elements.name.value})`),
+    "/later": note(
+      `const made=await post("/api/names",{});await post("/api/names/"+made.id,{name:f.elements.name.value})`,
+    ),
+  });
+  const [empty, later, advice] = await Promise.all([
+    verify("/empty", "--strict"),
+    verify("/later", "--strict"),
+    verify("/empty"),
+  ]);
+  expect(empty.find("form-1-sent")).toMatchObject({ status: "broke" });
+  expect(empty.find("form-1-sent").reason).not.toContain("Test entry");
+  expect(later.find("form-1-sent")).toMatchObject({ status: "passed" });
+  expect(advice.find("form-1-sent")).toMatchObject({ status: "look-at" });
+  expect(writes).toEqual([]);
+}, 120000);
+test("typed text is found in every common kind of request", () => {
+  const typed = ["test@example.com", "Test entry", "1", "2030-01-15"];
+  const check = (body, url = "http://x/api", values = typed) =>
+    carriesTyped([{ url, body }], values);
+  expect(check('{"text":"Test entry"}')).toBe(true);
+  expect(check("a=1&text=Test+entry")).toBe(true);
+  expect(check("email=test%40example.com")).toBe(true);
+  expect(check(null, "http://x/api?t=Test%20entry")).toBe(true);
+  expect(
+    check('{"phone":"+1 (555) 010-0123"}', undefined, ["5550100123"]),
+  ).toBe(true);
+  expect(check("{}")).toBe(false);
+  expect(check(null)).toBe(false);
+  expect(carriesTyped([{ url: "http://x/api" }], typed)).toBe(undefined);
+  // An encrypted body, or only values that apps rewrite, cannot tell.
+  expect(check('{"data":"' + "aB3".repeat(20) + '"}')).toBe(undefined);
+  expect(check("{}", undefined, ["1", "2030-01-15", "Test-pass-123"])).toBe(
+    undefined,
+  );
+});

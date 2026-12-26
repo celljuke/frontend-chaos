@@ -39,6 +39,6 @@ Every run costs money on your Claude account. Set `CHROMIUM_PATH` to use an inst
 
 Fixed only means that the planted bug is gone. The pages are small and keep some weaknesses of their own. For example, a request that never gets an answer waits forever, some buttons do nothing, and nothing is stored on the server. A tool that reports those is right.
 
-We wrote both the pages and the tool, and we used these pages while building the checks. A high number here does not predict how many bugs it finds in your app. The pages are plain HTML and JavaScript, so they do not cover problems specific to a framework. Bugs we know we cannot catch are included on purpose, such as wrong totals and a form that does not send what was typed.
+We wrote both the pages and the tool, and we used these pages while building the checks. A high number here does not predict how many bugs it finds in your app. The pages are plain HTML and JavaScript, so they do not cover problems specific to a framework. Bugs we know we cannot catch are included on purpose, such as wrong totals.
 
 Add a page to [apps.mjs](apps.mjs) with a broken and a fixed version. New pages that we miss are welcome.

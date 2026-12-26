@@ -160,6 +160,10 @@
         "Check variable-height rows while recycling a rendered window.",
       ],
       chat: ["Chat", "Detect a stream ending without a completion marker."],
+      contact: [
+        "Contact form",
+        "Fail the request and check that Thanks never shows up.",
+      ],
     };
     const [, , key, variant] = location.pathname.split("/"),
       fixed = variant === "fixed";
@@ -181,19 +185,26 @@
       " with synthetic data. " +
       demos[key][1] +
       " Compare both variants and show masked evidence.";
-    $("pre").textContent =
-      "npx frontend-chaos scan " +
+    const contact =
+      'Save the failed-save example from the scenario guide as chaos/failed-save.json with "path": "' +
       location.pathname +
-      " --origin=" +
-      location.origin +
-      " --ready=#stage --screenshots " +
-      (key === "dashboard"
-        ? "--api=/lab-data --slow=1000"
-        : key === "virtual"
-          ? "--virtualized"
-          : key === "dialog"
-            ? "--keyboard"
-            : "--widths=375,640,1024 --profiles=desktop");
+      '", then run\nnpx frontend-chaos run chaos/failed-save.json ' +
+      location.origin;
+    $("pre").textContent =
+      key === "contact"
+        ? contact
+        : "npx frontend-chaos scan " +
+          location.pathname +
+          " --origin=" +
+          location.origin +
+          " --ready=#stage --screenshots " +
+          (key === "dashboard"
+            ? "--api=/lab-data --slow=1000"
+            : key === "virtual"
+              ? "--virtualized"
+              : key === "dialog"
+                ? "--keyboard"
+                : "--widths=375,640,1024 --profiles=desktop");
     $("#bad").onclick = () => (location.href = "/lab/" + key + "/broken");
     $("#good").onclick = () => (location.href = "/lab/" + key + "/fixed");
     $(fixed ? "#good" : "#bad").setAttribute("aria-pressed", "true");
@@ -312,6 +323,23 @@
       };
       feed.onscroll();
     }
+    async function send(url) {
+      $("#note").textContent = "Sending…";
+      const { ok } = await fetch(url, { method: "POST" });
+      if (ok || !fixed) return show('<p id="thanks">Thanks! We got it.</p>');
+      $("#note").innerHTML =
+        'Your message was not sent. <button type="button">Try again</button>';
+      $("#note button").onclick = () => send(url);
+    }
+    if (key === "contact") {
+      show(
+        '<form class="line"><input name="message" aria-label="Message"><button>Send</button><p id="note" role="alert"></p></form>',
+      );
+      $("form").onsubmit = (e) => {
+        e.preventDefault();
+        send("/lab-contact");
+      };
+    }
     if (key === "chat") show("<p>Waiting for stream…</p>");
     $("#run").onclick = async () => {
       let ok = false;
@@ -350,6 +378,9 @@
         $("dialog").close();
         await new Promise((r) => setTimeout(r, 40));
         ok = document.activeElement === $("#target");
+      } else if (key === "contact") {
+        await send("/lab-outage");
+        ok = !$("#thanks");
       } else if (key === "profile") ok = $("img").naturalWidth > 0;
       else if (key === "virtual") {
         const rows = [...document.querySelectorAll("[data-index]")];

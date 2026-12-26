@@ -3,7 +3,7 @@ import {
   errorLines,
   isEmptyState,
   readNotice,
-} from "../dist/packages/reporter/src/notice.js";
+} from "../dist/packages/ui/src/notice.js";
 
 test.each([
   "No failed logins",

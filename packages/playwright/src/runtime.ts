@@ -1,4 +1,9 @@
-import type { Page, Request as PlaywrightRequest, Route } from "playwright";
+import type {
+  Dialog,
+  Page,
+  Request as PlaywrightRequest,
+  Route,
+} from "playwright";
 import type {
   Action,
   Assertion,
@@ -24,6 +29,13 @@ import {
   observations,
   allowedOrigins,
 } from "@frontend-chaos/network";
+import {
+  beforeSave,
+  canFail,
+  judgeFailedSave,
+  type BeforeSave,
+  type SaveProblem,
+} from "./failed-save.js";
 type Change = { event: string; ms: number; id?: string };
 type Pending = Rule & {
   route?: Route;
@@ -67,7 +79,18 @@ function signal() {
   });
   return { promise, resolve };
 }
-export async function openSession(page: Page, origin: string, plan: Plan) {
+const saveProblems: Record<SaveProblem, string> = {
+  "false-success": "The page showed a success message",
+  "no-error": "The page showed no error message",
+  "still-loading": "The page kept loading and never showed an error",
+  "lost-text": "The text the user entered was gone",
+  "dead-retry": "The retry button did not send the request again",
+};
+export async function openSession(
+  page: Page,
+  origin: string,
+  plan: Plan & { expect?: Assertion },
+) {
   const managed = managedOrigins.get(page);
   if (managed && managed !== origin.replace(/\/$/, ""))
     throw Error("Project origin mismatch");
@@ -96,6 +119,40 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
   const record = (event: string, id?: string) =>
     timeline.push({ event, id, ms: Date.now() - started });
   let unexpected: string | undefined;
+  const failedSave =
+    plan.expect && "failedSave" in plan.expect ? plan.expect : undefined;
+  // A manual session names its assertion last, so prepare for every write.
+  const saves = rules.filter((r) =>
+    failedSave ? r.id === failedSave.failedSave : !plan.expect && canFail(r),
+  );
+  const before = new Map<string, BeforeSave>(),
+    early = new Map<string, boolean>(),
+    lastSent = new Map<string, number>(),
+    dialogs: string[] = [];
+  const dialog = (d: Dialog) => {
+    if (d.type() === "alert") dialogs.push(d.message());
+    void d.dismiss().catch(() => {});
+  };
+  if (saves.length) page.on("dialog", dialog);
+  const remember = async () => {
+    const waiting = saves.filter((r) => !r.route);
+    if (!waiting.length) return;
+    const view = await beforeSave(page, plan);
+    for (const name of ["success", "error"] as const) {
+      const selector = failedSave?.[name];
+      if (
+        selector &&
+        (await page.locator(selector).filter({ visible: true }).count())
+      )
+        throw Error(
+          "The " +
+            name +
+            " message is already visible before the save: " +
+            selector,
+        );
+    }
+    for (const r of waiting) if (!r.route) before.set(r.id, view);
+  };
   const failed = (request: PlaywrightRequest) => {
     const r = rules.find((r) => r.route?.request() === request);
     if (
@@ -155,6 +212,7 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
     const path = url.slice(base.length);
     const k = key(method, path);
     counts.set(k, (counts.get(k) || 0) + 1);
+    lastSent.set(k, Date.now());
     let matching: Pending[];
     try {
       matching = rules.filter((rule) => {
@@ -180,6 +238,14 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
       record("received", r.id);
       return;
     }
+    // The server is still down when the app or the user tries again.
+    if (failedSave && matching[0]?.id === failedSave.failedSave) {
+      record("repeated", failedSave.failedSave);
+      const reply = matching[0].response;
+      if (reply.kind === "json")
+        return route.fulfill({ status: reply.status, json: reply.body });
+      return route.abort(reply.kind === "abort" ? reply.error : "failed");
+    }
     if (matching.length) {
       unexpected = "Unplanned repeat: " + matching[0].id;
       return route.abort();
@@ -190,6 +256,7 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
   await page.route("**/*", intercept);
   async function close() {
     page.off("requestfailed", failed);
+    page.off("dialog", dialog);
     await page.unroute("**/*", intercept);
     await Promise.allSettled(
       rules.filter((r) => r.route && !r.done).map((r) => r.route?.abort()),
@@ -224,6 +291,8 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
       if (!rule) throw Error("Unknown request " + id);
       return rule;
     };
+    if (["click", "doubleClick", "press", "select"].includes(s.op))
+      await remember();
     switch (s.op) {
       case "releaseTogether": {
         if (
@@ -316,6 +385,15 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
         const reply = override ?? r.response;
         if (r.delay) await new Promise((done) => setTimeout(done, r.delay));
         if (r.cancelled) throw Error("Request cancelled: " + s.id);
+        dialogs.length = 0;
+        if (failedSave?.failedSave === r.id)
+          early.set(
+            r.id,
+            (await page
+              .locator(failedSave.success)
+              .filter({ visible: true })
+              .count()) > 0,
+          );
         r.releasing = true;
         if (r.fail) await r.route.abort("failed");
         else if (reply.kind === "abort") await r.route.abort(reply.error);
@@ -455,10 +533,33 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
   }
   async function check(expect: Assertion) {
     let expected, actual, pass;
+    let problems: SaveProblem[] | undefined;
     if ("count" in expect) {
       expected = expect.count;
       actual = counts.get(key(expect.method, expect.url)) ?? 0;
       pass = actual === expected;
+    } else if ("failedSave" in expect) {
+      const r = rules.find((r) => r.id === expect.failedSave);
+      if (!r?.done) throw Error("Release the failed request first");
+      const view = before.get(r.id);
+      if (!view)
+        throw Error(
+          "Send the form with a click or a key press before the hold",
+        );
+      const sent = key(r.method, r.url);
+      problems = await judgeFailedSave(page, expect, {
+        before: view,
+        earlySuccess: early.get(r.id) ?? false,
+        dialogs,
+        timeout,
+        sent: () => counts.get(sent) ?? 0,
+        lastSent: () => lastSent.get(sent) ?? 0,
+      });
+      expected = "An error message, and nothing lost";
+      actual = problems.length
+        ? problems.map((p) => saveProblems[p]).join(". ")
+        : expected;
+      pass = !problems.length;
     } else if ("visible" in expect) {
       expected = expect.visible;
       const target = page.locator(expect.selector).filter({ visible: true });
@@ -533,7 +634,15 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
         pass = expected === actual;
       }
     }
-    if (unexpected && !("count" in expect)) throw Error(unexpected);
+    if (
+      unexpected &&
+      !("count" in expect) &&
+      !(
+        "failedSave" in expect &&
+        unexpected === "Unplanned repeat: " + expect.failedSave
+      )
+    )
+      throw Error(unexpected);
     const seen = observed();
     if (plan.strict) {
       const hidden = seen.blocked?.find(
@@ -573,6 +682,7 @@ export async function openSession(page: Page, origin: string, plan: Plan) {
                 : ("warning" as const),
           }
         : {}),
+      ...(problems?.length ? { saveProblems: problems } : {}),
       requests: summary(),
       ...seen,
     };

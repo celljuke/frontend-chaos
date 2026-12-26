@@ -77,6 +77,8 @@ export function testsDoubleClick(input: Scenario) {
     )
   );
 }
+export const testsFailedSave = (input: Scenario) =>
+  "failedSave" in parseScenario(input).expect;
 export type ScenarioPlan = z.output<typeof schema>;
 
 const writes =

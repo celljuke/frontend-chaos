@@ -5,7 +5,7 @@ export async function serve(port = 0) {
   const server = createServer((req, res) => {
     const u = new URL(req.url ?? "/", "http://localhost");
     if (
-      /^\/lab\/(search|checkout|dashboard|login|table|tags|actions|sidebar|profile|navigation|dialog|virtual|chat)\/(broken|fixed)$/.test(
+      /^\/lab\/(search|checkout|dashboard|login|table|tags|actions|sidebar|profile|navigation|dialog|virtual|chat|contact)\/(broken|fixed)$/.test(
         u.pathname,
       )
     ) {
@@ -21,6 +21,11 @@ export async function serve(port = 0) {
     if (u.pathname === "/lab-outage" || u.pathname === "/lab-missing") {
       res.writeHead(u.pathname === "/lab-missing" ? 404 : 503);
       res.end();
+      return;
+    }
+    if (u.pathname === "/lab-contact") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end("{}");
       return;
     }
     if (u.pathname === "/lab-stream") {

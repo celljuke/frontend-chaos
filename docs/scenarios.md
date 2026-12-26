@@ -47,8 +47,51 @@ Start with [two overlapping requests](../skills/frontend-chaos/scenarios/race-br
 - Each declared request is intercepted automatically. Every hold must be paired with release or cancelled. Wait for an independent UI signal between releases. For example, show London before releasing Paris, then wait until both operations settle. Never wait for the final assertion itself.
 - Optional request fields delayMs and jitterMs add a fixed and a seeded random delay on release. failureRate ranges from 0 to 1. A seeded failure aborts instead of delivering the configured reply. The scenario seed defaults to 42. Releases run sequentially. To reverse order, put the newer release first.
 - Steps also include fill (selector and value), press (selector and key), click (selector), wait (selector and exact trimmed text), viewport (width and height) and stress (selector and profile). timeoutMs defaults to 4000 per action or wait. Explicit delays are separate.
-- Choose one final assertion: exact trimmed visible text, count of requests for a method and URL, or maximum layout warnings. Extra undeclared repeats of a configured request are blocked. Use a count assertion to detect duplicates.
+- Choose one final assertion: exact trimmed visible text, count of requests for a method and URL, maximum layout warnings, or [a failed save](#test-a-failed-save). Extra undeclared repeats of a configured request are blocked. Use a count assertion to detect duplicates.
 - See [pending](../skills/frontend-chaos/scenarios/pending.json), [empty](../skills/frontend-chaos/scenarios/empty.json), [HTTP 500](../skills/frontend-chaos/scenarios/http-500.json), [offline](../skills/frontend-chaos/scenarios/offline.json) and [timeout](../skills/frontend-chaos/scenarios/timeout.json).
+
+## Test a failed save
+
+A contact form says “Thanks” and the message never left. To catch that, make the request fail and use `failedSave` as the assertion.
+
+```json
+{
+  "name": "failed-save",
+  "path": "/lab/contact/fixed",
+  "requests": [
+    {
+      "id": "send",
+      "url": "/lab-contact",
+      "method": "POST",
+      "response": { "kind": "json", "status": 500, "body": {} }
+    }
+  ],
+  "steps": [
+    { "op": "fill", "selector": "[name=message]", "value": "Hello from a test" },
+    { "op": "click", "selector": "form button" },
+    { "op": "hold", "id": "send" },
+    { "op": "release", "id": "send" }
+  ],
+  "expect": { "failedSave": "send", "success": "#thanks" }
+}
+```
+
+`success` is what the page shows after a save that worked, as a selector or as text, such as `text=Thanks`. The scenario fails when, after the request failed, any of these is true.
+
+- The success message shows up.
+- No error message shows up, or the page keeps loading.
+- Text or a choice the user entered is gone. Passwords are not checked. Text that is still readable on the page counts as kept.
+- A retry button, such as “Try again”, neither sends the request again nor leads back to the form.
+
+Every repeat of the request fails the same way, so automatic retries are fine. The check waits until they stop, for up to 30 seconds. Error messages are recognized by common English words, by an alert role, or in a browser alert. If the page shows other new text, the result is incomplete until you name the message with `"error": "#selector"`. Use `"retry": "#selector"` for a retry button with an unusual name. That button must send the request again.
+
+The browser only sees the response. If the server answers 200 and the email fails later, this check cannot notice. Test that on the backend.
+
+The scenario above runs against a demo form. Start `npx frontend-chaos serve`, save the scenario as `chaos/failed-save.json` and run it. Then change `fixed` to `broken` in the path to see it fail.
+
+```sh
+npx frontend-chaos run chaos/failed-save.json http://127.0.0.1:4173
+```
 
 ## Streaming, sockets and uploads
 

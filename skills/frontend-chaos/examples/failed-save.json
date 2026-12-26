@@ -1,0 +1,19 @@
+{
+  "name": "failed-save",
+  "path": "/lab/contact/fixed",
+  "requests": [
+    {
+      "id": "send",
+      "url": "/lab-contact",
+      "method": "POST",
+      "response": { "kind": "json", "status": 500, "body": {} }
+    }
+  ],
+  "steps": [
+    { "op": "fill", "selector": "[name=message]", "value": "Hello from a test" },
+    { "op": "click", "selector": "form button" },
+    { "op": "hold", "id": "send" },
+    { "op": "release", "id": "send" }
+  ],
+  "expect": { "failedSave": "send", "success": "#thanks" }
+}

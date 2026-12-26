@@ -1,5 +1,5 @@
 import { cleanText } from "@frontend-chaos/network";
-import { errorLines, isEmptyState } from "./notice.js";
+import { errorLines, isEmptyState } from "@frontend-chaos/ui";
 import type { ScanInput } from "@frontend-chaos/core";
 import type { JSHandle, Page, Request, Response } from "playwright";
 

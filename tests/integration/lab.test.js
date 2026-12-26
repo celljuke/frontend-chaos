@@ -25,6 +25,7 @@ test("all lab examples demonstrate a failure and the same user check after repai
     "dialog",
     "virtual",
     "chat",
+    "contact",
   ]) {
     for (const version of ["broken", "fixed"]) {
       const url = server.origin + "/lab/" + demo + "/" + version;

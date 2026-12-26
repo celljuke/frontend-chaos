@@ -103,7 +103,7 @@ After the fix, `verify` repeats the same checks. You can also [check the result 
 | Network | Slow, failed and out-of-order responses, retries, interrupted streams |
 | Layout | Phone to desktop widths, long text, right-to-left text, large fonts |
 | Controls | Covered, clipped or unreachable buttons, keyboard focus |
-| Saving | Double clicks that send a request twice, with fake responses so no real data changes |
+| Saving | A “Thanks” after the request failed, lost form text, dead retry buttons, double clicks that send twice. Responses are fake, so no real data changes |
 
 Scans cover layout, controls and failed page data. Saving and response order need a short [scenario](https://github.com/celljuke/frontend-chaos/blob/main/docs/scenarios.md), which your agent can write. Failures can be exported as Playwright tests.
 

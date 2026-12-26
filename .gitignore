@@ -6,3 +6,5 @@ test-results/
 dist/
 coverage/
 *.tsbuildinfo
+benchmark/run.json
+benchmark/fresh-run.json

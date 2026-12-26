@@ -125,4 +125,6 @@ Scans cover layout, controls and failed page data. `verify` also tries simple fo
 
 Found a bug or a wrong result? [Open an issue](https://github.com/celljuke/frontend-chaos/issues). To work on the code, read [Contributing](https://github.com/celljuke/frontend-chaos/blob/main/CONTRIBUTING.md).
 
+Every check is free and stays free. A paid plan for teams is planned. See [Pricing](https://github.com/celljuke/frontend-chaos/blob/main/docs/pricing.md).
+
 Licensed under [MIT](https://github.com/celljuke/frontend-chaos/blob/main/LICENSE).

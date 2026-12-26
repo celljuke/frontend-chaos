@@ -113,7 +113,7 @@ Scans cover layout, controls and failed page data. `verify` also tries simple fo
 
 - **A pass is not proof that a page has no bugs.** It covers the checks in the report and nothing else.
 - **Use it on local apps with test data.** It only opens addresses on your own machine and blocks requests that would change data. It is not a security sandbox.
-- **It tests in Chromium unless you choose another browser.** Add `--browser=firefox` or `--browser=webkit` to repeat the checks there. Controls inside closed shadow DOM and iframes from other sites are not measured.
+- **It tests in Chromium unless you choose another browser.** Add `--browser=firefox` or `--browser=webkit` to repeat the checks there. Controls inside iframes from other sites are not measured.
 - **It misses bugs.** Our [benchmark](https://github.com/celljuke/frontend-chaos/tree/main/benchmark) has 36 planted bugs and lists the ones we do not catch.
 - **Images can reach your AI provider.** When an agent runs a scan, it receives close-ups of confirmed defects. Emails, card numbers and tokens are masked, but names are not. Set `screenshots: "off"` to keep [all images](https://github.com/celljuke/frontend-chaos/blob/main/docs/screenshots.md) from being taken.
 

@@ -364,6 +364,29 @@ async function localResponse(
   return response;
 }
 
+// Remember closed shadow trees and elements that react to a click. The page
+// itself sees no difference.
+function watchDom() {
+  const w = window as unknown as Record<symbol, unknown>;
+  const closed = new WeakMap<Element, ShadowRoot>(),
+    clicked = new WeakSet<EventTarget>();
+  w[Symbol.for("frontend-chaos.closed-roots")] = closed;
+  w[Symbol.for("frontend-chaos.clicked")] = clicked;
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (init) {
+    const root = attach.call(this, init);
+    if (init.mode === "closed") closed.set(this, root);
+    return root;
+  };
+  const listen = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (
+    this: EventTarget,
+    ...args: Parameters<typeof listen>
+  ) {
+    if (args[0] === "click" && this instanceof Element) clicked.add(this);
+    return listen.apply(this, args);
+  };
+}
 export const createLocalPage = (browser: Browser, config: ProjectConfig) =>
   openPage(browser, config, false);
 // Only the explicit, interactive login command may submit same-origin forms.
@@ -387,6 +410,7 @@ async function openPage(
     serviceWorkers: "block",
     storageState: target.storageState,
   });
+  await page.addInitScript(watchDom);
   observations.set(page, observe(page, target.origin, config.ignoreBlocked));
   readRules.set(page, target.read);
   allowedOrigins.set(page, new Set(target.allowed.keys()));

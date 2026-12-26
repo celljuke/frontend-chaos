@@ -140,6 +140,12 @@ function paintPrivate(find: typeof findPrivate, mode: "add" | "check") {
       at += part.length;
     }
   };
+  const closed = (
+    window as unknown as Record<
+      symbol,
+      WeakMap<Element, ShadowRoot> | undefined
+    >
+  )[Symbol.for("frontend-chaos.closed-roots")];
   for (const root of roots) {
     const blocks = new Map<Element | null, { node?: Text; text: string }[]>();
     let previous: Element | null | undefined;
@@ -149,7 +155,8 @@ function paintPrivate(find: typeof findPrivate, mode: "add" | "check") {
     );
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (node instanceof Element) {
-        if (node.shadowRoot) roots.push(node.shadowRoot);
+        const inner = node.shadowRoot ?? closed?.get(node);
+        if (inner) roots.push(inner);
         if (node.tagName === "BR") previous = undefined;
         continue;
       }

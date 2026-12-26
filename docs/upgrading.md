@@ -2,6 +2,17 @@
 
 Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
 
+## 1.7.0
+
+Run `npx frontend-chaos update` after installing, then restart your agent. The new checks only advise until you add `--strict`.
+
+- **Buttons that change something.** `verify` presses buttons such as “Delete” and refuses their request. The page must show a message and take back what it changed. Nothing reaches your server. See [Buttons that change something](verify.md#buttons-that-change-something).
+- **Forms in dialogs.** A form that opens after a click is now tested like any other form.
+- **Empty while loading.** `verify` holds the data and reports a page that says there is nothing to show before the answer arrives.
+- **Mouse only.** `verify` reports something that reacts to a click but cannot be reached with the keyboard.
+- **Closed web components.** Their controls are measured too. `scan` can report a confirmed defect there and exit with 1.
+- **Longer runs.** Each button that changes something opens the page at least one more time, up to six buttons on a page. Use `--no-clicks` to turn them off.
+
 ## 1.6.0
 
 Run `npx frontend-chaos update` after installing, then restart your agent. A change that passed `verify` in 1.5.0 still passes. The new checks only advise until you add `--strict`.

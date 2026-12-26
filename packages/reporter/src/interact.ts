@@ -26,8 +26,10 @@ export type Visit = {
   loading?: string;
   errorMarker?: string;
   timeoutMs: number;
+  // Pressed after the page has loaded, for a form that a button opens.
+  opener?: string;
 };
-const busy = '[aria-busy="true"],[role="progressbar"]';
+export const busy = '[aria-busy="true"],[role="progressbar"]';
 export const pause = (ms: number) =>
   new Promise((done) => setTimeout(done, ms));
 // Open the page and wait until it has its data. Undefined means it did not load.
@@ -62,6 +64,10 @@ export async function open(
       .first()
       .waitFor({ state: "hidden", timeout: 3000 })
       .catch(() => {});
+    if (visit.opener) {
+      await page.locator(visit.opener).click({ timeout: 2000 });
+      await pause(400);
+    }
     if (named) await page.evaluate(measureControls);
     return page;
   } catch {
@@ -71,15 +77,18 @@ export async function open(
 export const text = (page: Page, visit: Visit) =>
   page.evaluate(pageText, visit.loading ?? busy);
 
-type Control = { selector: string; name: string };
-// Controls whose role or name says that they show more, not that they change
-// something. Links are left out because they lead to another page.
-function openers(): Control[] {
+export type Control = { selector: string; name: string; label?: string };
+// Controls whose role or name says that they show more, or those that say they
+// change something. Links are left out because they lead to another page.
+export function openers(kind: "reads" | "actions" | void): Control[] {
   const names = (window as unknown as Record<symbol, (e: Element) => string>)[
     Symbol.for("frontend-chaos.control-name")
   ];
   const more =
     /^(?:load|show|view|see|fetch) (?:more|all|older|newer|earlier|next|previous|details?|comments?|replies|history)\b|^(?:next|previous) (?:page|day|week|month|year)$|^(?:more|older|newer|next|details)$/i;
+  const changes =
+    /^\W*(?:new|add|create|edit|rename|invite|write|compose|report|reply|delete|remove|cancel|archive|approve|reject|decline|accept|confirm|publish|save|send|assign|mark|resolve)\b(?!.*\b(?:account|payment|pay|card)\b)/i;
+  const actions = kind === "actions";
   const never =
     /\b(?:log ?out|sign ?out|delete|remove|cancel|pay|buy|send|submit|save)\b/i;
   const found: Control[] = [];
@@ -89,8 +98,9 @@ function openers(): Control[] {
   for (const e of all) {
     const label = (e.getAttribute("aria-label") ?? e.innerText ?? "").trim();
     const role = e.getAttribute("role");
-    const wanted =
-      e.localName === "summary"
+    const wanted = actions
+      ? (e.localName === "button" || role === "button") && changes.test(label)
+      : e.localName === "summary"
         ? !e.parentElement?.matches("details[open]")
         : role === "tab"
           ? e.getAttribute("aria-selected") !== "true"
@@ -98,9 +108,10 @@ function openers(): Control[] {
             (e.getAttribute("aria-expanded") === "false" || more.test(label));
     if (
       !wanted ||
-      never.test(label) ||
+      (!actions && never.test(label)) ||
       e.matches(':disabled,[aria-disabled="true"],a[href]') ||
-      (e.closest("form") && e.matches('button:not([type="button"])')) ||
+      (e.closest("form") &&
+        (actions || e.matches('button:not([type="button"])'))) ||
       !e.getClientRects().length ||
       !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
     )
@@ -117,6 +128,8 @@ function openers(): Control[] {
     found.push({
       selector: ["body", ...parts].join(" > "),
       name: names?.(e) ?? "Control",
+      // Used to tell buttons apart. It is never printed.
+      label: label.replace(/\d+/g, "#"),
     });
   }
   return found.slice(0, 12);
@@ -179,7 +192,7 @@ export async function discoverClicks(
   try {
     // What the page asks for again by itself does not belong to a click.
     await pause(500);
-    const controls = await page.evaluate(openers);
+    const controls = await page.evaluate(openers, "reads" as const);
     const path = new URL(page.url()).pathname;
     for (const control of controls) {
       for (const r of fresh) known.add(identity(r));
@@ -527,23 +540,60 @@ export async function findForms(
   const page = await open(browser, project, visit);
   if (!page) return [];
   try {
-    await page.evaluate(measureControls);
-    return await page.evaluate(simpleForms, fieldList);
+    return await formsOn(page);
   } catch {
     return [];
   } finally {
     await page.close().catch(() => {});
   }
 }
+export async function formsOn(page: Page) {
+  await page.evaluate(measureControls);
+  return page.evaluate(simpleForms, fieldList);
+}
 const telemetry =
   /\/(?:track(?:ing)?|analytics|telemetry|metrics|events?|logs?|collect|beacon|vitals)(?:\/|$)/i;
-const saveReasons: Record<SaveProblem, string> = {
+export const saveReasons: Record<SaveProblem, string> = {
   "false-success": "The page showed a success message after the save failed",
   "no-error": "The save failed and the page showed no error message",
   "still-loading": "The save failed and the page kept loading",
   "lost-text": "The save failed and what the user entered was gone",
   "dead-retry": "The retry button did not send the request again",
 };
+// A request of the app that would change data.
+export function isWrite(r: Request, project: ProjectConfig) {
+  const origin = new URL(project.origin).origin,
+    url = new URL(r.url());
+  return (
+    !isRead(r, project.postReads) &&
+    ["fetch", "xhr"].includes(r.resourceType()) &&
+    (url.origin === origin ||
+      (project.allowOrigins ?? []).some(
+        (v) => new URL(v).origin === url.origin,
+      )) &&
+    !telemetry.test(url.pathname) &&
+    impactOf(
+      {
+        url: r.url(),
+        method: r.method(),
+        type: r.resourceType(),
+        headers: r.headers(),
+      },
+      "write",
+      origin,
+      project.ignoreBlocked,
+    ) !== "note"
+  );
+}
+// Wait until the page sends something. False when it never does.
+export async function arrived(
+  state: { writes: unknown[]; left: boolean },
+  tenths = 30,
+) {
+  for (let i = 0; i < tenths && !state.writes.length && !state.left; i++)
+    await pause(100);
+  return state.writes.length > 0;
+}
 // The body is undefined when the browser does not show it, as with a file.
 type Sent = { url: string; body: string | null | undefined };
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -593,10 +643,6 @@ export async function checkForm(
   silent?: boolean;
 }> {
   const origin = new URL(project.origin).origin;
-  const allowed = [
-    origin,
-    ...(project.allowOrigins ?? []).map((v) => new URL(v).origin),
-  ];
   // What the last run sent. It stays in memory and is never reported.
   let requests: Sent[] = [];
   async function run<T>(
@@ -637,24 +683,7 @@ export async function checkForm(
             });
           return signedOut(route).catch(() => {});
         }
-        if (
-          isRead(r, project.postReads) ||
-          !["fetch", "xhr"].includes(r.resourceType()) ||
-          !allowed.includes(url.origin) ||
-          telemetry.test(url.pathname) ||
-          impactOf(
-            {
-              url: r.url(),
-              method: r.method(),
-              type: r.resourceType(),
-              headers: r.headers(),
-            },
-            "write",
-            origin,
-            project.ignoreBlocked,
-          ) === "note"
-        )
-          return route.fallback();
+        if (!isWrite(r, project)) return route.fallback();
         state.writes.push({
           key: r.method() + " " + url.pathname,
           at: Date.now(),
@@ -685,11 +714,6 @@ export async function checkForm(
     scope + "css=" + fieldList + " >> nth=" + f.index;
   const button = (page: Page) =>
     page.locator(scope + "css=" + form.submit).filter({ visible: true });
-  const arrived = async (state: { writes: unknown[]; left: boolean }) => {
-    for (let i = 0; i < 30 && !state.writes.length && !state.left; i++)
-      await pause(100);
-    return state.writes.length > 0;
-  };
   const refuse = (route: Route) =>
     pause(100).then(() =>
       route.fulfill({ status: 500, json: { error: "Temporary test outage" } }),

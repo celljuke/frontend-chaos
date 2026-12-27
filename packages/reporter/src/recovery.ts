@@ -261,6 +261,110 @@ export function matchRead(
     return;
   }
 }
+type PeerRead = NonNullable<ReturnType<typeof peerReads.get>>;
+// Get the real answer for a tRPC batch and put errors in some places of it.
+async function failSome(
+  route: Route,
+  read: PeerRead,
+  count: number,
+  places: number[],
+  status: number,
+) {
+  const url = new URL(route.request().url());
+  const all = await read(route, url);
+  if (!Array.isArray(all) || all.length !== count) throw Error();
+  const wrapped = all.some(
+    (r) =>
+      r?.result?.data &&
+      typeof r.result.data === "object" &&
+      "json" in r.result.data,
+  );
+  const names = url.pathname.split("/").at(-1)!.split(",");
+  for (const place of places) {
+    const error = {
+      message: "Temporary test outage",
+      code: -32603,
+      data: {
+        code: "INTERNAL_SERVER_ERROR",
+        httpStatus: status,
+        path: names[place],
+      },
+    };
+    all[place] = { error: wrapped ? { json: error } : error };
+  }
+  return all;
+}
+// Fail several reads for good in one load, and return the error messages that
+// the page shows then. It cannot say which read leads to which message.
+export async function failTogether(
+  page: Page,
+  origin: string,
+  inputs: ScanInput[],
+  open: () => Promise<boolean>,
+  usual: PageText,
+): Promise<{ line: string; announced?: boolean }[]> {
+  const times: number[] = [];
+  await page.route("**/*", async (route) => {
+    const req = route.request();
+    if (
+      !["GET", "POST"].includes(req.method()) ||
+      !["xhr", "fetch"].includes(req.resourceType())
+    )
+      return route.fallback();
+    const url = new URL(req.url());
+    const body = req.method() === "POST" ? req.postData() : undefined;
+    const found = inputs.flatMap(
+      (input) => matchRead(url, origin, input, body) ?? [],
+    );
+    if (!found.length) return route.fallback();
+    times.push(performance.now());
+    const read = peerReads.get(page);
+    const count =
+      "count" in found[0] && typeof found[0].count === "number"
+        ? found[0].count
+        : 1;
+    const answers =
+      read && count > 1
+        ? await failSome(
+            route,
+            read,
+            count,
+            found.map((f) => f.index),
+            503,
+          ).catch(() => undefined)
+        : undefined;
+    if (page.isClosed()) return;
+    await route
+      .fulfill(
+        answers
+          ? { status: 207, json: answers }
+          : { status: 503, json: { error: "Temporary test outage" } },
+      )
+      .catch(() => {});
+  });
+  if (!(await open())) return [];
+  const start = performance.now();
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const now = performance.now();
+    if (now - start > 30000) break;
+    const gap = times.length > 1 ? times.at(-1)! - times.at(-2)! : 0;
+    if (now - (times.at(-1) ?? start) >= Math.max(6000, 2 * gap + 1500)) break;
+  }
+  const known = new Set([...usual.lines, ...(usual.varying ?? [])].map(same));
+  const fresh = (lines: string[]) => lines.filter((l) => !known.has(same(l)));
+  const text = await page.evaluate(noticeLines);
+  const found = [];
+  for (const line of errorLines(fresh(text.errors), fresh(text.empty)).slice(
+    0,
+    5,
+  ))
+    found.push({
+      line: cleanText(line),
+      announced: await page.evaluate(isAnnounced, [line]),
+    });
+  return found;
+}
 export async function watchRead(
   page: Page,
   origin: string,
@@ -438,25 +542,7 @@ export async function watchRead(
     const read = peerReads.get(page);
     if (!input.trpc || !item.count || item.count < 2 || !read) return;
     try {
-      const all = await read(route, new URL(route.request().url()));
-      if (!Array.isArray(all) || all.length !== item.count) throw Error();
-      const wrapped = all.some(
-        (r) =>
-          r?.result?.data &&
-          typeof r.result.data === "object" &&
-          "json" in r.result.data,
-      );
-      const error = {
-        message: "Temporary test outage",
-        code: -32603,
-        data: {
-          code: "INTERNAL_SERVER_ERROR",
-          httpStatus: status,
-          path: input.trpc,
-        },
-      };
-      all[item.index] = { error: wrapped ? { json: error } : error };
-      return all;
+      return await failSome(route, read, item.count, [item.index], status);
     } catch {
       // A streamed or encoded answer cannot be changed in one place.
       together = Math.max(together, item.count - 1);
@@ -543,7 +629,8 @@ export async function watchRead(
           return reply?.data != null && !reply?.errors?.length;
         }
         const result = (Array.isArray(body) ? body[item.index] : body)?.result;
-        return !!result && Object.hasOwn(result, "data");
+        // A procedure that returns nothing has no data.
+        return !!result && typeof result === "object";
       },
       { timeout: input.timeoutMs ?? 15000 },
     )

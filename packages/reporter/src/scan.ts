@@ -20,6 +20,7 @@ import {
 import {
   compareLoads,
   commonText,
+  failTogether,
   busySelector,
   pageText,
   watchRead,
@@ -799,6 +800,35 @@ export async function normalPage(
   };
   const [a, b] = await Promise.all([load(), load()]);
   return a ? commonText(a, b) : b;
+}
+// The error messages that show when all of these reads fail.
+export async function messagesOf(
+  browser: Browser,
+  project: ProjectConfig,
+  input: ScanInput,
+  reads: Partial<ScanInput>[],
+  usual?: PageText,
+) {
+  if (!usual) return [];
+  const page = await createLocalPage(browser, project);
+  try {
+    page.setDefaultTimeout(input.timeoutMs ?? 15000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const url = new URL(input.path, project.origin);
+    const found = await failTogether(
+      page,
+      url.origin,
+      reads.map((r) => ({ path: input.path, ...r })),
+      async () => !!(await page.goto(url.href, { waitUntil: "load" }))?.ok(),
+      usual,
+    );
+    return found.map((f) => ({
+      ...f,
+      line: hidePrivate(f.line).slice(0, 120),
+    }));
+  } finally {
+    await page.close().catch(() => {});
+  }
 }
 // One normal load at the same size.
 async function normalLoad(

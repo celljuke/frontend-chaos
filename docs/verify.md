@@ -25,7 +25,7 @@ npx frontend-chaos verify --base=main   # choose what to compare with
 npx frontend-chaos verify verify-ID     # repeat the same checks after a fix
 ```
 
-**Pages that you name are added** to the changed pages that `verify` finds. With `--auth`, the saved session is used for all of them. Use `--only` to check just the ones you name. The report then says which changed pages were left out.
+**Pages that you name are added** to the changed pages that `verify` finds. With `--auth`, the saved session is used for the others too. A page where nothing proves the sign-in is checked without it, and the report says so. Use `--only` to check just the ones you name. The report then says which changed pages were left out.
 
 **An app in a larger repository.** Set its folder in the project config, and run `verify` from the root. Changes to other packages that the app imports lead to its pages too.
 
@@ -33,7 +33,7 @@ npx frontend-chaos verify verify-ID     # repeat the same checks after a fix
 export default { origin: "http://localhost:3000", app: "apps/web" }
 ```
 
-**A page with many requests.** `verify` tests eight per page, starting with the ones that fill the content of this page. The report names the rest. Use `--max-reads=20` to test more.
+**A page with many requests.** `verify` tests eight per page, starting with the ones that fill the content of this page. The report names the rest. They fail together once, to find error messages that a screen reader does not announce. Use `--max-reads=20` to test more.
 
 **When a request fails**, the page must try again or show an error message. The request fails until the page stops trying again. Endless loading or a blank page is then a FAIL. An empty state such as “No failed logins” is not an error message. A page that loses its data and shows no message is a FAIL too, if `verify` could tell which part of the page needs the data. Otherwise the result is INCOMPLETE. Use `--error-marker=SELECTOR` when the message is not recognized, and `--optional-read=/api/badge` for requests users do not need to know about.
 

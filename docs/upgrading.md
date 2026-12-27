@@ -10,9 +10,9 @@ Run `npx frontend-chaos update` after installing, then restart your agent.
 - **Buttons on top of a row link.** A small button on an empty part of a link that fills the row is no longer reported. A button that covers the text of the link still is, and the report says so.
 - **tRPC batches.** When a page sends many reads as one request, only the tested read fails. Before, all of them failed, so the report could name the wrong one. Streamed batches still fail as a whole.
 - **Missing error messages.** The result no longer changes from run to run when other text on the page changes by itself, or when only a counter such as “0 of 0” is new.
-- **Sign-in.** `verify /orders --auth` now uses the saved session for the other changed pages as well. Add `--only` to check just the pages you name.
+- **Sign-in.** `verify /orders --auth` now uses the saved session for the other changed pages as well. Public pages are still checked without it. Add `--only` to check just the pages you name.
 - **Which requests are tested.** If a page makes more requests than `--max-reads` allows, `verify` tests the page's own requests before the ones that other pages make too. The rest are now one line in the report. This can bring up problems that earlier versions missed.
-- **Faster.** `verify` runs several checks at the same time, more on a computer with more cores. A doubtful result for a request is repeated alone before it counts. `timing.json` in the result folder shows where the time went.
+- **Faster.** `verify` runs several checks at the same time, more on a computer with more cores. A doubtful result for a request is repeated with little else running. `timing.json` in the result folder shows where the time went.
 - **Clearer reports.** The report says when a page shows an empty state instead of an error. Requests that lead to the same error message count as one screen reader problem, and the message is quoted unless `pageText` is `"off"`.
 - **`--base=HEAD^`** and similar names now work. Wrong options are explained in words.
 

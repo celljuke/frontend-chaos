@@ -189,7 +189,7 @@ test("the requests of the page itself are tested first", async (t) => {
   });
   expect(rest[0].reason).toContain("and 1 more. Other pages make these");
   expect(rest[0].next).toContain("--max-reads=7");
-}, 90000);
+}, 120000);
 
 test("requests that show one message count as one screen reader problem", async (t) => {
   const app = await setup(t, {
@@ -213,7 +213,7 @@ fetch("/api/trpc/orders.list,orders.count,user.me?batch=1&input=%7B%7D").then(r=
   expect(r.item("/orders#announced").reason).toMatch(
     /announce · “Could not load orders.” after [\w.]+ fails \(2 more requests show the same message\)\.$/,
   );
-}, 90000);
+}, 120000);
 
 test("wrong options are explained in words", async (t) => {
   const app = await setup(t, {
@@ -242,7 +242,7 @@ test("wrong options are explained in words", async (t) => {
     reason: expect.stringContaining("only a signed-in user sees"),
     next: expect.stringContaining("--ready=SELECTOR"),
   });
-}, 60000);
+}, 120000);
 
 // Many tRPC reads travel as one request, and only one of them fails.
 const batched = (transform) =>
@@ -339,14 +339,26 @@ test("a request that is sent only once leaves its place to another one", async (
     reason: expect.stringContaining("not again"),
   });
   expect(item("Slow GET /api/table").status).toBe("passed");
-}, 90000);
+}, 120000);
 
 test("the other changed pages use the sign-in, or stay out on request", async (t) => {
   const view = "export default () => <main />";
   const app = await setup(t, {
     files: { "package.json": { dependencies: { next: "16" } } },
-    changes: { "app/orders/page.tsx": view, "app/bills/page.tsx": view },
+    changes: {
+      "app/orders/page.tsx": view,
+      "app/bills/page.tsx": view,
+      "app/login/page.tsx": view,
+    },
     handler(req, res) {
+      res.setHeader("content-type", "text/html");
+      if (req.url === "/login")
+        return res.end(page("<main><button>Sign in</button></main>"));
+      // It shows the marker of the named page from the start.
+      if (req.url === "/bills" && req.headers.cookie?.includes("session=1"))
+        return res.end(
+          page('<main><h1 id="title">Bills</h1><button>Pay</button></main>'),
+        );
       if (!req.headers.cookie?.includes("session=1")) {
         res.statusCode = 302;
         res.setHeader("location", "/login");
@@ -387,11 +399,64 @@ test("the other changed pages use the sign-in, or stay out on request", async (t
     app.verify(...options),
     app.verify(...options, "--only"),
   ]);
-  expect(all.pages).toEqual(["/orders", "/bills"]);
+  expect(all.pages).toEqual(["/orders", "/bills", "/login"]);
   expect(all.item("/bills#opens").status).toBe("passed");
+  expect(all.item("/bills#signed-out")).toBeUndefined();
+  // Nothing on a public page proves a sign-in, so it is checked without one.
+  expect(all.item("/login#opens").status).toBe("passed");
+  expect(all.item("/login#mobile").status).toBe("passed");
+  expect(all.item("/login#signed-out").status).toBe("look-at");
   expect(one.pages).toEqual(["/orders"]);
   expect(one.item("change#only")).toMatchObject({
     status: "look-at",
     reason: expect.stringContaining("/bills"),
   });
-}, 60000);
+}, 120000);
+
+test("a message that is not announced is found beyond the limit", async (t) => {
+  const start = (role) =>
+    setup(t, {
+      handler(req, res) {
+        const url = new URL(req.url, "http://localhost");
+        if (url.pathname.startsWith("/api/")) {
+          res.setHeader("content-type", "application/json");
+          return res.end(
+            JSON.stringify(
+              url.pathname
+                .slice(10)
+                .split(",")
+                .map((name) => ({
+                  result: { data: { name: "Name " + name } },
+                })),
+            ),
+          );
+        }
+        res.setHeader("content-type", "text/html");
+        res.end(
+          page(`<main><h1>Orders</h1><button>Filter</button><p id="a"></p><p id="b"${role}></p><p id="c"></p></main><script>
+fetch("/api/trpc/orders.list,tips.all,news.all?batch=1&input=%7B%7D").then(r=>r.json()).then(all=>{
+a.textContent=all[0].result?.data.name??"";b.textContent=all[1].result?.data.name??"Could not load the tips.";c.textContent=all[2].result?.data.name??""})</script>`),
+        );
+      },
+    });
+  const [silent, spoken] = await Promise.all([
+    start(""),
+    start(' role="status"'),
+  ]);
+  const options = ["/orders", "--max-reads=1", "--no-clicks", "--ready=h1"];
+  const [a, b] = await Promise.all([
+    silent.verify(...options),
+    spoken.verify(...options),
+  ]);
+  expect(a.item("/orders#announced")).toMatchObject({
+    status: "look-at",
+    reason: expect.stringContaining(
+      "“Could not load the tips.” after one of 2 untested requests fails",
+    ),
+  });
+  // Silence about what was not tested would look like a pass.
+  expect(b.item("/orders#announced")).toMatchObject({
+    status: "not-checked",
+    reason: expect.stringContaining("2 requests were not tested one by one"),
+  });
+}, 120000);

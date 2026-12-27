@@ -298,6 +298,8 @@ export async function discover(
     timeoutMs: number;
     // Only this many requests get tested, so the page's own ones come first.
     limit?: number;
+    // Selectors that proved the sign-in on another page.
+    markers?: string[];
     // Another page, to tell those apart from what every page asks for.
     other?: string;
     // Requests that an earlier result covers stay covered.
@@ -323,6 +325,10 @@ export async function discover(
         // The marker must also be visible on the narrow check.
         await first.page.setViewportSize({ width: 375, height: 800 });
         ready = await visibleOne(first.page, fresh);
+      }
+      if (!ready && input.markers?.length) {
+        await first.page.setViewportSize({ width: 375, height: 800 });
+        ready = await visibleOne(first.page, input.markers);
       }
     }
     // Query values that differ between two loads cannot identify a request.

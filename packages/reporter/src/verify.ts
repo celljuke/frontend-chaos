@@ -24,7 +24,7 @@ import {
 } from "./change.js";
 import { checkPath } from "./check-path.js";
 import { checklistFile, isApproved, readChecklist } from "./checklist.js";
-import { discover, type Read } from "./discover.js";
+import { discover, type Discovery, type Read } from "./discover.js";
 import {
   checkClick,
   checkForm,
@@ -42,6 +42,7 @@ import { configFile, type ProjectConfig } from "./project.js";
 import { atOnce, Queue, type Group } from "./queue.js";
 import {
   closeups,
+  messagesOf,
   normalPage,
   scan,
   scanProject,
@@ -297,26 +298,37 @@ export async function verifyChange(
   const loaded = new Set<string>();
   const authPages: string[] = [];
 
-  for (const page of plan.pages) {
+  // A marker that a named page shows after sign-in may be on other pages too.
+  const markers = [
+    ...new Set(input.pages.flatMap((p) => (p.auth && p.ready) || [])),
+  ];
+  for (let page of plan.pages) {
     const base = { source: "built-in" as const, page: page.path };
     const id = (name: string) => page.path + "#" + name;
     const opens = "Opens without errors";
-    if (page.auth) authPages.push(page.path.split("?")[0]);
-    let project: ProjectConfig, seen;
-    try {
-      project = await scanProject(config, {
+    const missed = (reason: string, next?: string) =>
+      add({
+        ...base,
+        id: id("opens"),
+        title: opens,
+        status: "not-checked",
+        reason,
+        next,
+      });
+    const look = async (auth?: boolean) => {
+      const project = await scanProject(config, {
         path: page.path,
-        auth: page.auth,
+        auth,
         ready: page.ready ?? "body",
       });
-      const target = project;
-      seen = await timed(page.path + " · opening", () =>
-        discover(browser, target, {
+      const seen = await timed(page.path + " · opening", () =>
+        discover(browser, project, {
           path: page.path,
           ready: page.ready,
           loading: page.loading,
           timeoutMs: input.timeoutMs,
           limit: input.maxReads,
+          markers: auth ? markers : [],
           other: [
             ...(config.startPath ? [config.startPath] : []),
             "/",
@@ -326,24 +338,35 @@ export async function verifyChange(
             !!before?.items.some((i) => i.id === id("failed-" + read.id)),
         }),
       );
+      return { project, seen };
+    };
+    let project: ProjectConfig, seen: Discovery;
+    try {
+      ({ project, seen } = await look(page.auth));
+      // A page that nobody asked to sign in for can be public.
+      if (page.auth && !page.named && (seen.problem || !seen.ready)) {
+        const open = await look();
+        if (!open.seen.problem) {
+          ({ project, seen } = open);
+          page = { ...page, auth: undefined };
+          add({
+            ...base,
+            id: id("signed-out"),
+            title: "Checked without the sign-in",
+            status: "look-at",
+            reason:
+              "Nothing on the page was found that only a signed-in user sees",
+            next: "If it needs the sign-in, name it with --auth and --ready=SELECTOR.",
+          });
+        }
+      }
     } catch (error) {
-      add({
-        ...base,
-        id: id("opens"),
-        title: opens,
-        status: "not-checked",
-        reason: problemOf(error, "Could not open it."),
-      });
+      missed(problemOf(error, "Could not open it."));
       continue;
     }
+    if (page.auth) authPages.push(page.path.split("?")[0]);
     if (seen.problem) {
-      add({
-        ...base,
-        id: id("opens"),
-        title: opens,
-        status: "not-checked",
-        reason: seen.problem,
-      });
+      missed(seen.problem);
       continue;
     }
     checked++;
@@ -365,14 +388,10 @@ export async function verifyChange(
       seen.ready ??
       (project.storageState || page.auth ? undefined : page.ready);
     if (!ready && (project.storageState || page.auth)) {
-      add({
-        ...base,
-        id: id("opens"),
-        title: opens,
-        status: "not-checked",
-        reason: "Nothing on the page was found that only a signed-in user sees",
-        next: "Add --ready=SELECTOR with something that only shows after sign-in, such as the title of the page.",
-      });
+      missed(
+        "Nothing on the page was found that only a signed-in user sees",
+        "Add --ready=SELECTOR with something that only shows after sign-in, such as the title of the page.",
+      );
       continue;
     }
     const common = {
@@ -383,6 +402,11 @@ export async function verifyChange(
     };
     // Every failed request is compared with the same normal page.
     let normal: ReturnType<typeof normalPage> | undefined;
+    const usual = () =>
+      (normal ??= normalPage(browser, project, {
+        ...common,
+        loading: page.loading,
+      }));
     const run = (extra: object) =>
       scan(
         browser,
@@ -399,11 +423,7 @@ export async function verifyChange(
                 check: page.path + " · " + event.check,
                 attempt: event.attempt,
               }),
-        () =>
-          (normal ??= normalPage(browser, project, {
-            ...common,
-            loading: page.loading,
-          })),
+        usual,
       );
     try {
       await timed(page.path + " · layout", async () =>
@@ -462,20 +482,71 @@ export async function verifyChange(
       );
     };
     reads.slice().forEach(test);
+    // Every untested request fails at once, to see which messages they lead to.
+    // The ones that other pages make too can take the whole page down.
+    if (input.accessibility)
+      for (const group of [
+        spare.filter((r) => !r.shared),
+        spare.filter((r) => r.shared),
+      ])
+        if (group.length)
+          tasks.add(() =>
+            timed(page.path + " · messages of untested requests", async () => {
+              const found = await messagesOf(
+                browser,
+                project,
+                { ...common, loading: page.loading },
+                group.map((r) => r.input),
+                await usual(),
+              ).catch(() => []);
+              for (const { line, announced } of found)
+                listen(
+                  group.length === 1
+                    ? group[0].label
+                    : "one of " + group.length + " untested requests",
+                  config.pageText === "off" ? undefined : line,
+                )(announced);
+            }),
+          );
     await tasks.done();
-    // Anything doubtful gets the browser to itself before it counts.
-    for (const read of reads)
-      if (results.get(read)!.doubtful)
-        await timed(page.path + " · " + read.label + " · again", async () =>
-          results.set(
-            read,
-            await readChecks(
+    // Repeat what is doubtful with little else running next to it.
+    const repeat = async (list: Read[]) => {
+      const queue = new Queue(2);
+      for (const read of list)
+        queue.add(() =>
+          timed(page.path + " · " + read.label + " · again", async () =>
+            results.set(
               read,
-              !read.batch || leaders.get(read.batch) === read,
-              results.get(read),
+              await readChecks(
+                read,
+                !read.batch || leaders.get(read.batch) === read,
+                results.get(read),
+              ),
             ),
           ),
         );
+      await queue.done();
+    };
+    const doubtful = reads.filter((r) => results.get(r)!.doubtful);
+    const failing = (r: Read) =>
+      [results.get(r)!.slow, results.get(r)!.failed].some(
+        (j) => j?.status === "broke",
+      );
+    const open = (r: Read) => {
+      const { problem, unsent, slow, failed } = results.get(r)!;
+      return (
+        !!problem ||
+        (!unsent &&
+          [slow, failed].filter((j) => j?.status === "not-checked").length)
+      );
+    };
+    const unfinished = doubtful.filter((r) => !failing(r));
+    const sample = unfinished.slice(0, 2);
+    const earlier = sample.map(open);
+    await repeat([...doubtful.filter(failing), ...sample]);
+    // If a second try helps none of them, it was not the load on the computer.
+    if (sample.some((r, i) => Number(open(r)) < Number(earlier[i])))
+      await repeat(unfinished.slice(2));
     for (const read of reads) {
       const { slow } = results.get(read)!;
       if (slow) slowOf.set(read, slow);
@@ -507,7 +578,25 @@ export async function verifyChange(
         next:
           "Run again with --max-reads=" + Math.min(40, seen.reads.length) + ".",
       });
-    if (input.accessibility && (heard.silent.size || heard.spoken))
+    if (input.accessibility && rest.length && !heard.silent.size)
+      add({
+        ...base,
+        id: id("announced"),
+        title: "Screen readers are told about errors",
+        status: "not-checked",
+        reason:
+          (heard.spoken
+            ? "The messages that were seen are announced"
+            : "No error message was seen") +
+          ", but " +
+          rest.length +
+          (rest.length === 1
+            ? " request was not tested"
+            : " requests were not tested one by one"),
+        next:
+          "Run again with --max-reads=" + Math.min(40, seen.reads.length) + ".",
+      });
+    else if (input.accessibility && (heard.silent.size || heard.spoken))
       report(
         "announced",
         "Screen readers are told about errors",

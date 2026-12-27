@@ -145,6 +145,9 @@ test("a button on an empty part of a row link is fine, and on its text it is not
     await row("Order one", "right:-16px"),
   ])
     expect(found.problems[0]).toMatchObject({ peer: true, confidence: "high" });
+  expect(
+    (await row("Order one", "left:0;right:auto;top:0")).problems[0].coversText,
+  ).toBe(true);
 }, 30000);
 
 // The shell asks for many things. The list of the page itself comes last.
@@ -196,7 +199,7 @@ test("requests that show one message count as one screen reader problem", async 
         res.setHeader("content-type", "text/html");
         return res.end(
           page(`<main><h1>Orders</h1><button>Filter</button><div id="slot"><p aria-busy="true">Loading</p></div></main><script>
-fetch("/api/trpc/orders.list,orders.count,user.me?batch=1&input=%7B%7D").then(r=>{if(!r.ok)throw 1;return r.json()}).then(()=>{slot.innerHTML='<ul id="orders"><li>One order</li></ul>'}).catch(()=>{slot.innerHTML="<p>Could not load orders.</p>"})</script>`),
+fetch("/api/trpc/orders.list,orders.count,user.me?batch=1&input=%7B%7D").then(r=>{if(!r.ok)throw 1;return r.json()}).then(all=>{if(all.some(d=>d.error))throw 1;slot.innerHTML='<ul id="orders"><li>One order</li></ul>'}).catch(()=>{slot.innerHTML="<p>Could not load orders.</p>"})</script>`),
         );
       }
       res.setHeader("content-type", "application/json");
@@ -208,7 +211,7 @@ fetch("/api/trpc/orders.list,orders.count,user.me?batch=1&input=%7B%7D").then(r=
   const r = await app.verify("/orders", "--no-clicks", "--strict");
   expect(r.item("/orders#announced")).toMatchObject({ status: "broke" });
   expect(r.item("/orders#announced").reason).toMatch(
-    /announce · [\w.]+ \(2 more requests show the same message\)\.$/,
+    /announce · “Could not load orders.” after [\w.]+ fails \(2 more requests show the same message\)\.$/,
   );
 }, 90000);
 
@@ -238,5 +241,157 @@ test("wrong options are explained in words", async (t) => {
     status: "not-checked",
     reason: expect.stringContaining("only a signed-in user sees"),
     next: expect.stringContaining("--ready=SELECTOR"),
+  });
+}, 60000);
+
+// Many tRPC reads travel as one request, and only one of them fails.
+const batched = (transform) =>
+  page(`<nav id="who"></nav><main><h1>Orders</h1><button>Filter</button><div id="slot"><p aria-busy="true">Loading</p></div><p id="count"></p></main><script>
+const names=["user.me","orders.list","tips.all","tips.all"];
+const inputs=JSON.stringify({0:{a:1},1:{a:1},2:{a:1},3:{a:2}});
+const value=d=>${transform ? "d.json" : "d"};
+fetch("/api/trpc/"+names.join(",")+"?batch=1&input="+encodeURIComponent(inputs)).then(async r=>{const all=await r.json();if(!Array.isArray(all))throw 1;return all}).catch(()=>names.map(()=>({error:{}}))).then(([me,list,tips])=>{
+who.textContent=me.result?value(me.result.data).name:"Unknown visitor";
+if(list.result){slot.innerHTML='<ul id="orders"><li>First order</li><li>Second order</li><li>Third order</li></ul>';count.textContent="1-3 of 3 results"}
+else{slot.innerHTML="";count.textContent="0 of 0"}})</script>`);
+test("one failing read of a batch leaves the others alone", async (t) => {
+  const start = (transform) =>
+    setup(t, {
+      handler(req, res) {
+        const url = new URL(req.url, "http://localhost");
+        if (!url.pathname.startsWith("/api/")) {
+          res.setHeader("content-type", "text/html");
+          return res.end(batched(transform));
+        }
+        const data = { name: "Someone" };
+        res.setHeader("content-type", "application/json");
+        res.end(
+          JSON.stringify(
+            url.pathname
+              .slice(10)
+              .split(",")
+              .map(() => ({
+                result: { data: transform ? { json: data } : data },
+              })),
+          ),
+        );
+      },
+    });
+  const scan = async (app) => {
+    const out = await app.run(
+      "scan",
+      "/orders",
+      "--trpc=orders.list",
+      "--ready=h1",
+      "--profiles=desktop",
+      "--json",
+    );
+    return JSON.parse(out.stdout).rows.find((r) => r.name === "fails-503");
+  };
+  const [plain, wrapped] = await Promise.all([start(false), start(true)]);
+  const rows = await Promise.all([scan(plain), scan(wrapped)]);
+  // "Unknown visitor" would be new text, and the counter is not a message.
+  for (const row of rows)
+    expect(row).toMatchObject({
+      status: "confirmed",
+      failure: { kind: "silent", unclear: false, defect: true },
+    });
+  const r = await plain.verify("/orders", "--no-clicks", "--no-accessibility");
+  expect(r.items.find((i) => i.title === "Failed orders.list").status).toBe(
+    "broke",
+  );
+  expect(r.items.find((i) => i.title === "Failed user.me").status).not.toBe(
+    "broke",
+  );
+  // The same read twice in one batch can be tested as well.
+  expect(r.items.find((i) => i.title === "Failed tips.all").status).toBe(
+    "passed",
+  );
+}, 120000);
+
+test("a request that is sent only once leaves its place to another one", async (t) => {
+  let sent = false;
+  const app = await setup(t, {
+    handler(req, res) {
+      if (req.url.startsWith("/api/")) {
+        if (req.url === "/api/welcome") sent = true;
+        res.setHeader("content-type", "application/json");
+        return res.end('{"name":"Someone"}');
+      }
+      res.setHeader("content-type", "text/html");
+      res.end(
+        page(
+          `<main><h1>Orders</h1><button>Filter</button><p id="a"></p></main><script>${sent ? "" : 'fetch("/api/welcome");'}fetch("/api/table").then(r=>r.json()).then(d=>{a.textContent=d.name})</script>`,
+        ),
+      );
+    },
+  });
+  const r = await app.verify(
+    "/orders",
+    "--max-reads=1",
+    "--no-clicks",
+    "--no-accessibility",
+    "--ready=h1",
+  );
+  const item = (title) => r.items.find((i) => i.title === title);
+  expect(item("Slow and failed GET /api/welcome")).toMatchObject({
+    status: "look-at",
+    reason: expect.stringContaining("not again"),
+  });
+  expect(item("Slow GET /api/table").status).toBe("passed");
+}, 90000);
+
+test("the other changed pages use the sign-in, or stay out on request", async (t) => {
+  const view = "export default () => <main />";
+  const app = await setup(t, {
+    files: { "package.json": { dependencies: { next: "16" } } },
+    changes: { "app/orders/page.tsx": view, "app/bills/page.tsx": view },
+    handler(req, res) {
+      if (!req.headers.cookie?.includes("session=1")) {
+        res.statusCode = 302;
+        res.setHeader("location", "/login");
+        return res.end();
+      }
+      res.setHeader("content-type", "text/html");
+      res.end(
+        page(
+          '<main><button>Filter</button><div id="slot"></div></main><script>fetch("/api/title").then(r=>r.text()).then(()=>{slot.innerHTML=\'<h1 id="title">Private</h1>\'})</script>',
+        ),
+      );
+    },
+  });
+  file(app.dir, ".frontend-chaos/session/state.json", {
+    cookies: [
+      {
+        name: "session",
+        value: "1",
+        domain: "127.0.0.1",
+        path: "/",
+        expires: -1,
+        httpOnly: false,
+        secure: false,
+        sameSite: "Lax",
+      },
+    ],
+    origins: [],
+  });
+  const options = [
+    "/orders",
+    "--auth",
+    "--ready=#title",
+    "--base=HEAD^",
+    "--no-clicks",
+    "--no-accessibility",
+  ];
+  const [all, one] = await Promise.all([
+    app.verify(...options),
+    app.verify(...options, "--only"),
+  ]);
+  expect(all.pages).toEqual(["/orders", "/bills"]);
+  expect(all.item("/bills#opens").status).toBe("passed");
+  expect(one.pages).toEqual(["/orders"]);
+  expect(one.item("change#only")).toMatchObject({
+    status: "look-at",
+    reason: expect.stringContaining("/bills"),
   });
 }, 60000);

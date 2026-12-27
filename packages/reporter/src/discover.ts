@@ -31,6 +31,8 @@ export type Read = {
   >;
   // Another page of the app asks for it too, such as the signed-in user.
   shared?: boolean;
+  // Set when it is sent as one request with others.
+  batch?: string;
 };
 export type Discovery = {
   problem?: string;
@@ -353,6 +355,8 @@ export async function discover(
     for (const request of first.requests)
       for (const read of describeAll(request))
         if (!reads.has(read.id)) {
+          if (read.input.trpc && new URL(request.url()).pathname.includes(","))
+            read.batch = digest(request.url()).slice(0, 8);
           reads.set(read.id, read);
           sources.set(read, request);
         }

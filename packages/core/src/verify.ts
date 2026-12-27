@@ -38,6 +38,8 @@ export const verifyShape = {
   browser: browserName.default("chromium"),
   // Let the checks that are new in 1.6 fail a change. They only advise otherwise.
   strict: z.boolean().default(false),
+  // Leave out other changed pages when pages are named.
+  only: z.boolean().default(false),
   slowMs: z.number().int().min(100).max(8000).default(1500),
   timeoutMs: z.number().int().min(2000).max(30000).default(10000),
 };

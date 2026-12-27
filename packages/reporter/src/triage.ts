@@ -165,7 +165,9 @@ export function triage(rows: Row[], skipped = 0) {
       const title = sidebar
         ? "Sidebar constrains " + target
         : peer
-          ? target + " overlaps " + blocker
+          ? p.coversText
+            ? blocker + " covers text of " + target
+            : target + " overlaps " + blocker
           : family === "interception"
             ? target + " blocked by " + (blocker ?? "an overlay")
             : family === "disabled"
@@ -224,12 +226,14 @@ export function triage(rows: Row[], skipped = 0) {
             "px sidebar leaves " +
             Math.round(sidebar.remaining) +
             "px"
-          : p.receiver
-            ? Math.round(p.geometricCoverage) +
-              "% overlap, " +
-              p.sampledInterception +
-              "% sampled interception"
-            : p.visiblePercent + "% visible";
+          : p.coversText
+            ? "the button hides part of the text"
+            : p.receiver
+              ? Math.round(p.geometricCoverage) +
+                "% overlap, " +
+                p.sampledInterception +
+                "% sampled interception"
+              : p.visiblePercent + "% visible";
         group.examples.unshift(ref);
       } else if (group.examples.length < 3) group.examples.push(ref);
       group.examples.length = Math.min(group.examples.length, 3);

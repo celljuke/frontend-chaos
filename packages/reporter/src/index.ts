@@ -292,6 +292,7 @@ export { campaign } from "./campaign.js";
 export {
   verifyChange,
   planVerify,
+  shortFiles,
   readResult,
   judge,
   exitCode,

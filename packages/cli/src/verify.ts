@@ -10,6 +10,7 @@ import {
   isApproved,
   json,
   planVerify,
+  shortFiles,
   readableVerify,
   readChecklist,
   launchBrowser,
@@ -64,6 +65,7 @@ export async function verify(args: string[]) {
           "json",
           "plan",
           "strict",
+          "only",
           "no-clicks",
           "no-accessibility",
         ].includes(key) &&
@@ -87,6 +89,8 @@ export async function verify(args: string[]) {
     throw Error(
       "Page options need a page, for example verify /orders --ready=SELECTOR.",
     );
+  if (flags.has("only") && !paths.length && !previous && !opt("from"))
+    throw Error("--only needs a page, for example verify /orders --only.");
   let input: VerifyInput;
   if (previous || opt("from")) {
     if (previous && opt("from")) throw Error("Choose one saved plan.");
@@ -115,6 +119,7 @@ export async function verify(args: string[]) {
   if (opt("checklist")) input.checklist = opt("checklist");
   if (opt("max-pages")) input.maxPages = Number(opt("max-pages"));
   if (flags.has("strict")) input.strict = true;
+  if (flags.has("only")) input.only = true;
   if (flags.has("no-clicks")) input.clicks = false;
   if (flags.has("no-accessibility")) input.accessibility = false;
   if (opt("browser")) input.browser = parseBrowser(opt("browser"));
@@ -142,8 +147,8 @@ export async function verify(args: string[]) {
       json({
         origin: config.origin,
         base: change.base,
-        pages: pages.map(({ path, files }) => ({ path, files })),
-        needAddress: dynamic,
+        pages: pages.map(({ path, files }) => shortFiles({ path, files })),
+        needAddress: dynamic.map(shortFiles),
         skipped,
         unmapped,
         ignored,

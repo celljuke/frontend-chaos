@@ -25,6 +25,8 @@ npx frontend-chaos verify --base=main   # choose what to compare with
 npx frontend-chaos verify verify-ID     # repeat the same checks after a fix
 ```
 
+**Pages that you name are added** to the changed pages that `verify` finds. With `--auth`, the saved session is used for all of them. Use `--only` to check just the ones you name. The report then says which changed pages were left out.
+
 **An app in a larger repository.** Set its folder in the project config, and run `verify` from the root. Changes to other packages that the app imports lead to its pages too.
 
 ```ts

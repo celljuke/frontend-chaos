@@ -38,6 +38,7 @@ import {
   checklistText,
   isApproved,
   planVerify,
+  shortFiles,
   proposeChecklist,
   readableVerify,
   readChecklist,
@@ -951,6 +952,7 @@ export async function start() {
           base: args.base ?? saved.base,
           checklist: args.checklist ?? saved.checklist,
           strict: args.strict || saved.strict,
+          only: args.only || saved.only,
           clicks: args.clicks && saved.clicks !== false,
           accessibility: args.accessibility && saved.accessibility !== false,
           browser:
@@ -973,7 +975,13 @@ export async function start() {
       }
       if (plan) {
         const { change, input: _input, ...rest } = planVerify(input, project);
-        return { origin, base: change.base, ...rest };
+        return {
+          origin,
+          base: change.base,
+          ...rest,
+          pages: rest.pages.map(shortFiles),
+          dynamic: rest.dynamic.map(shortFiles),
+        };
       }
       if (
         input.pages.some((p) => p.auth) &&

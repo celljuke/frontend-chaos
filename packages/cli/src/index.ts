@@ -24,7 +24,7 @@ const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const args = process.argv.slice(2);
 const [command, arg, extra] = args.filter((a) => !a.startsWith("--"));
 const usage = `frontend-chaos verify [PATH...] [--base=REF] [--ready=SELECTOR] [--error-marker=SELECTOR] [--loading=SELECTOR] [--auth] [--optional-read=PATH] [--scenario=FILE]
-  [--checklist=FILE] [--max-pages=N] [--max-reads=N] [--strict] [--no-clicks] [--no-accessibility] [--browser=chromium|firefox|webkit] [--from=FILE] [--origin=URL] [--storage-state=FILE] [--plan] [--json] | verify verify-ID
+  [--checklist=FILE] [--max-pages=N] [--max-reads=N] [--only] [--strict] [--no-clicks] [--no-accessibility] [--browser=chromium|firefox|webkit] [--from=FILE] [--origin=URL] [--storage-state=FILE] [--plan] [--json] | verify verify-ID
 frontend-chaos ci [PATH...] [--start=COMMAND] [--setup=COMMAND] [--wait=SECONDS] [--base=REF] [--no-baseline] [--require-complete] [--install-browser] [any verify option]
 frontend-chaos checklist [show|approve] [FILE]
 frontend-chaos demo [--json] | serve | init [--cursor-mode=natural|explicit|automatic] [--stop-hook=on|off] [--app=apps/web] [--write-config] [--dry-run] [--yes] [--origin=URL] [--agent=all] [--skip-browser] [--no-mcp] | init [agents|claude|cursor|codex|all] | mcp

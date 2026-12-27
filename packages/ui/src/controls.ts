@@ -467,6 +467,8 @@ export function measureControls(
     sidebar?: { width: number; remaining: number; share: number };
     advisory?: string;
     peer?: boolean;
+    // A button in front of a link hides text or an image of the link.
+    coversText?: boolean;
     receiverPath?: string;
     measuredBlocker?: Box;
     measuredIntersection?: Box;
@@ -1146,6 +1148,15 @@ export function measureControls(
         fix =
           "Reserve separate space for each action and allow the content column to shrink.";
       }
+      const coversText =
+        (peer &&
+          !bad &&
+          el.matches('a[href],[role="link"]') &&
+          covers(obstruction!, el)) ||
+        undefined;
+      if (coversText)
+        fix =
+          "Leave room for the button next to the text, for example with padding at the end of the link.";
       // A small decorative icon at the edge of a field is advisory. Never
       // discount another actionable control or an intercepted center.
       const decorative =
@@ -1237,6 +1248,7 @@ export function measureControls(
         component,
         rowIndex,
         peer,
+        coversText,
         sidebar,
         horizontal,
         measured: box(rect),

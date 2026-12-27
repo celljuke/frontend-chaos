@@ -323,13 +323,21 @@
       };
       feed.onscroll();
     }
-    async function send(url) {
+    let sending = false;
+    async function send(url, message) {
+      if (fixed && sending) return;
+      sending = true;
       $("#note").textContent = "Sending…";
-      const { ok } = await fetch(url, { method: "POST" });
+      const { ok } = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: fixed ? JSON.stringify({ message }) : undefined,
+      });
+      sending = false;
       if (ok || !fixed) return show('<p id="thanks">Thanks! We got it.</p>');
       $("#note").innerHTML =
         'Your message was not sent. <button type="button">Try again</button>';
-      $("#note button").onclick = () => send(url);
+      $("#note button").onclick = () => send(url, $("form input").value);
     }
     if (key === "contact") {
       show(
@@ -337,7 +345,7 @@
       );
       $("form").onsubmit = (e) => {
         e.preventDefault();
-        send("/lab-contact");
+        send("/lab-contact", $("form input").value);
       };
     }
     if (key === "chat") show("<p>Waiting for stream…</p>");

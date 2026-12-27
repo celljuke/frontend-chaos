@@ -28,7 +28,11 @@ jobs:
       - run: pnpm run repeat
   # Runs the action from this checkout on an app with one old and one new problem.
   action:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6

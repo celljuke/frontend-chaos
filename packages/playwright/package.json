@@ -1,14 +1,14 @@
 {
   "name": "@frontend-chaos/playwright",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.6.1",
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
     "@frontend-chaos/network": "workspace:*",
     "@frontend-chaos/ui": "workspace:*",
     "@frontend-chaos/core": "workspace:*",
-    "playwright": "1.58.2",
+    "playwright": "1.66.1",
     "zod": "^4.0.0"
   }
 }

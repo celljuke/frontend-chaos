@@ -15,7 +15,7 @@ Use it from the terminal, or let Claude Code, Cursor or Codex run it. It runs on
 You need Node 22.13 or newer, but no app of your own. For a quick first look, install the test browser in an empty folder and run the demo. It plants one bug, an old search answer that replaces the new one, and shows how it gets caught.
 
 ```sh
-npx playwright@1.58.2 install chromium
+npx playwright@1.66.1 install chromium
 npx frontend-chaos demo
 ```
 

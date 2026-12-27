@@ -15,6 +15,7 @@ import {
   annotations,
   compareVerify,
   exitCode,
+  launchBrowser,
   parseBrowser,
   readableVerify,
   readProject,
@@ -189,16 +190,20 @@ export async function ci(root: string, args: string[]) {
     const pw = dirname(
       createRequire(import.meta.url).resolve("playwright/package.json"),
     );
-    execFileSync(
-      process.execPath,
-      [
-        join(pw, "cli.js"),
-        "install",
-        ...(process.platform === "linux" ? ["--with-deps"] : []),
-        engine,
-      ],
-      { stdio: ["ignore", 2, 2] },
-    );
+    const install = (...options: string[]) =>
+      execFileSync(
+        process.execPath,
+        [join(pw, "cli.js"), "install", ...options, engine],
+        { stdio: ["ignore", 2, 2] },
+      );
+    install();
+    // System packages can take minutes, and most machines have them already.
+    if (process.platform === "linux")
+      try {
+        await (await launchBrowser({}, engine)).close();
+      } catch {
+        install("--with-deps");
+      }
   }
   const cli = join(root, "src/cli.js");
   const shared = [

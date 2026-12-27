@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: celljuke/frontend-chaos@v1.6.0
+      - uses: celljuke/frontend-chaos@v1.6.1
         with:
           setup: npm ci && npm run build
           start: npm run start

@@ -1,6 +1,6 @@
 {
   "name": "frontend-chaos",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Reproduce stale responses and network failures in local browser tests.",
   "type": "module",
   "license": "MIT",
@@ -42,14 +42,14 @@
     "axe-core": "4.14.1",
     "json5": "^2.2.3",
     "jsonc-parser": "^3.3.1",
-    "playwright": "1.58.2",
+    "playwright": "1.66.1",
     "pngjs": "7",
     "smol-toml": "^1.9.1",
     "ws": "^8.23.2",
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.58.2",
+    "@playwright/test": "1.66.1",
     "@types/chrome": "^0.1.0",
     "@types/node": "^26.6.12",
     "@types/pngjs": "6",

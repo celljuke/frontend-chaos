@@ -2,6 +2,14 @@
 
 Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
 
+## 1.6.1
+
+Run `npx frontend-chaos update` after installing, then restart your agent. Then install the new test browser with the command that `npx frontend-chaos doctor` prints.
+
+- **GitHub Action.** 1.6.0 cannot install its browser on Ubuntu 26.04, which `ubuntu-latest` now uses. 1.6.1 can. With 1.6.0, use `runs-on: ubuntu-24.04`. The browser is also installed without system packages when they are not needed, which is faster.
+- **Playwright 1.66.** The test browser is newer, so a layout can measure slightly differently.
+- **Demo page.** The fixed contact form at `/lab/contact/fixed` now sends its text, and sends it once.
+
 ## 1.6.0
 
 Run `npx frontend-chaos update` after installing, then restart your agent. A change that passed `verify` in 1.5.0 still passes. The new checks only advise until you add `--strict`.

@@ -251,7 +251,10 @@ export function parseScenario(input: unknown) {
 }
 
 export { suggest } from "./suggest.js";
-export const sessionSchema = schema.omit({ expect: true });
+// Only a session may send saves to a server. A saved scenario would repeat them.
+export const sessionSchema = schema.omit({ expect: true }).extend({
+  writes: z.enum(["block", "echo", "real"]).optional(),
+});
 export type Scenario = z.input<typeof schema>;
 export type Plan = z.output<typeof sessionSchema>;
 export type Action = z.output<typeof action>;

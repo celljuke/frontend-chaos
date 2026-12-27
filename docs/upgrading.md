@@ -2,21 +2,6 @@
 
 Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
 
-## 1.7.0
-
-Run `npx frontend-chaos update` after installing, then restart your agent. The new checks only advise until you add `--strict`.
-
-- **Buttons that change something.** `verify` presses buttons such as “Delete” and refuses their request. The page must show a message and take back what it changed. Nothing reaches your server. See [Buttons that change something](verify.md#buttons-that-change-something).
-- **Forms in dialogs.** A form that opens after a click is now tested like any other form.
-- **Empty while loading.** `verify` holds the data and reports a page that says there is nothing to show before the answer arrives.
-- **Mouse only.** `verify` reports something that reacts to a click but cannot be reached with the keyboard.
-- **Closed web components.** Their controls are measured too. `scan` can report a confirmed defect there and exit with 1.
-- **Agents can use a page step by step.** `chaos_step` can now scroll, drag, hold Shift during a click and type where the focus is. It returns the text of the page or what changed, with emails, card numbers and tokens masked. This text goes to your AI provider. It is off for signed-in pages, and `pageText: "off"` turns it off everywhere. See [Page text](screenshots.md#page-text).
-- **Made-up answers in sessions.** Undeclared saves in `chaos_start_session` get a success that repeats what was sent, and questions such as “Are you sure?” are accepted. Both were refused before. Scenarios keep refusing them unless you set `writes` or `dialogs`. Nothing reaches your server.
-- **Session results.** `chaos_start_session`, `chaos_step`, `chaos_hold_response`, `chaos_release_response` and `chaos_inject_failure` return an object with the request states under `requests`. They returned a list before.
-- **Choosing an option.** The `select` step focuses the field first, as a person would.
-- **Longer runs.** Each button that changes something opens the page at least one more time, up to six buttons on a page. Use `--no-clicks` to turn them off.
-
 ## 1.6.0
 
 Run `npx frontend-chaos update` after installing, then restart your agent. A change that passed `verify` in 1.5.0 still passes. The new checks only advise until you add `--strict`.
@@ -28,7 +13,20 @@ Run `npx frontend-chaos update` after installing, then restart your agent. A cha
 - **Search, sessions and lost connections.** `verify` checks that an old search answer does not replace a newer one, that text survives an expired session, and that a page works again after being offline. `--no-clicks` turns these off as well.
 - **Labels, contrast and spoken errors.** `verify` finds controls without a name, text that is hard to read, and errors that a screen reader does not announce. Use `--no-accessibility` to turn this off. See [Labels, contrast and spoken errors](verify.md#labels-contrast-and-spoken-errors).
 - **Firefox and WebKit.** Add `--browser=firefox` or `--browser=webkit` to `verify` or `scan`.
-- **Longer runs.** The new checks open each page several more times. Forms, search fields and buttons that load data add the most time.
+- **Buttons that change something.** `verify` presses buttons such as “Delete” and refuses their request. The page must show a message and take back what it changed. Nothing reaches your server. See [Buttons that change something](verify.md#buttons-that-change-something).
+- **Forms in dialogs.** A form that opens after a click is now tested like any other form.
+- **Empty while loading.** `verify` holds the data and reports a page that says there is nothing to show before the answer arrives.
+- **Mouse only.** `verify` reports something that reacts to a click but cannot be reached with the keyboard.
+- **Closed web components.** Their controls are measured too. `scan` can report a confirmed defect there and exit with 1.
+- **Agents can use a page step by step.** `chaos_step` can now scroll, drag, hold Shift during a click and type where the focus is. It returns the text of the page or what changed, with emails, card numbers and tokens masked. This text goes to your AI provider. It is off for signed-in pages, and `pageText: "off"` turns it off everywhere. See [Page text](screenshots.md#page-text).
+- **Made-up answers in sessions.** Undeclared saves in `chaos_start_session` get a success that repeats what was sent, and questions such as “Are you sure?” are accepted. Both were refused before. Scenarios keep refusing them unless you set `writes` or `dialogs`. Nothing reaches your server.
+- **Session results.** `chaos_start_session`, `chaos_step`, `chaos_hold_response`, `chaos_release_response` and `chaos_inject_failure` return an object with the request states under `requests`. They returned a list before.
+- **Choosing an option.** The `select` step focuses the field first, as a person would.
+- **Refused values.** `verify` answers a form with “not accepted”, as a server does for wrong values. The page must not say that it worked.
+- **New entries.** `verify` saves a form with a made-up success and reports an entry that shows up only after a reload.
+- **Scrolling and focus.** `verify` reports an area that cannot be scrolled to its end and a field that takes the focus back.
+- **Real saves.** Name a local test server under `realSaves` to let an agent send saves in a session. It is off by default, and automatic checks never send any. See [Real saves](agents.md#real-saves).
+- **Longer runs.** The new checks open each page several more times. Forms, search fields and buttons that load or change data add the most time. Use `--no-clicks` to turn them off.
 - **GraphQL queries sent as `POST`.** They now reach your local server and are tested like a `GET`. They were blocked before, so those pages were INCOMPLETE. Mutations stay blocked. List other `POST` paths that only read data under [`postReads`](results.md).
 - **Web components and iframes.** Controls inside open shadow DOM and iframes of the same site are now measured. `scan` can report a confirmed defect there and exit with 1. It returned REVIEW before. Reports no longer have the `shadowControls` count. Start a fresh baseline for pages that use them.
 - **Text in scenarios.** `expect` with `text` now waits up to 5 seconds for the page to show the text, and the text has to stay. It read the page once before, right after the answer, so a correct page could fail.

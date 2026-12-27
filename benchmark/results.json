@@ -1,6 +1,6 @@
 {
   "summary": {
-    "version": "1.7.0",
+    "version": "1.6.0",
     "bugs": 36,
     "caught": 33,
     "missed": 3,
@@ -17,7 +17,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-227ee9fb",
+            "check": "failed-0edb632b",
             "title": "Failed GET /api/products",
             "reason": "The page kept loading and never showed an error."
           }
@@ -41,7 +41,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-2009f27a",
+            "check": "click-eef7beae",
             "title": "Failed GET /api/reviews after Reviews (button)",
             "reason": "The page kept loading and never showed an error. Repeated 2 of 2."
           }
@@ -65,12 +65,12 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-d55a9356",
+            "check": "failed-38b5c50f",
             "title": "Failed GET /api/orders",
             "reason": "The page showed no data and no error message after the request kept failing."
           },
           {
-            "check": "click-ee37c720",
+            "check": "click-462e7c2d",
             "title": "Failed GET /api/orders after Load more (button)",
             "reason": "The request failed, and the page showed no data and no error. Repeated 2 of 2."
           }
@@ -232,7 +232,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-e017b02c",
+            "check": "failed-fc2ddc71",
             "title": "Failed GET /api/messages",
             "reason": "The page showed no data and no error message after the request kept failing."
           }
@@ -280,7 +280,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-1b23592e",
+            "check": "click-5670945c",
             "title": "Failed GET /api/message after Monthly report (button)",
             "reason": "The request failed, and the page showed no data and no error. Repeated 2 of 2."
           }
@@ -404,7 +404,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "failed-d6378bea",
+            "check": "failed-d8f178fc",
             "title": "Failed POST /api/users/search",
             "reason": "The page kept loading and never showed an error."
           }
@@ -750,7 +750,7 @@
         "verdict": "FAIL",
         "found": [
           {
-            "check": "click-139d4e85",
+            "check": "click-fbbbb2b4",
             "title": "Failed GET /api/week after Next week (button)",
             "reason": "The page went blank after the request failed. Repeated 2 of 2."
           },

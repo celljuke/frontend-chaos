@@ -45,13 +45,16 @@ After the page has loaded, `verify` clicks up to four controls that load data. T
 
 It also fills up to three simple forms with made-up values, such as `test@example.com`. It makes the save fail and checks the same things as a [failed save scenario](scenarios.md#test-a-failed-save). Then it double-clicks the button and expects one request. The answers are fake, so nothing reaches your server. Forms with payment details or files are skipped. A form that a button opens, such as “New user”, is tested too.
 
-Three more situations are tested on the same page.
+More situations are tested on the same page.
 
 - **Fast typing in a search field.** The answer to the first search arrives after the answer to the second one. The page must keep the newer result. Your app gets real searches for this. If every search shows the same result, the report says that nothing could be compared.
 - **A save that sends nothing.** At least one typed text must be in the request. This finds a form that says it saved but sends an empty body. It does not find a single missing field, and it says nothing when the body cannot be read, for example because it is encrypted.
 - **A session that expires.** The save gets a 401 answer, and so does every request after it. The page must say so and keep what the user entered. If it moves to a sign-in page, the text must be in `sessionStorage` or `localStorage`. Sign-in forms are skipped.
 - **A lost connection.** The browser goes offline, the first control that loads data is clicked, and the connection comes back. The page must be able to load the data without a reload.
-
+- **Values that are refused.** The server answers that it does not accept them, with status 422. For GraphQL, and for an app whose answers contain `"ok": true` or `"success": true`, it says no with status 200. The page must not say that it worked.
+- **A new entry.** The save gets a made-up success. If the page shows the new entry only after a reload, that is reported. It is tested only when the page loads a list from the same address, and not when the page listens for live updates.
+- **An area that stops scrolling.** Every scrolling area must reach both ends.
+- **A field that keeps the focus.** After a valid value, the next field must be usable.
 - **Data that takes a while.** The page must not say “No users” while the users are still loading.
 
 ### Buttons that change something

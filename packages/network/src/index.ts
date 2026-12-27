@@ -52,6 +52,13 @@ export function installStreams(feeds: Feed[]) {
 // Only pages created with the pinned project transport can use a custom host.
 export const managedOrigins = new WeakMap<import("playwright").Page, string>();
 export * from "./graphql.js";
+// Sends one save to the test server that the project named under realSaves.
+// Returns the status, or undefined when this save must not be sent.
+export const sendSaves = new WeakMap<
+  import("playwright").Page,
+  (route: import("playwright").Route) => Promise<number | undefined>
+>();
+export { remember } from "./remember.js";
 export { procedures, trpcRead, peerReads } from "./trpc.js";
 export {
   observe,

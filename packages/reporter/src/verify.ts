@@ -35,6 +35,7 @@ import {
   type Visit,
 } from "./interact.js";
 import { checkAction, checkEmptyFlash, findActions } from "./actions.js";
+import { checkAdded, checkFocus, checkScroll } from "./areas.js";
 import { checkAccessibility } from "./accessibility.js";
 import { checkOffline, checkSearch, findSearch } from "./harder.js";
 import { configFile, type ProjectConfig } from "./project.js";
@@ -400,6 +401,11 @@ export async function verifyChange(
           const flash = await checkEmptyFlash(browser, project, visit);
           if (flash) report("empty", "Says it is loading", flash);
         }
+        await step(page.path + " · scrolling and focus");
+        const scroll = await checkScroll(browser, project, visit);
+        if (scroll) report("scroll", "Areas scroll to their end", scroll);
+        const focus = await checkFocus(browser, project, visit);
+        if (focus) report("focus", "Fields can be left", focus);
         await step(page.path + " · clicks");
         // A click that repeats a request of the page itself adds nothing.
         const clicks = await discoverClicks(browser, project, visit);
@@ -484,14 +490,15 @@ export async function verifyChange(
     }
     async function saves(form: SimpleForm, where: Visit, prefix = "") {
       await step(page.path + " · " + form.name);
-      const { failed, double, sent, session, silent } = await checkForm(
-        browser,
-        project,
-        where,
-        form,
-        saveFixes,
-        listen(form.name),
-      );
+      const { failed, double, sent, session, rejected, silent } =
+        await checkForm(
+          browser,
+          project,
+          where,
+          form,
+          saveFixes,
+          listen(form.name),
+        );
       const name = prefix + "form-" + (form.index + 1);
       if (failed)
         report(name + "-failed", "Failed save with " + form.name, failed);
@@ -505,6 +512,15 @@ export async function verifyChange(
           "Session expires before " + form.name,
           session,
         );
+      if (rejected)
+        report(
+          name + "-rejected",
+          "Refused values with " + form.name,
+          rejected,
+        );
+      const added = failed && (await checkAdded(browser, project, where, form));
+      if (added)
+        report(name + "-added", "New entry shows after " + form.name, added);
       if (silent)
         report(name, form.name, {
           status: "look-at",
@@ -991,7 +1007,7 @@ export async function verifyChange(
 }
 
 const isInteraction = (id: string) =>
-  /#(?:click-|clicks$|action-|actions$|dialog-|form-\d|search-\d|offline$|empty$|labels$|contrast$|keyboard$|announced$)/.test(
+  /#(?:click-|clicks$|action-|actions$|dialog-|form-\d|search-\d|offline$|empty$|scroll$|focus$|labels$|contrast$|keyboard$|announced$)/.test(
     id,
   );
 const maxClicks = 4,

@@ -1,4 +1,4 @@
-import type { Page, Request } from "playwright";
+import type { Page } from "playwright";
 
 // What happened since an agent last looked at the page.
 export type Seen = {
@@ -11,39 +11,6 @@ export type Seen = {
     left: { x: number; y: number };
   };
 };
-
-// A made-up success for a save. The answer repeats what was sent, because many
-// pages show the answer. Returns nothing when a guess would only mislead.
-export function echo(request: Request, id: number) {
-  const type = request.headers()["content-type"] ?? "";
-  if (
-    request.isNavigationRequest() ||
-    request.headers()["next-action"] ||
-    /graphql|\/trpc\//.test(new URL(request.url()).pathname)
-  )
-    return;
-  // Some pages read a body after a delete, and none break on an empty one.
-  if (request.method() === "DELETE") return { status: 200, json: {} };
-  const sent = request.postData();
-  let body: unknown = {};
-  if (sent && type.includes("json"))
-    try {
-      body = JSON.parse(sent);
-    } catch {
-      return;
-    }
-  else if (sent && type.includes("x-www-form-urlencoded"))
-    body = Object.fromEntries(new URLSearchParams(sent));
-  const created = request.method() === "POST";
-  const plain = body && typeof body === "object" && !Array.isArray(body);
-  // Batched calls and GraphQL under another address need their own shape.
-  if (plain && "query" in (body as object) && "variables" in (body as object))
-    return;
-  return {
-    status: created ? 201 : 200,
-    json: created && plain ? { id, ...(body as object) } : body,
-  };
-}
 
 // Wait until the page stops changing, but never long.
 export async function settle(page: Page) {

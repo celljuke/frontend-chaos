@@ -31,9 +31,10 @@ import {
   graphqlName,
   isRead,
   readRules,
+  remember as rememberSaves,
+  sendSaves,
 } from "@frontend-chaos/network";
 import {
-  echo,
   focusedName,
   hiddenText,
   hideSecrets,
@@ -143,8 +144,13 @@ export async function openSession(
     lastSent = new Map<string, number>(),
     dialogs: string[] = [];
   const recent: Seen = { writes: [], dialogs: [] };
-  let made = 9000,
-    errorsShown = 0;
+  let errorsShown = 0;
+  const memory = plan.writes === "echo" ? rememberSaves(page, base) : undefined;
+  const send = plan.writes === "real" ? sendSaves.get(page) : undefined;
+  if (plan.writes === "real" && !send)
+    throw Error(
+      'writes "real" needs realSaves in frontend-chaos.config.ts. Ask the user which local test server may receive saves.',
+    );
   const accept = plan.dialogs === "accept";
   const dialog = (d: Dialog) => {
     if (d.type() === "alert") dialogs.push(d.message());
@@ -224,6 +230,25 @@ export async function openSession(
         record("blocked", item.method + " " + item.target);
       return route.abort();
     };
+    // Undefined when a save must not leave the page.
+    const save = async () => {
+      if (!send) return;
+      const { pathname } = new URL(url);
+      // A save may arrive although its answer is lost.
+      const status = await send(route).catch(() => 0);
+      if (status === undefined) return;
+      if (!status) await route.abort();
+      if (recent.writes.length < 50)
+        recent.writes.push({
+          method,
+          path: pathname,
+          answer: status
+            ? "sent to the test server, status " + status
+            : "sent to the test server, no usable answer",
+        });
+      record("sent", method + " " + pathname);
+      return status;
+    };
     if (!url.startsWith(base + "/")) {
       if (
         reads(request) &&
@@ -231,6 +256,7 @@ export async function openSession(
         allowedOrigins.get(page)?.has(new URL(url).origin)
       )
         return route.fallback();
+      if (!reads(request) && (await save()) !== undefined) return;
       return block("cross-origin");
     }
     const path = url.slice(base.length);
@@ -285,7 +311,8 @@ export async function openSession(
       return route.abort();
     }
     if (!reads(request)) {
-      const reply = plan.writes === "echo" && echo(request, made + 1);
+      if ((await save()) !== undefined) return;
+      const reply = await memory?.answer(request);
       if (recent.writes.length < 50)
         recent.writes.push({
           method,
@@ -293,16 +320,17 @@ export async function openSession(
           answer: reply ? "made up, not saved" : "blocked",
         });
       if (!reply) return block("write");
-      made++;
       record("made-up answer", method + " " + path.split("?")[0]);
       return route.fulfill(reply);
     }
+    if (await memory?.read(route)) return;
     return route.fallback();
   };
   await page.route("**/*", intercept);
   async function close() {
     page.off("requestfailed", failed);
     page.off("dialog", dialog);
+    memory?.stop();
     await page.unroute("**/*", intercept);
     await Promise.allSettled(
       rules.filter((r) => r.route && !r.done).map((r) => r.route?.abort()),

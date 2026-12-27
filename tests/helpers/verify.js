@@ -29,6 +29,7 @@ export async function setup(t, pages, config = {}) {
     const word = new URL(req.url, "http://x").searchParams.get("q");
     if (word !== null)
       return res.end(JSON.stringify([{ name: "Found " + word }]));
+    if (path === "/api/state") return res.end('{"ok":true}');
     res.end(
       path === "/graphql"
         ? '{"data":{"orders":[{"name":"Order one"}]}}'

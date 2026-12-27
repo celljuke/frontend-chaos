@@ -39,9 +39,11 @@ export async function open(
   visit: Visit,
   // Prepare the names that are safe to print.
   named = false,
+  prepare?: (page: Page) => void,
 ) {
   const page = await createLocalPage(browser, project);
   try {
+    prepare?.(page);
     page.setDefaultTimeout(visit.timeoutMs);
     await page.setViewportSize({ width: 1280, height: 800 });
     const response = await page.goto(new URL(visit.path, project.origin).href, {
@@ -405,6 +407,8 @@ export type SimpleForm = {
   name: string;
   submit: string;
   password: boolean;
+  // Only selects and checkboxes.
+  choices: boolean;
   fields: FormField[];
 };
 const fieldList =
@@ -512,10 +516,13 @@ function simpleForms(list: string): SimpleForm[] {
       if (!e.value.trim()) empty++;
       fields.push({ index: at, kind: "text", value });
     });
-    if (!fields.some((f) => f.kind === "text")) return;
+    // Without text it may only filter what the page shows.
+    const choices = !fields.some((f) => f.kind === "text");
+    if (choices && !controls.some(shown)) return;
     found.push({
       index,
       name: names?.(submit[0]) ?? "Form",
+      choices,
       submit: 'button[type="submit"],button:not([type]),input[type="submit"]',
       password: controls.some((e) => e.type === "password"),
       // Keep what an edit form already shows, except for one changed field.
@@ -594,6 +601,14 @@ export async function arrived(
     await pause(100);
   return state.writes.length > 0;
 }
+function isGraphql(r: Request) {
+  if (/graphql/i.test(new URL(r.url()).pathname)) return true;
+  try {
+    return typeof JSON.parse(r.postData() ?? "").query === "string";
+  } catch {
+    return false;
+  }
+}
 // The body is undefined when the browser does not show it, as with a file.
 type Sent = { url: string; body: string | null | undefined };
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -626,6 +641,20 @@ export function carriesTyped(
   if (/[\w+/=]{40,}|[^\t\n\r\x20-\x7e\u00a0-\ufffc]/.test(bodies)) return;
   return false;
 }
+const scope = (form: SimpleForm) => "form >> nth=" + form.index + " >> ";
+const fieldSelector = (form: SimpleForm, f: FormField) =>
+  scope(form) + "css=" + fieldList + " >> nth=" + f.index;
+export const submitButton = (page: Page, form: SimpleForm) =>
+  page.locator(scope(form) + "css=" + form.submit).filter({ visible: true });
+export async function fill(page: Page, form: SimpleForm) {
+  for (const f of form.fields) {
+    const target = page.locator(fieldSelector(form, f));
+    if (f.kind === "select")
+      await target.selectOption(f.value, { timeout: 2000 });
+    else if (f.kind === "check") await target.check({ timeout: 2000 });
+    else await target.fill(f.value, { timeout: 2000 });
+  }
+}
 // Fill the form and press its button. Every write gets a made-up answer, so
 // nothing reaches the server.
 export async function checkForm(
@@ -640,11 +669,26 @@ export async function checkForm(
   double?: Outcome;
   sent?: Outcome;
   session?: Outcome;
+  rejected?: Outcome;
   silent?: boolean;
 }> {
   const origin = new URL(project.origin).origin;
   // What the last run sent. It stays in memory and is never reported.
   let requests: Sent[] = [];
+  // How this app marks a good answer, such as {"ok": true}. An app that does
+  // this can also say no with status 200.
+  let flag: "ok" | "success" | undefined;
+  const learn = (page: Page) =>
+    page.on("response", async (r) => {
+      if (
+        r.request().method() !== "GET" ||
+        new URL(r.url()).origin !== origin ||
+        !(r.headers()["content-type"] ?? "").includes("json")
+      )
+        return;
+      const body = await r.json().catch(() => undefined);
+      flag ??= (["ok", "success"] as const).find((k) => body?.[k] === true);
+    });
   async function run<T>(
     answer: (route: Route) => Promise<void>,
     use: (
@@ -655,7 +699,7 @@ export async function checkForm(
     expired = false,
   ): Promise<T | undefined> {
     requests = [];
-    const page = await open(browser, project, visit);
+    const page = await open(browser, project, visit, false, learn);
     if (!page) return;
     const state = {
       writes: [] as { key: string; at: number }[],
@@ -695,13 +739,7 @@ export async function checkForm(
         });
         await answer(route).catch(() => {});
       });
-      for (const f of form.fields) {
-        const target = page.locator(selectorOf(f));
-        if (f.kind === "select")
-          await target.selectOption(f.value, { timeout: 2000 });
-        else if (f.kind === "check") await target.check({ timeout: 2000 });
-        else await target.fill(f.value, { timeout: 2000 });
-      }
+      await fill(page, form);
       return await use(page, state);
     } catch {
       return;
@@ -709,11 +747,8 @@ export async function checkForm(
       await page.close().catch(() => {});
     }
   }
-  const scope = "form >> nth=" + form.index + " >> ";
-  const selectorOf = (f: FormField) =>
-    scope + "css=" + fieldList + " >> nth=" + f.index;
-  const button = (page: Page) =>
-    page.locator(scope + "css=" + form.submit).filter({ visible: true });
+  const selectorOf = (f: FormField) => fieldSelector(form, f);
+  const button = (page: Page) => submitButton(page, form);
   const refuse = (route: Route) =>
     pause(100).then(() =>
       route.fulfill({ status: 500, json: { error: "Temporary test outage" } }),
@@ -721,6 +756,19 @@ export async function checkForm(
   const signedOut = (route: Route) =>
     route.fulfill({ status: 401, json: { error: "Session expired" } });
 
+  // The save works, but the server does not accept these values.
+  const message = "Check the values and try again.";
+  const reject = async (route: Route) => {
+    await pause(100);
+    const graphql = isGraphql(route.request());
+    return route.fulfill(
+      graphql
+        ? { status: 200, json: { data: null, errors: [{ message }] } }
+        : flag
+          ? { status: 200, json: { [flag]: false, message, error: message } }
+          : { status: 422, json: { message, error: message } },
+    );
+  };
   type Failed =
     | { sent: false; left: boolean }
     | {
@@ -731,9 +779,9 @@ export async function checkForm(
         lost?: boolean;
       };
   const typed = form.fields.filter((f) => f.kind === "text");
-  const failing = (expired = false) =>
+  const failing = (expired = false, answer = refuse) =>
     run<Failed>(
-      expired ? signedOut : refuse,
+      expired ? signedOut : answer,
       (page, state) => use(page, state, expired),
       expired,
     );
@@ -825,7 +873,7 @@ export async function checkForm(
   }
   const first = await failing();
   if (!first) return {};
-  if (!first.sent) return first.left ? {} : { silent: true };
+  if (!first.sent) return first.left || form.choices ? {} : { silent: true };
   const values = typed.map((f) => f.value);
   let sent: Outcome | undefined;
   const carried = carriesTyped(requests, values);
@@ -925,10 +973,41 @@ export async function checkForm(
             : { status: "passed" };
         })
       : undefined;
+  const rejected =
+    failed.status === "passed"
+      ? await repeated(async () => {
+          const found = await failing(false, reject);
+          if (!found?.sent) return;
+          if (!found.problems)
+            return unsure(found.unclear ?? "It is not clear");
+          // Sending the same values again would not help.
+          const problems = found.problems.filter((p) => p !== "dead-retry");
+          return problems.length
+            ? {
+                status: "broke",
+                reason: problems
+                  .map((p) =>
+                    saveReasons[p]
+                      .replace(
+                        "the save failed",
+                        "the server refused the values",
+                      )
+                      .replace(
+                        "The save failed",
+                        "The server refused the values",
+                      ),
+                  )
+                  .join(". "),
+                next: "Read the answer before you say that it worked. Show why the values were refused.",
+              }
+            : { status: "passed" };
+        })
+      : undefined;
   return {
     failed,
     sent,
     session,
+    rejected,
     double: !count
       ? undefined
       : count > 1

@@ -112,9 +112,9 @@ Scans cover layout, controls and failed page data. `verify` also tries simple fo
 ## Know the limits
 
 - **A pass is not proof that a page has no bugs.** It covers the checks in the report and nothing else.
-- **Use it on local apps with test data.** It only opens addresses on your own machine and blocks requests that would change data. It is not a security sandbox.
+- **Use it on local apps with test data.** It only opens addresses on your own machine and blocks requests that would change data, unless you [name a test server](https://github.com/celljuke/frontend-chaos/blob/main/docs/agents.md#real-saves) for them. It is not a security sandbox.
 - **It tests in Chromium unless you choose another browser.** Add `--browser=firefox` or `--browser=webkit` to repeat the checks there. Controls inside iframes from other sites are not measured.
-- **It misses bugs.** Our [benchmark](https://github.com/celljuke/frontend-chaos/tree/main/benchmark) has 36 planted bugs and lists the ones we do not catch. On 24 bugs from other projects, an agent [found 11 with Frontend Chaos and all 24 with IronBee or Playwright MCP](https://github.com/celljuke/frontend-chaos/blob/main/benchmark/fresh-results.md).
+- **It misses bugs.** Our [benchmark](https://github.com/celljuke/frontend-chaos/tree/main/benchmark) has 36 planted bugs and lists the ones we do not catch. On 24 bugs from other projects, an agent [found 11 with Frontend Chaos and all 24 with IronBee or Playwright MCP](https://github.com/celljuke/frontend-chaos/blob/main/benchmark/fresh-results.md). We improved the tool after that run and have not repeated it on new bugs.
 - **Images can reach your AI provider.** When an agent runs a scan, it receives close-ups of confirmed defects. Emails, card numbers and tokens are masked, but names are not. Set `screenshots: "off"` to keep [all images](https://github.com/celljuke/frontend-chaos/blob/main/docs/screenshots.md) from being taken.
 - **Page text can reach it too.** When an agent uses a page step by step, it receives the page's text with the same masking. This is off for signed-in pages. Set `pageText: "off"` to [turn it off everywhere](https://github.com/celljuke/frontend-chaos/blob/main/docs/screenshots.md#page-text).
 

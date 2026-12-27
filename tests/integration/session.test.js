@@ -6,9 +6,12 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { runScenario } from "../../dist/packages/playwright/src/index.js";
+import {
+  runScenario,
+  startSession,
+} from "../../dist/packages/playwright/src/index.js";
 import { changes } from "../../dist/packages/mcp/src/page-view.js";
-import { spec } from "../../dist/packages/reporter/src/index.js";
+import { pageFor, spec } from "../../dist/packages/reporter/src/index.js";
 
 const html = `<!doctype html><title>Tasks</title>
 <style>body{margin:8px} #box{height:80px;overflow:auto} #box p{height:300px}
@@ -57,12 +60,33 @@ $("graph").onclick = () => send("/graphql", "POST", {query: "mutation A { a }"})
 
 describe("using a page by hand", () => {
   const seen = [];
+  const items = [{ id: 1, name: "First", state: "open" }];
   let server, origin, browser;
   const dirs = [];
   const clients = [];
   beforeAll(async () => {
-    server = createServer((req, res) => {
+    server = createServer(async (req, res) => {
       seen.push(req.method + " " + req.url);
+      const path = req.url.split("?")[0];
+      if (path.startsWith("/api/")) {
+        const json = (status, body) =>
+          res
+            .writeHead(status, { "content-type": "application/json" })
+            .end(JSON.stringify(body));
+        if (req.method === "GET")
+          return json(
+            200,
+            path === "/api/items"
+              ? { items, total: items.length }
+              : { name: "Shop", open: false },
+          );
+        let text = "";
+        for await (const part of req) text += part;
+        const body = JSON.parse(text || "{}");
+        if (!body.name) return json(422, { message: "A name is needed" });
+        items.push({ id: items.length + 1, state: "open", ...body });
+        return json(201, items.at(-1));
+      }
       res.setHeader("content-type", "text/html").end(html);
     });
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -184,6 +208,115 @@ describe("using a page by hand", () => {
     expect(run.status).toBe("pass");
     expect((await call("replay", { dir: run.dir })).status).toBe("pass");
     expect(seen.filter((s) => !s.startsWith("GET "))).toEqual([]);
+  });
+
+  // Each call stands for something that the page asks its server.
+  function fetcher(page) {
+    const json = (url, method = "GET", body) =>
+      page.evaluate(
+        async ([url, method, body]) => {
+          const r = await fetch(url, {
+            method,
+            headers: body ? { "content-type": "application/json" } : {},
+            body: body && JSON.stringify(body),
+          });
+          return { status: r.status, body: await r.json() };
+        },
+        [url, method, body],
+      );
+    return json;
+  }
+
+  test("made-up saves show up in later reads, but only where that is certain", async () => {
+    seen.length = 0;
+    const page = await pageFor(browser, origin, { origin });
+    const session = await startSession(page, origin, {
+      name: "memory",
+      path: "/",
+      writes: "echo",
+    });
+    const json = fetcher(page);
+    await json("/api/items");
+    const added = await json("/api/items", "POST", { name: "Second" });
+    // Fields that were not sent look like those of the other entries.
+    expect(added).toEqual({
+      status: 201,
+      body: { id: 9001, name: "Second", state: "open" },
+    });
+    const names = async (url) =>
+      (await json(url)).body.items.map((i) => i.name).join();
+    expect((await json("/api/items")).body.total).toBe(2);
+    expect(await names("/api/items?page=1&state=open")).toBe("First,Second");
+    expect(await names("/api/items?state=done")).toBe("First");
+    // Only the server knows what a search finds.
+    expect(await names("/api/items?q=x")).toBe("First");
+    await json("/api/items/9001", "PATCH", { state: "done" });
+    expect(await names("/api/items?state=open")).toBe("First");
+    await json("/api/items/1", "DELETE");
+    expect(await names("/api/items")).toBe("Second");
+    expect((await json("/api/items/1")).status).toBe(404);
+    await json("/api/settings", "PUT", { open: true });
+    expect((await json("/api/settings")).body).toEqual({
+      name: "Shop",
+      open: true,
+    });
+    await session.close();
+    await page.close();
+    expect(seen.filter((s) => !s.startsWith("GET "))).toEqual([]);
+    expect(items).toHaveLength(1);
+  });
+
+  test("real saves need a named local server and never repeat", async () => {
+    const plan = { name: "real", path: "/", writes: "real" };
+    const open = async (config) => {
+      const page = await pageFor(browser, origin, { origin, ...config });
+      return { page, session: await startSession(page, origin, plan) };
+    };
+    await expect(open()).rejects.toThrow("needs realSaves");
+    for (const realSaves of ["http://localhost:9", "https://example.com"])
+      await expect(open({ realSaves })).rejects.toThrow("realSaves must be");
+    // A saved scenario cannot ask for it.
+    expect(() =>
+      spec({ ...plan, expect: { selector: "h1", text: "Tasks" } }),
+    ).toThrow();
+    // Naming the server changes nothing for scenarios.
+    seen.length = 0;
+    const blocked = await pageFor(browser, origin, {
+      origin,
+      realSaves: origin,
+    });
+    await runScenario(blocked, origin, {
+      name: "blocked",
+      path: "/",
+      steps: [{ op: "click", selector: "#add" }],
+      expect: { selector: "#deleted", visible: true },
+      timeoutMs: 500,
+    });
+    await blocked.close();
+    expect(seen.filter((s) => !s.startsWith("GET "))).toEqual([]);
+
+    const { page, session } = await open({ realSaves: origin });
+    const json = fetcher(page);
+    expect((await json("/api/items", "POST", {})).status).toBe(422);
+    expect((await json("/api/items", "POST", { name: "Real" })).status).toBe(
+      201,
+    );
+    expect(session.news().writes.map((w) => w.answer)).toEqual([
+      "sent to the test server, status 422",
+      "sent to the test server, status 201",
+    ]);
+    expect(items.map((i) => i.name)).toEqual(["First", "Real"]);
+    await session.close();
+    await page.close();
+
+    const { call, step } = await connect({ realSaves: origin });
+    await call("start_session", { plan });
+    await step({ op: "click", selector: "#three" });
+    const run = await call("capture_evidence", {
+      expect: { selector: "#picked", text: "One picked" },
+    });
+    expect(run.replay).toMatch(/Not available/);
+    await expect(call("replay", { dir: run.dir })).rejects.toThrow("Unknown");
   });
 
   test("page text can be turned off, and is off when signed in", async () => {

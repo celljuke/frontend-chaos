@@ -63,4 +63,8 @@ We tested which bugs can be seen when a save is blocked, when it gets a made-up 
 - The pages are small, and their code is readable in the browser. Some answers from the other two tools quote it. That can be harder in a real app.
 - We wrote the pages, the prompt and this check. Please repeat it: `node benchmark/agents.mjs --fresh --run`.
 
+## Since this run
+
+Version 1.6.0 changes what caused these misses. Sessions return the page text, scroll, drag and click with Shift, remember made-up saves, and can send real saves to a named test server. A script that knew the steps then saw a difference between the broken and the fixed page for all 13. `verify` finds `new-item`, `silent-reject`, `stuck-scroll` and `focus-trap` by itself. This is not a new result, because an agent did not find them on its own.
+
 These 24 bugs are now known to us. Once we change a check because of this result, they can no longer show that we improved.

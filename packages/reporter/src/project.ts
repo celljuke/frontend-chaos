@@ -19,6 +19,7 @@ import {
   observe,
   peerReads,
   readRules,
+  sendSaves,
 } from "@frontend-chaos/network";
 
 export const configFile = "frontend-chaos.config.ts";
@@ -47,6 +48,9 @@ const schema = z.strictObject({
   // Whether an agent gets the text of the page after each step of a session.
   // On unless storageState is set, because signed-in pages can show real data.
   pageText: z.enum(["on", "off"]).optional(),
+  // The local test server that may receive saves in a session with writes
+  // "real". Scans, verify and scenarios never send any.
+  realSaves: file.optional(),
 });
 export type ProjectConfig = z.infer<typeof schema>;
 
@@ -69,7 +73,7 @@ export function readProject(): ProjectConfig | undefined {
     throw Error(
       "Invalid " +
         configFile +
-        " (expected origin, optional app, startPath, caFile, storageState, nextDebug, allowOrigins, postReads, ignoreBlocked, screenshots and pageText)",
+        " (expected origin, optional app, startPath, caFile, storageState, nextDebug, allowOrigins, postReads, ignoreBlocked, screenshots, pageText and realSaves)",
     );
   return detectNext(result.data);
 }
@@ -190,6 +194,12 @@ export async function verifyProject(input: ProjectConfig) {
     if (extra.url.origin !== url.origin)
       allowed.set(extra.url.origin, extra.address);
   }
+  const saves = config.realSaves?.replace(/\/$/, "");
+  if (saves && saves !== url.origin && !allowed.has(saves))
+    throw Error(
+      "realSaves must be the project origin or one of allowOrigins. Check " +
+        config.realSaves,
+    );
   let ca: string | undefined;
   if (config.caFile) {
     if (url.protocol !== "https:") throw Error("caFile requires HTTPS");
@@ -215,7 +225,15 @@ export async function verifyProject(input: ProjectConfig) {
         url.origin,
         config.ignoreBlocked,
       ) !== "note");
-  return { origin: url.origin, address, ca, storageState, allowed, read };
+  return {
+    origin: url.origin,
+    address,
+    ca,
+    storageState,
+    allowed,
+    read,
+    saves,
+  };
 }
 type Target = Awaited<ReturnType<typeof verifyProject>>;
 
@@ -277,6 +295,7 @@ async function localResponse(
   target: Target,
   interactive: boolean,
   url: URL,
+  save = false,
 ) {
   const req = route.request();
   const own = new URL(req.url()).origin === target.origin;
@@ -285,7 +304,9 @@ async function localResponse(
     : target.allowed.get(new URL(req.url()).origin);
   if (
     !address ||
-    (!target.read(req) && !(own && interactive && req.method() === "POST"))
+    (!target.read(req) &&
+      !save &&
+      !(own && interactive && req.method() === "POST"))
   )
     return;
   if (url.origin !== new URL(req.url()).origin) return;
@@ -361,7 +382,9 @@ async function localResponse(
     );
     upstream.on("error", fail);
     upstream.end(
-      req.method() === "POST" ? (req.postDataBuffer() ?? undefined) : undefined,
+      ["GET", "HEAD"].includes(req.method())
+        ? undefined
+        : (req.postDataBuffer() ?? undefined),
     );
   });
   return response;
@@ -436,6 +459,31 @@ async function openPage(
         throw Error("Peer read failed");
       return JSON.parse(res.body.toString());
     });
+    if (target.saves)
+      sendSaves.set(page, async (route) => {
+        const request = route.request(),
+          url = new URL(request.url());
+        if (
+          url.origin !== target.saves ||
+          !["fetch", "xhr"].includes(request.resourceType()) ||
+          impactOf(
+            {
+              url: request.url(),
+              method: request.method(),
+              type: request.resourceType(),
+              headers: request.headers(),
+            },
+            "write",
+            target.origin,
+            config.ignoreBlocked,
+          ) === "note"
+        )
+          return;
+        const response = await localResponse(route, target, false, url, true);
+        if (!response) return;
+        await route.fulfill(response);
+        return response.status;
+      });
     managedOrigins.set(page, target.origin);
     return page;
   } catch (error) {

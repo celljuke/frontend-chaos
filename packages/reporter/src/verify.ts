@@ -386,7 +386,8 @@ export async function verifyChange(
         for (const [route, address] of result.found) found.set(route, address);
       }).catch((error) => {
         // Without a usable session, no page was opened at all.
-        if (/session/i.test(String(error?.message))) signedOut = error.message;
+        if (/session|cookies|storage/i.test(String(error?.message)))
+          signedOut = error.message;
       });
     for (const route of seekers) {
       const address = found.get(route.path);
@@ -843,6 +844,7 @@ export async function verifyChange(
       check(filled, "forms", async () => {
         const forms = await findForms(browser, project, visit);
         for (const form of forms.slice(0, maxForms)) saves(filled, form, visit);
+        moreForms(filled, forms.length, "forms");
       });
       const pressed = all.group();
       check(pressed, "buttons that change something", async () => {
@@ -885,11 +887,12 @@ export async function verifyChange(
                 );
             } finally {
               // The first forms of the page count, not the fastest ones.
-              if (!--left)
-                chosen
-                  .flatMap((a) =>
-                    (opened.get(a.id) ?? []).map((form) => ({ a, form })),
-                  )
+              if (!--left) {
+                const all = chosen.flatMap((a) =>
+                  (opened.get(a.id) ?? []).map((form) => ({ a, form })),
+                );
+                moreForms(pressed, all.length, "dialog-forms");
+                all
                   .slice(0, maxForms)
                   .forEach(({ a, form }) =>
                     saves(
@@ -899,6 +902,7 @@ export async function verifyChange(
                       "dialog-" + a.id + "-",
                     ),
                   );
+              }
             }
           });
         if (actions.length > maxActions)
@@ -913,6 +917,19 @@ export async function verifyChange(
             }),
           );
       });
+      function moreForms(group: Group, count: number, name: string) {
+        if (count > maxForms)
+          group.add(async (to) =>
+            reportTo(to)(name, "More forms", {
+              status: "look-at",
+              reason:
+                count -
+                maxForms +
+                " more were found and not tested. The limit is " +
+                maxForms,
+            }),
+          );
+      }
       function saves(
         group: Group,
         form: SimpleForm,
@@ -920,15 +937,23 @@ export async function verifyChange(
         prefix = "",
       ) {
         check(group, form.name, async (report) => {
-          const { failed, double, sent, session, rejected, silent, request } =
-            await checkForm(
-              browser,
-              project,
-              where,
-              form,
-              saveFixes,
-              listen(form.name),
-            );
+          const {
+            failed,
+            double,
+            sent,
+            session,
+            rejected,
+            untested,
+            silent,
+            request,
+          } = await checkForm(
+            browser,
+            project,
+            where,
+            form,
+            saveFixes,
+            listen(form.name),
+          );
           if (request)
             tested.push({
               page: page.path,
@@ -969,6 +994,13 @@ export async function verifyChange(
               "New entry shows after " + form.name,
               added,
             );
+          if (untested)
+            report(name, form.name, {
+              status: "look-at",
+              reason:
+                "The form was found but could not be opened and filled again, so its save was not tested",
+              next: "Run verify again, or add a scenario for it.",
+            });
           if (silent)
             report(name, form.name, {
               status: "look-at",
@@ -1584,7 +1616,7 @@ export async function verifyChange(
 }
 
 const isInteraction = (id: string) =>
-  /#(?:click-|clicks$|action-|actions$|dialog-|form-\d|search-\d|offline$|empty$|scroll$|focus$|labels$|contrast$|keyboard$|announced$)/.test(
+  /#(?:click-|clicks$|action-|actions$|forms$|dialog-|form-\d|search-\d|offline$|empty$|scroll$|focus$|labels$|contrast$|keyboard$|announced$)/.test(
     id,
   );
 const sourceFile = /\.([cm]?[jt]sx?|vue|svelte|astro|html)$/i;

@@ -67,7 +67,13 @@ export async function open(
       .waitFor({ state: "hidden", timeout: 3000 })
       .catch(() => {});
     if (visit.opener) {
+      const forms = () =>
+        [...document.forms].filter((f) => f.getClientRects().length > 0).length;
+      const before = await page.evaluate(forms);
       await page.locator(visit.opener).click({ timeout: 2000 });
+      // It can take a while to open when much runs at once.
+      for (let i = 0; i < 15 && (await page.evaluate(forms)) <= before; i++)
+        await pause(200);
       await pause(400);
     }
     if (named) await page.evaluate(measureControls);
@@ -574,8 +580,10 @@ export async function findForms(
   project: ProjectConfig,
   visit: Visit,
 ) {
-  const page = await open(browser, project, visit);
-  if (!page) return [];
+  const page =
+    (await open(browser, project, visit)) ??
+    (await open(browser, project, visit));
+  if (!page) throw Error("The page did not open again");
   try {
     return await formsOn(page);
   } catch {
@@ -701,6 +709,8 @@ export async function checkForm(
   session?: Outcome;
   rejected?: Outcome;
   silent?: boolean;
+  // It was found, and then could not be opened or filled.
+  untested?: boolean;
   // Method and path of the save.
   request?: string;
 }> {
@@ -905,8 +915,8 @@ export async function checkForm(
       };
     }
   }
-  const first = await failing();
-  if (!first) return {};
+  const first = (await failing()) ?? (await failing());
+  if (!first) return { untested: true };
   if (!first.sent) return first.left || form.choices ? {} : { silent: true };
   const request = lastKey;
   const values = typed.map((f) => f.value);

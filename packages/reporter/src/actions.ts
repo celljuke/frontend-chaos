@@ -32,8 +32,10 @@ export async function findActions(
   project: ProjectConfig,
   visit: Visit,
 ): Promise<Action[]> {
-  const page = await open(browser, project, visit, true);
-  if (!page) return [];
+  const page =
+    (await open(browser, project, visit, true)) ??
+    (await open(browser, project, visit, true));
+  if (!page) throw Error("The page did not open again");
   try {
     const found: Action[] = [];
     for (const control of await page.evaluate(openers, "actions" as const)) {
@@ -122,9 +124,14 @@ export async function checkAction(
       await page.close().catch(() => {});
     }
   };
-  const outcome = await repeated(async () => {
+  let failed = false;
+  const press = async (): Promise<Outcome | undefined> => {
+    failed = false;
     const page = await open(browser, project, visit);
-    if (!page) return;
+    if (!page) {
+      failed = true;
+      return;
+    }
     const state = { writes: [] as { at: number }[], left: false };
     const dialogs: string[] = [];
     let armed = false;
@@ -166,16 +173,29 @@ export async function checkAction(
       armed = true;
       await page.locator(action.selector).click({ timeout: 2000 });
       if (!(await arrived(state, 8)) && !state.left) {
-        const added = await page.evaluate(newForms, known);
+        // A dialog can take a while to open when much runs at once.
+        let added = await page.evaluate(newForms, known);
+        for (
+          let i = 0;
+          i < 10 && !added.length && !state.writes.length && !state.left;
+          i++
+        ) {
+          if (await page.evaluate(confirmButton)) break;
+          await pause(200);
+          added = await page.evaluate(newForms, known);
+        }
         if (added.length) {
           forms = (await formsOn(page)).filter((f) => added.includes(f.index));
           return;
         }
         // An app can ask for confirmation in its own dialog.
-        const confirm = await page.evaluate(confirmButton);
-        if (!confirm) return;
-        await page.locator(confirm).click({ timeout: 2000 });
-        if (!(await arrived(state, 10))) return;
+        const confirm =
+          !state.writes.length && (await page.evaluate(confirmButton));
+        if (confirm) {
+          await page.locator(confirm).click({ timeout: 2000 });
+          await arrived(state, 10);
+        }
+        if (!state.writes.length) return;
       }
       if (state.left) return;
       let problems: SaveProblem[];
@@ -215,10 +235,17 @@ export async function checkAction(
           : found.map((p) => fixes[p]).join(" "),
       };
     } catch {
+      failed = true;
       return;
     } finally {
       await page.close().catch(() => {});
     }
+  };
+  const outcome = await repeated(async () => {
+    const found = await press();
+    if (!failed) return found;
+    const again = await press();
+    return failed ? unsure("The button could not be tried") : again;
   });
   const count = again && outcome && request ? await sentTwice() : undefined;
   return {
@@ -306,21 +333,34 @@ export const checkEmptyFlash = (
       });
       for (let i = 0; !asked && i < 30; i++) await pause(100);
       if (!asked) return;
-      const look = async () => {
-        const { lines, busy: loading } = await text(page, visit);
-        return loading ||
-          lines.some((l) => /^(?:loading|please wait)\b/i.test(l))
-          ? []
-          : lines.filter((l) => l.length <= 80 && isEmptyState(l));
-      };
+      // Many checks run at once, so a page can need seconds to show itself. Look
+      // until the same claim is there twice, or until it says that it is loading.
+      const seen = new Set<string>();
+      let claims: string[] = [],
+        earlier: string[] = [],
+        waiting = 0;
       // A page may need a moment before it shows that it is loading.
       await pause(700);
-      const first = await look();
-      await pause(500);
-      const second = await look();
+      for (let i = 0; i < 8 && !claims.length && waiting < 3; i++) {
+        if (i) await pause(500);
+        const { lines, busy: loading } = await text(page, visit);
+        for (const line of lines) seen.add(line);
+        const tells =
+          loading || lines.some((l) => /^(?:loading|please wait)\b/i.test(l));
+        waiting = tells ? waiting + 1 : 0;
+        const now = tells
+          ? []
+          : lines.filter((l) => l.length <= 80 && isEmptyState(l));
+        claims = now.filter((l) => earlier.includes(l));
+        earlier = now;
+      }
       release();
-      const claims = first.filter((l) => second.includes(l));
-      if (!claims.length) return { status: "passed" };
+      if (!claims.length)
+        return waiting || seen.size
+          ? { status: "passed" }
+          : unsure(
+              "The page showed no text while its data was held back, so it is not clear what it says while loading",
+            );
       await page
         .waitForLoadState("networkidle", { timeout: visit.timeoutMs })
         .catch(() => {});
@@ -330,9 +370,14 @@ export const checkEmptyFlash = (
         .first()
         .waitFor({ state: "hidden", timeout: 3000 })
         .catch(() => {});
-      await pause(300);
-      const { lines } = await text(page, visit);
-      return claims.some((l) => !lines.includes(l))
+      // The claim is true if it stays once the data is there.
+      let gone = false;
+      for (let i = 0; i < 12 && !gone; i++) {
+        await pause(300);
+        const { lines } = await text(page, visit);
+        gone = claims.some((l) => !lines.includes(l));
+      }
+      return gone
         ? {
             status: "broke",
             reason:

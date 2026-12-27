@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: celljuke/frontend-chaos@v1.6.3
+      - uses: celljuke/frontend-chaos@v1.6.4
         with:
           setup: npm ci && npm run build
           start: npm run start

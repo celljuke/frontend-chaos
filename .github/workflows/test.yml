@@ -5,7 +5,7 @@ permissions:
 jobs:
   chromium:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
@@ -22,6 +22,20 @@ jobs:
         env:
           FC_TEST_HOST: app.frontend-chaos.test
           FC_ALL_BROWSERS: "1"
+  # The packed package and its demo, next to the tests so that both stay short.
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm install --global pnpm@10.5.2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm run demo
       - run: bash tests/smoke.sh
       - run: bash scripts/verify-package.sh

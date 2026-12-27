@@ -2,6 +2,14 @@
 
 Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
 
+## 1.6.5
+
+Run `npx frontend-chaos update` after installing, then restart your agent.
+
+- **The same result in every run.** On a slow page, `verify` could miss text such as “No orders” that shows while the orders are still loading. It now looks for longer and waits until the page has shown something.
+- **Forms that open late.** A form in a slow dialog could go missing from the report. It is now tested, or the report says that it was not. The report also says when a page has more than three forms.
+- **Empty session file.** The search for a real address explains this too.
+
 ## 1.6.4
 
 Run `npx frontend-chaos update` after installing, then restart your agent.

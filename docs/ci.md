@@ -23,6 +23,8 @@ jobs:
         with:
           setup: npm ci && npm run build
           start: npm run start
+          # INCOMPLETE is green without this line. See "Make INCOMPLETE fail".
+          # require-complete: "true"
 ```
 
 Without a config file, the address is guessed from your framework. Set `origin: http://localhost:3000` if the guess is wrong. For apps without file routes, and for addresses such as `/orders/[id]`, name the pages.
@@ -39,7 +41,20 @@ The result is on the summary page of the run. New problems come first. Problems 
 | --- | --- |
 | PASS | Passes |
 | FAIL. The change broke something | Fails |
-| INCOMPLETE. Some checks could not run | Passes with a warning. Set `require-complete: "true"` to make it fail |
+| INCOMPLETE. Some checks could not run | Passes with a warning. See [Make INCOMPLETE fail](#make-incomplete-fail) |
+
+## Make INCOMPLETE fail
+
+INCOMPLETE means that nothing new broke, but something could not be checked. By default the check is still green, so it is easy to miss. Remove the `#` before `require-complete: "true"` to make it red.
+
+Look at a few results first, because a healthy app can be INCOMPLETE too. These are common reasons.
+
+| Reason | What to do |
+| --- | --- |
+| The pull request changes no page, for example only the README or server code | Name a page that is always checked, such as `pages: /` |
+| A changed page has an address such as `/orders/[id]` | Name a real one, such as `pages: /orders/42` |
+| Changed code sends data, and no scenario tests a double click and a failed save | [Add the two scenarios](scenarios.md#test-a-failed-save) |
+| The page makes more than eight requests | Add `args: --max-reads=20` |
 
 ## How it finds old problems
 

@@ -1,10 +1,6 @@
 import type { Browser, Page, Request } from "playwright";
 import { isRead } from "@frontend-chaos/network";
-import {
-  beforeSave,
-  judgeFailedSave,
-  type SaveProblem,
-} from "@frontend-chaos/playwright";
+import { beforeSave, type SaveProblem } from "@frontend-chaos/playwright";
 import { isEmptyState } from "@frontend-chaos/ui";
 import { digest } from "./index.js";
 import {
@@ -12,6 +8,8 @@ import {
   busy,
   formsOn,
   isWrite,
+  judgeSave,
+  nothingAlone,
   open,
   openers,
   pause,
@@ -20,6 +18,7 @@ import {
   text,
   unclearReason,
   unsure,
+  type Alone,
   type Control,
   type Outcome,
   type SimpleForm,
@@ -72,8 +71,8 @@ export async function checkAction(
   fixes: Record<SaveProblem, string>,
   // Also press twice. Only wanted when the code behind the button changed.
   again = false,
-  // What the page sends without any click, such as an automatic save.
-  background: ReadonlySet<string> = new Set(),
+  // What the page does without any click, such as an automatic save.
+  alone: Alone = nothingAlone(),
 ): Promise<{
   outcome?: Outcome;
   forms?: SimpleForm[];
@@ -163,7 +162,7 @@ export async function checkAction(
             : route.fallback();
         // What the page sends by itself does not belong to the button.
         if (!armed) usual.add(key(r));
-        else if (!late && !usual.has(key(r)) && !background.has(key(r))) {
+        else if (!late && !usual.has(key(r)) && !alone.writes.has(key(r))) {
           request ??= key(r);
           state.writes.push({ at: Date.now() });
         }
@@ -200,7 +199,7 @@ export async function checkAction(
       if (state.left) return;
       let problems: SaveProblem[];
       try {
-        problems = await judgeFailedSave(
+        problems = await judgeSave(
           page,
           {
             failedSave: "action",
@@ -215,6 +214,7 @@ export async function checkAction(
             sent: () => state.writes.length,
             lastSent: () => state.writes.at(-1)!.at,
           },
+          alone.lines,
         );
       } catch (error) {
         return unsure(unclearReason(error));

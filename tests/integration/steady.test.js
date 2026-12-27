@@ -92,3 +92,67 @@ b.onclick = () => { slot.innerHTML = ""; fetch("/api/files").then((r) => { if (!
     reason: expect.stringContaining("showed nothing new"),
   });
 }, 120000);
+
+// Says some time after the start that a service cannot be reached.
+const notice = (ms, line) =>
+  `<p id="live"></p><script>setTimeout(() => { live.textContent = "${line}"; }, ${ms});</script>`;
+const joins = `<script>setInterval(() => fetch("/api/liveblocks-auth", { method: "POST", body: "{}" }).catch(() => {}), 300);</script>`;
+
+test("a notice about something else is no error message", async (t) => {
+  const tab = (fail) => `<h1>Case</h1><div role="tablist">
+<button role="tab" aria-selected="true">Details</button><button role="tab" aria-selected="false" id="b">Files</button></div><div id="slot"></div><script>
+b.onclick = () => { fetch("/api/files").then((r) => { if (!r.ok) throw 1; slot.innerHTML = "<ul><li>Report one</li></ul>"; }).catch(() => { ${fail} }); };</script>`;
+  const offline = "Live editing is unavailable, so editing is paused";
+  const { verify } = await setup(t, {
+    "/silent": tab("") + notice(3500, offline),
+    // It comes only after the click, also when nothing fails.
+    "/clicked":
+      tab("") +
+      `<p id="live"></p><script>b.addEventListener("click", () => setTimeout(() => { live.textContent = "${offline}"; }, 1500));</script>`,
+    // The tab shows the same words as the notice.
+    "/twice": tab(`slot.textContent = "${offline}"`) + notice(3500, offline),
+    "/told":
+      tab('slot.textContent = "Could not load the files"') +
+      notice(3500, offline),
+  });
+  const [silent, clicked, twice, told] = await Promise.all(
+    ["/silent", "/clicked", "/twice", "/told"].map((p) =>
+      verify(p, "--strict"),
+    ),
+  );
+  for (const found of [silent, clicked])
+    expect(found.find("#click-")).toMatchObject({
+      status: "broke",
+      reason: expect.stringContaining("no data and no error"),
+    });
+  for (const found of [twice, told])
+    expect(found.find("#click-")).toMatchObject({ status: "passed" });
+}, 120000);
+
+test("a page that joins a live service still gets its own form tested", async (t) => {
+  const form = (send, fail) =>
+    `<h1>Alert</h1><form id="f"><label>Name <input name="name"></label><button>Save</button></form><p id="note"></p><script>
+let on; f.onsubmit = (e) => { e.preventDefault(); if (on) return; on = true; setTimeout(async () => { const r = await fetch("/api/${send}", { method: "POST", body: ${send === "ping" ? '"{}"' : "f.name.value"} }).catch(() => ({})); on = false; if (!r.ok) note.textContent = "${fail}"; }, 400); };</script>`;
+  const { verify } = await setup(t, {
+    "/good": form("alerts", "Could not save. Try later.") + joins,
+    // The notice comes, but nothing says that the save failed.
+    "/silent":
+      form("alerts", "") + joins + notice(3500, "Live editing is unavailable"),
+    // Its request cannot be told apart from one that the page sends itself.
+    "/mixed":
+      form("ping", "") +
+      `<script>setInterval(() => fetch("/api/ping", { method: "POST", body: "{}" }).catch(() => {}), 500);</script>`,
+  });
+  const [good, silent, mixed] = await Promise.all(
+    ["/good", "/silent", "/mixed"].map((p) => verify(p, "--strict")),
+  );
+  for (const name of ["failed", "sent", "double"])
+    expect(good.find("form-1-" + name)).toMatchObject({ status: "passed" });
+  expect(silent.find("form-1-sent")).toMatchObject({ status: "passed" });
+  expect(["broke", "look-at"]).toContain(silent.find("form-1-failed").status);
+  expect(mixed.find("form-1-failed")).toBeUndefined();
+  expect(mixed.find("form-1")).toMatchObject({
+    status: "look-at",
+    reason: expect.stringContaining("not tested"),
+  });
+}, 120000);

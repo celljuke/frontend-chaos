@@ -61,6 +61,7 @@ export const sendSaves = new WeakMap<
 export { remember } from "./remember.js";
 export { procedures, trpcRead, peerReads } from "./trpc.js";
 export {
+  isLiveSignIn,
   observe,
   impactOf,
   cleanText,

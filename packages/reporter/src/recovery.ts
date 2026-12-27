@@ -34,7 +34,26 @@ export type PageText = {
   busy: boolean;
   // Lines that only one of two normal loads showed.
   varying?: string[];
+  // What the page also shows without a failure, for example some time later.
+  own?: LineCounts;
 };
+// How often each line is on the page at once. The same message can come from
+// two parts of the page, and only the second one is about the failure.
+export type LineCounts = Map<string, number>;
+export async function countLines(page: Page): Promise<LineCounts> {
+  const found: LineCounts = new Map();
+  const all = await page.evaluate(() => document.body.innerText);
+  for (const line of all.split("\n")) {
+    const key = same(line.trim());
+    if (key) found.set(key, (found.get(key) ?? 0) + 1);
+  }
+  return found;
+}
+export function addCounts(to: LineCounts, more: LineCounts) {
+  for (const [line, count] of more)
+    to.set(line, Math.max(count, to.get(line) ?? 0));
+  return to;
+}
 // Text that differs between two normal loads says nothing about a failure.
 export function commonText(a: PageText, b?: PageText): PageText {
   if (!b) return a;
@@ -91,7 +110,10 @@ export function compareLoads(
   const before = new Set(good.lines.map(same)),
     after = new Set(failing.lines.map(same));
   const lost = [...before].filter((line) => !after.has(line));
-  const varying = new Set(good.varying?.map(same));
+  const varying = new Set([
+    ...(good.varying?.map(same) ?? []),
+    ...(good.own?.keys() ?? []),
+  ]);
   const added = failing.lines.filter(
     (line) => !before.has(same(line)) && !varying.has(same(line)),
   );
@@ -351,7 +373,13 @@ export async function failTogether(
     const gap = times.length > 1 ? times.at(-1)! - times.at(-2)! : 0;
     if (now - (times.at(-1) ?? start) >= Math.max(6000, 2 * gap + 1500)) break;
   }
-  const known = new Set([...usual.lines, ...(usual.varying ?? [])].map(same));
+  const known = new Set(
+    [
+      ...usual.lines,
+      ...(usual.varying ?? []),
+      ...(usual.own?.keys() ?? []),
+    ].map(same),
+  );
   const fresh = (lines: string[]) => lines.filter((l) => !known.has(same(l)));
   const text = await page.evaluate(noticeLines);
   const found = [];
@@ -713,6 +741,17 @@ export async function watchRead(
     const text = await page.evaluate(noticeLines);
     // Text that a normal load also shows says nothing about this failure.
     const usual = new Set(reference?.lines.map(same));
+    const own = reference?.own;
+    const counts = own?.size ? await countLines(page) : undefined;
+    // The page says this by itself, so it is not about the failed request.
+    const isOwn = (line: string) =>
+      !input.errorMarker &&
+      !!counts &&
+      line
+        .split("\n")
+        .map((l) => same(l.trim()))
+        .filter(Boolean)
+        .every((l) => own!.has(l) && (counts.get(l) ?? 0) <= own!.get(l)!);
     const clean = (lines: string[]) => lines.slice(0, 5).map(cleanText);
     if (text.blank) return { kind: "blank" };
     const busy =
@@ -726,7 +765,10 @@ export async function watchRead(
     const alert = (
       await alerts.evaluateAll(readAlerts, { prior: baseline, generic })
     )
-      .filter((a) => !a.known && (!a.line || !usual.has(same(a.line))))
+      .filter(
+        (a) =>
+          !a.known && (!a.line || (!usual.has(same(a.line)) && !isOwn(a.line))),
+      )
       // An empty state can use the alert role too.
       .filter(
         (a) =>
@@ -745,7 +787,7 @@ export async function watchRead(
         lines: clean(alert.filter(Boolean)),
       };
     const isNew = (l: string) =>
-      !baselineLines.includes(l) && !usual.has(same(l));
+      !baselineLines.includes(l) && !usual.has(same(l)) && !isOwn(l);
     const fresh = errorLines(
       text.errors.filter(isNew),
       text.empty.filter(isNew),
@@ -758,7 +800,7 @@ export async function watchRead(
         announced: await page.evaluate(isAnnounced, fresh),
       };
     if (busy) return { kind: "stuck-loading", via: "marker" };
-    text.loading = text.loading.filter((l) => !usual.has(same(l)));
+    text.loading = text.loading.filter((l) => !usual.has(same(l)) && !isOwn(l));
     if (text.loading.length)
       return {
         kind: "stuck-loading",

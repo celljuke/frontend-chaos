@@ -29,11 +29,12 @@ import { checkPath } from "./check-path.js";
 import { checklistFile, isApproved, readChecklist } from "./checklist.js";
 import { discover, type Discovery, type Read } from "./discover.js";
 import {
-  backgroundWrites,
   checkClick,
   checkForm,
   discoverClicks,
   findForms,
+  nothingAlone,
+  watchAlone,
   type Outcome,
   type SimpleForm,
   type Visit,
@@ -502,21 +503,22 @@ export async function verifyChange(
       auth: page.auth,
       timeoutMs: input.timeoutMs,
     };
+    // The page can save something or show a notice by itself. Learn that next to
+    // other checks.
+    const alone = input.clicks
+      ? watchAlone(browser, project, {
+          ...page,
+          ready,
+          timeoutMs: input.timeoutMs,
+        }).catch(nothingAlone)
+      : Promise.resolve(nothingAlone());
     // Every failed request is compared with the same normal page.
     let normal: ReturnType<typeof normalPage> | undefined;
     const usual = () =>
       (normal ??= normalPage(browser, project, {
         ...common,
         loading: page.loading,
-      }));
-    // The page can save something by itself. Learn that next to other checks.
-    const background: Promise<Set<string>> = input.clicks
-      ? backgroundWrites(browser, project, {
-          ...page,
-          ready,
-          timeoutMs: input.timeoutMs,
-        }).catch(() => new Set<string>())
-      : Promise.resolve(new Set<string>());
+      }).then(async (p) => p && { ...p, own: (await alone).lines }));
     const run = (extra: object) =>
       scan(
         browser,
@@ -544,7 +546,7 @@ export async function verifyChange(
         ),
       );
     } catch (error) {
-      await background;
+      await alone;
       add({
         ...base,
         id: id("opens"),
@@ -620,7 +622,7 @@ export async function verifyChange(
             }),
           );
     await tasks.done();
-    await background;
+    await alone;
     // Repeat what is doubtful with little else running next to it.
     const repeat = async (list: Read[]) => {
       const queue = new Queue(2);
@@ -810,6 +812,7 @@ export async function verifyChange(
                 visit,
                 click,
                 listen(click.name),
+                (await alone).lines,
               ),
             ),
           );
@@ -879,7 +882,7 @@ export async function verifyChange(
                 action,
                 saveFixes,
                 sending,
-                await background,
+                await alone,
               );
               if (outcome && request)
                 tested.push({
@@ -957,6 +960,7 @@ export async function verifyChange(
             rejected,
             untested,
             silent,
+            mixed,
             request,
           } = await checkForm(
             browser,
@@ -965,7 +969,7 @@ export async function verifyChange(
             form,
             saveFixes,
             listen(form.name),
-            await background,
+            await alone,
           );
           if (request)
             tested.push({
@@ -1013,6 +1017,13 @@ export async function verifyChange(
               reason:
                 "The form was found but could not be opened and filled again, so its save was not tested",
               next: "Run verify again, or add a scenario for it.",
+            });
+          if (mixed)
+            report(name, form.name, {
+              status: "look-at",
+              reason:
+                "Only requests were seen that the page also sends by itself, so its save was not tested",
+              next: "Add a scenario for it.",
             });
           if (silent)
             report(name, form.name, {

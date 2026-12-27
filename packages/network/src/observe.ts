@@ -33,6 +33,11 @@ function under(value: string, prefix: string) {
     value.startsWith(prefix.endsWith("/") ? prefix : prefix + "/")
   );
 }
+// A service for working together asks to join a live channel.
+export const isLiveSignIn = (path: string) =>
+  /(?:^|\/)(?:(?:api\/)?(?:liveblocks|pusher|ably|partykit|hocuspocus|tiptap|supabase\/realtime)(?:[-_/](?:auth|token|user-auth|channel-auth))+|broadcasting\/(?:user-)?auth)\/?$/i.test(
+    path,
+  );
 export function impactOf(
   request: {
     url: string;
@@ -56,15 +61,8 @@ export function impactOf(
     prefetch(request.headers)
   )
     return "note";
-  // A service for working together asks to join a live channel. Its sockets are
-  // closed here anyway, and the page has its own data without them.
-  if (
-    reason === "write" &&
-    /(?:^|\/)(?:(?:api\/)?(?:liveblocks|pusher|ably|partykit|hocuspocus|tiptap|supabase\/realtime)(?:[-_/](?:auth|token|user-auth|channel-auth))+|broadcasting\/(?:user-)?auth)\/?$/i.test(
-      url.pathname,
-    )
-  )
-    return "review";
+  // Its sockets are closed here anyway, and the page has its data without them.
+  if (reason === "write" && isLiveSignIn(url.pathname)) return "review";
   const data = ["fetch", "xhr", "eventsource"].includes(request.type);
   if (own || loopback(url.hostname)) {
     if (data || (reason === "write" && request.type === "document"))

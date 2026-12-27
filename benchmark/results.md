@@ -1,6 +1,6 @@
 # Benchmark results
 
-Frontend Chaos 1.6.3 caught 33 of 36 planted bugs and missed 3. It reported a problem on 0 of the 36 fixed pages.
+Frontend Chaos 1.6.4 caught 33 of 36 planted bugs and missed 3. It reported a problem on 0 of the 36 fixed pages.
 
 | Page | Planted bug | Broken page | Fixed page |
 | --- | --- | --- | --- |

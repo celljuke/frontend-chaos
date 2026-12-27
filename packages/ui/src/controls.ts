@@ -577,6 +577,32 @@ export function measureControls(
       skip("disabled");
       continue;
     }
+    // The box around a line in a diagram is mostly empty, and buttons are placed
+    // on the line on purpose. What covers the box says nothing about the line.
+    if (el instanceof SVGGraphicsElement && !(el instanceof SVGSVGElement)) {
+      const shapes = [
+        ...(el instanceof SVGGeometryElement ? [el] : []),
+        ...el.querySelectorAll<SVGElement>(
+          "path,line,polyline,polygon,rect,circle,ellipse,text,image,use,foreignObject",
+        ),
+      ].filter((s) => !s.closest("defs,marker"));
+      if (
+        shapes.length &&
+        shapes.every((s) => {
+          const { fill, fillOpacity } = getComputedStyle(s);
+          return (
+            s.localName === "line" ||
+            (/^(?:path|polyline)$/.test(s.localName) &&
+              (fill === "none" ||
+                fillOpacity === "0" ||
+                fill === "rgba(0, 0, 0, 0)"))
+          );
+        })
+      ) {
+        skip("line in a diagram");
+        continue;
+      }
+    }
     // Skip navigation links may have full-size boxes inside a visually hidden wrapper.
     // A normal clipped container or an unrelated actionable child is still measured.
     if (el.matches('a[href^="#"]') && el.getAttribute("href")!.length > 1) {

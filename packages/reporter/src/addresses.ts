@@ -1,13 +1,14 @@
 // Find a real address for a page such as /orders/[id] by reading the links of
 // other pages. Nothing is clicked and nothing is guessed.
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { matchesRoute } from "./change.js";
 import { open } from "./interact.js";
-import type { ProjectConfig } from "./project.js";
+import { navigationHint, type ProjectConfig } from "./project.js";
 
 // Opening one of these can use up a link or change something.
 const never =
   /(?:^|[/_.[-])(?:token|invite|invitation|reset|verify|confirm|unsubscribe|log-?out|sign-?out|callback|delete|remove|cancel)(?:$|[\]/_.-])/i;
+const signIn = /\/(?:sign-?in|log-?in)(?:\/|$)/i;
 const maxPages = 6;
 // Pages above the wanted one come first, because lists link to their items.
 export function whereToLook(
@@ -60,14 +61,28 @@ export async function findAddresses(
 ) {
   const found = new Map<string, string>(),
     looked: string[] = [];
+  let signedOut: string | undefined;
   const left = () => wanted.filter((w) => !found.has(w) && !never.test(w));
   const queue = whereToLook(wanted, routes, first);
   const origin = new URL(project.origin).origin;
   while (queue.length && looked.length < maxPages && left().length) {
     const path = queue.shift()!;
     looked.push(path);
-    const page = await open(browser, project, { path, timeoutMs });
+    let opened: Page | undefined;
+    const page = await open(
+      browser,
+      project,
+      { path, timeoutMs },
+      false,
+      (p) => void (opened = p),
+    );
+    // The page may send the user to its sign-in, in the browser or before.
+    const hint = opened && navigationHint(opened);
+    if (hint && /sign-in/.test(hint)) signedOut = hint;
     if (!page) continue;
+    const at = new URL(page.url()).pathname;
+    if (signIn.test(at) && !signIn.test(path))
+      signedOut = path + " led to " + at + ".";
     try {
       const links = await page.evaluate(
         (own) =>
@@ -99,5 +114,5 @@ export async function findAddresses(
       await page.close().catch(() => {});
     }
   }
-  return { found, looked };
+  return { found, looked, signedOut };
 }

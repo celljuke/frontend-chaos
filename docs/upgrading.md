@@ -2,6 +2,16 @@
 
 Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
 
+## 1.6.4
+
+Run `npx frontend-chaos update` after installing, then restart your agent.
+
+- **Live updates on local names.** In 1.6.3, a stream of server-sent events ended after 1.5 seconds if the app runs on a name such as `app.test` or uses `caFile`. The app then showed messages about its connection, and a missing error message could go unnoticed. The stream now stays open there too.
+- **Pages with only text.** A page without buttons, links or fields is no longer INCOMPLETE.
+- **Expired sign-in.** If the search for a real address such as `/orders/42` needs a sign-in, the report says so.
+- **Lines in a diagram.** A button that is placed on a line, as in a flow chart, is no longer reported.
+- **Live services.** A blocked sign-in of Liveblocks, Pusher, Ably or a similar service no longer makes the page INCOMPLETE. The request is still blocked.
+
 ## 1.6.3
 
 Run `npx frontend-chaos update` after installing, then restart your agent. Healthy changes now end as INCOMPLETE less often, so the example for GitHub sets `require-complete: "true"`. The default has not changed.

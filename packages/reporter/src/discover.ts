@@ -40,6 +40,8 @@ export type Discovery = {
   reads: Read[];
   modules: string[];
   notices: string[];
+  // It shows its own text and says nowhere that it is still loading.
+  settled?: boolean;
 };
 const internal =
   /^\/(_next|_nuxt|__nextjs|_astro|_app|@|node_modules|\.vite|__vite)|\.(?:map|m?js|css|hot-update\.json)$/;
@@ -318,6 +320,12 @@ export async function discover(
       };
     const after = await first.page.evaluate(candidates);
     const text = await first.page.evaluate(noticeLines);
+    const settled =
+      !text.loading.length &&
+      !!(await first.page.evaluate(mainText)).trim() &&
+      !(await visibleOne(first.page, [
+        input.loading ?? '[aria-busy="true"],[role="progressbar"]',
+      ]));
     let ready = input.ready;
     if (!ready) {
       const fresh = after.filter((s) => !first.before.includes(s));
@@ -398,6 +406,7 @@ export async function discover(
     }
     return {
       ready,
+      settled,
       reads: list,
       modules: [...first.modules],
       notices: [...text.errors.slice(0, 20), ...text.loading],

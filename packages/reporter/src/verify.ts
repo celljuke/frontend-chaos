@@ -354,7 +354,8 @@ export async function verifyChange(
   ];
   // Pages such as /orders/[id] need the address of a real order.
   const seekers = plan.dynamic.slice(0, 20);
-  let looked: string[] = [];
+  let looked: string[] = [],
+    signedOut: string | undefined;
   if (seekers.length) {
     const auth =
       input.pages.length > 0 && input.pages.every((p) => p.auth)
@@ -381,8 +382,12 @@ export async function verifyChange(
           timeoutMs: input.timeoutMs,
         });
         looked = result.looked;
+        signedOut = result.signedOut;
         for (const [route, address] of result.found) found.set(route, address);
-      }).catch(() => {});
+      }).catch((error) => {
+        // Without a usable session, no page was opened at all.
+        if (/session/i.test(String(error?.message))) signedOut = error.message;
+      });
     for (const route of seekers) {
       const address = found.get(route.path);
       if (!address) continue;
@@ -1029,7 +1034,7 @@ export async function verifyChange(
             ...base,
             id: id(row.name),
             title: names[row.name] ?? row.name,
-            ...judgeLayout(row, report, input.strict),
+            ...judgeLayout(row, report, input.strict, seen!.settled),
           });
     }
     // Make the request slow, then make it fail. An earlier doubtful result
@@ -1187,10 +1192,14 @@ export async function verifyChange(
       status: "not-checked",
       reason:
         "This page needs a real address" +
-        (looked.length
-          ? ", and no link to one was found on " + looked.join(", ")
-          : ""),
-      next: "Name one that exists in your test data.",
+        (signedOut
+          ? ", and the pages that may link to one need a sign-in. " + signedOut
+          : looked.length
+            ? ", and no link to one was found on " + looked.join(", ")
+            : ""),
+      next: signedOut
+        ? "Sign in again, or name one that exists in your test data."
+        : "Name one that exists in your test data.",
     });
   if (plan.skipped.length)
     add({
@@ -1643,6 +1652,8 @@ export function judgeLayout(
   row: Row,
   report: ScanReport,
   strict = true,
+  // The page has loaded, so missing controls are not late ones.
+  settled = false,
 ): Judged {
   const evidence = [report.dir + "/report.html"];
   const defects = (report.defects ?? []).filter(
@@ -1683,12 +1694,20 @@ export function judgeLayout(
   if (row.status === "incomplete")
     return { status: "not-checked", reason: row.detail, evidence };
   if (row.geometry && !row.geometry.evaluated)
-    return {
-      status: "not-checked",
-      reason: "No controls were found on the page",
-      next: "Give a ready marker that appears once the page has loaded.",
-      evidence,
-    };
+    if (settled)
+      return {
+        status: "look-at",
+        reason:
+          "The page has text but no buttons, links or fields, so there was nothing to measure",
+        evidence,
+      };
+    else
+      return {
+        status: "not-checked",
+        reason: "No controls were found on the page",
+        next: "Give a ready marker that appears once the page has loaded.",
+        evidence,
+      };
   // Exceptions are reported by the page check.
   const layout =
     row.geometry?.errors.length || row.findings?.length || row.unmeasured;

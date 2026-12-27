@@ -1,4 +1,5 @@
 import { allowNextDebug } from "./next-debug.js";
+import { streamProxy } from "./stream-proxy.js";
 import { lookup } from "node:dns/promises";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -289,7 +290,8 @@ async function forward(
     return route.abort();
   }
   // A stream stays open, so it cannot be collected first. The browser reads it
-  // from the server itself, which is only safe where no name can lead elsewhere.
+  // from the server itself. A name such as app.test goes through a proxy that
+  // knows only the verified addresses.
   if (response.open) return route.continue();
   await route.fulfill(response);
 }
@@ -328,8 +330,6 @@ async function localResponse(
       delete headers[key];
   headers.host = url.host;
   headers["accept-encoding"] = "identity";
-  const canStay =
-    req.method() === "GET" && !target.ca && literal.test(url.hostname);
   const response = await new Promise<{
     status: number;
     headers: Record<string, string>;
@@ -369,9 +369,10 @@ async function localResponse(
         res.on("data", (chunk) => chunks.push(chunk));
         res.on("error", fail);
         const live =
+          req.method() === "GET" &&
           status === 200 &&
           /^text\/event-stream\b/i.test(res.headers["content-type"] ?? "");
-        if (live && canStay) {
+        if (live) {
           done({ status, headers: {}, body: Buffer.alloc(0), open: true });
           res.destroy();
           return;
@@ -394,13 +395,6 @@ async function localResponse(
           done({ status, headers: output, body: Buffer.concat(chunks) });
         };
         res.on("end", finish);
-        // Elsewhere the page gets the first events and is told not to ask again.
-        if (live)
-          setTimeout(() => {
-            chunks.unshift(Buffer.from("retry: 600000\n\n"));
-            finish();
-            res.destroy();
-          }, 1500);
       },
     );
     upstream.on("error", fail);
@@ -455,10 +449,27 @@ async function openPage(
   const target = await verifyProject(config);
   if (snapshot)
     target.storageState = scopedState(snapshot, new URL(target.origin));
-  const page = await browser.newPage({
-    serviceWorkers: "block",
-    storageState: target.storageState,
-  });
+  const origins = new Map([[target.origin, target.address], ...target.allowed]);
+  const proxy =
+    target.ca ||
+    [...origins.keys()].some((o) => !literal.test(new URL(o).hostname))
+      ? await streamProxy(origins)
+      : undefined;
+  const page = await browser
+    .newPage({
+      serviceWorkers: "block",
+      storageState: target.storageState,
+      // The browser does not know caFile. Everything it asks for by itself goes
+      // through the proxy, to an address whose certificate was just verified.
+      ...(proxy
+        ? { proxy: { server: proxy.server }, ignoreHTTPSErrors: true }
+        : {}),
+    })
+    .catch((error) => {
+      proxy?.close();
+      throw error;
+    });
+  if (proxy) page.once("close", () => proxy.close());
   await page.addInitScript(watchDom);
   observations.set(page, observe(page, target.origin, config.ignoreBlocked));
   readRules.set(page, target.read);

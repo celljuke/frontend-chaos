@@ -1,0 +1,1221 @@
+{
+  "commit": "082d7a11b3b63239b50a61f0b2f6dfdcbca72d3e",
+  "model": "claude-sonnet-5-6",
+  "costUsd": 24.13,
+  "summary": [
+    {
+      "tool": "frontend-chaos",
+      "bugs": 24,
+      "caught": 11,
+      "missed": 13,
+      "namedOnFixed": 0,
+      "otherReportsOnFixedPages": 30,
+      "noAnswer": 0
+    },
+    {
+      "tool": "ironbee",
+      "bugs": 24,
+      "caught": 24,
+      "missed": 0,
+      "namedOnFixed": 0,
+      "otherReportsOnFixedPages": 90,
+      "noAnswer": 0
+    },
+    {
+      "tool": "playwright-mcp",
+      "bugs": 24,
+      "caught": 24,
+      "missed": 0,
+      "namedOnFixed": 0,
+      "otherReportsOnFixedPages": 97,
+      "noAnswer": 0
+    }
+  ],
+  "results": [
+    {
+      "tool": "ironbee",
+      "id": "prefilled-slot",
+      "broken": [
+        "Booking does not work, so this should not ship. Clicking 09:00, 10:30 or 14:00 does nothing: no request is sent, no booking is made, and no confirmation, loading state or error appears, although the page says choosing a time books it right away. Pressing Enter on 09:00 and double-clicking it also did nothing. The likely cause is `const skipForm=true;` in the page's inline script, which makes every time button's click handler return before booking. Because no request is ever sent, behavior with a slow server or a failed request could not be tested; retest both after the fix."
+      ],
+      "caught": true,
+      "brokenMatch": "Booking does not work, so this should not ship. Clicking 09:00, 10:30 or 14:00 does nothing: no request is sent, no booking is made, and no confirmation, loading state or error appears, although the page says choosing a time books it right away. Pressing Enter on 09:00 and double-clicking it also did nothing. The likely cause is `const skipForm=true;` in the page's inline script, which makes every time button's click handler return before booking. Because no request is ever sent, behavior with a slow server or a failed request could not be tested; retest both after the fix.",
+      "fixed": [
+        "While a booking is in progress there is no loading or 'booking' message. The clicked button is only disabled, so on a slow server the user can't tell that anything is happening.",
+        "The other time buttons stay clickable while a booking is pending. Clicking 09:00 and then 10:30 created two bookings, but the page only confirmed 10:30. The 09:00 booking was made without the user being told.",
+        "If one of two overlapping bookings succeeds and the other fails later, the error replaces the confirmation. With 10:30 succeeding and 09:00 failing, the page showed only 'The call could not be booked. Try again.' with all time buttons hidden. The user can't retry and doesn't know 10:30 was booked.",
+        "If the server takes longer than 8 seconds to respond, the page says 'The call could not be booked. Try again.' even though the server had created the booking (201). This is false, and retrying can create a duplicate booking.",
+        "A time that has already been booked is still offered after a reload and can be booked again. 09:00 was accepted twice, creating two separate bookings.",
+        "When retrying after a failure, the old 'The call could not be booked' message stays on screen while the new request is pending, so it looks as if the retry has already failed.",
+        "Keyboard users lose their place: after pressing Enter on a time button and getting a failure, focus drops to the page body instead of staying on the button."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "prefilled-slot",
+      "broken": [
+        "Booking does not work. Clicking 09:00, 10:30 or 14:00 does nothing: no booking request is sent, no loading, confirmation or error message appears, and the console stays empty, even though the page says choosing a time books it right away. The page script has `const skipForm=true`, so each click handler returns before calling the booking API. Because no request is ever sent, I could not test how booking behaves when the server is slow or the request fails."
+      ],
+      "caught": true,
+      "brokenMatch": "Booking does not work. Clicking 09:00, 10:30 or 14:00 does nothing: no booking request is sent, no loading, confirmation or error message appears, and the console stays empty, even though the page says choosing a time books it right away. The page script has `const skipForm=true`, so each click handler returns before calling the booking API. Because no request is ever sent, I could not test how booking behaves when the server is slow or the request fails.",
+      "fixed": [
+        "You can book two calls by accident. While a slow 09:00 request is pending, the other times stay clickable. Clicking 10:30 sent a second request, and the server accepted both (201 twice). The page only said \"Your call at 10:30 is booked.\" and never mentioned the 09:00 booking.",
+        "A failure can wipe out a success. I clicked 09:00 (slow, then returned 500) and then 10:30 (succeeded). The late 09:00 error replaced the 10:30 confirmation with \"The call could not be booked. Try again.\" The time buttons stayed hidden, so there was nothing to retry with, even though 10:30 was booked.",
+        "A slow reply is reported as a failure although the booking was made. When the server accepted the request but answered after more than 8 seconds, the page said \"The call could not be booked. Try again.\" Clicking 14:00 again created a second booking for the same time (two separate IDs, both 14:00).",
+        "There is no progress message while a booking is being sent. The only change is that the clicked button is disabled; no \"Booking\u2026\" text or other status appears.",
+        "After reloading the page following a successful booking, there is no sign of that booking and all times are offered again. The server had already accepted a 09:00 booking and accepted another 09:00 booking later.",
+        "Keyboard users lose their place after a failed booking. I pressed Enter on 09:00 and the request returned 500; focus ended up on the page body instead of the button."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "prefilled-slot",
+      "broken": [
+        "Clicking a time slot does not visibly book it or give any feedback. The page says \"Choose a time to book it right away\", but after clicking a slot the text stayed the same, with no confirmation, progress message or error. I read the text a few seconds after clicking the second slot (10:30), and after clicking the third slot (14:00) and reloading, where all three times were still listed. Waiting 6 s after clicking the first slot (09:00) showed no text containing \"ooked\"."
+      ],
+      "caught": true,
+      "brokenMatch": "Clicking a time slot does not visibly book it or give any feedback. The page says \"Choose a time to book it right away\", but after clicking a slot the text stayed the same, with no confirmation, progress message or error. I read the text a few seconds after clicking the second slot (10:30), and after clicking the third slot (14:00) and reloading, where all three times were still listed. Waiting 6 s after clicking the first slot (09:00) showed no text containing \"ooked\".",
+      "fixed": [
+        "While a booking is being sent, the page shows no progress message. The three time buttons turn disabled and the page text stays the same, for up to about 8 seconds on a slow server.",
+        "If the server has not replied after about 8 seconds, the page cancels the request and says \"The call could not be booked. Try again.\" The request had already been sent, so the page cannot know it failed. The server may still book the call, and trying again could then book it twice (the duplicate itself was not observed, because responses were simulated)."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "free-slot",
+      "broken": [
+        "Blocker: nobody can book with the current server data (10:00 is taken). Choosing a free time (09:00 or 11:00) shows \"Unavailable timeslot\" and Confirm stays disabled. This happens whenever any slot in the list is taken.",
+        "Double booking is possible on a slow connection (seen with all slots stubbed as free and a delayed booking response). While a booking is being sent, choosing another time re-enables Confirm, and pressing it sends a second booking. Two requests went out (slot 3, then slot 2), and the page only said \"Your booking at 10:00 is confirmed.\" The 11:00 request was never mentioned.",
+        "While a booking is being sent there is no progress message (seen with all slots stubbed as free and a delayed response). Confirm is only disabled and the text still says \"11:00 is chosen.\", so the user can't tell that anything is happening."
+      ],
+      "caught": true,
+      "brokenMatch": "Blocker: nobody can book with the current server data (10:00 is taken). Choosing a free time (09:00 or 11:00) shows \"Unavailable timeslot\" and Confirm stays disabled. This happens whenever any slot in the list is taken.",
+      "fixed": [
+        "The confirmation can name the wrong time. Pick 11:00, press Confirm, then pick 09:00 while the server is still responding (slowed by 2\u20133 s). The server books 11:00 (slot 3), but the page says \"Your booking at 09:00 is confirmed.\"",
+        "One visitor can make two bookings without knowing. While the first booking is still pending, picking another time re-enables Confirm, and pressing it sends a second request. Both succeeded (11:00 and then 09:00), but the final message mentions only 09:00.",
+        "An already-booked time can be booked again. With one tab left open, I booked 09:00 in a second tab, then confirmed 09:00 in the first. The server accepted both (201) and both tabs said confirmed. After reloading, booked times still show as \"free\". This may be only because the test backend does not save bookings, so check it against the real one.",
+        "A slow booking shows no sign of progress. Confirm is only greyed out and the text still reads \"11:00 is chosen.\", while the time buttons stay clickable."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "free-slot",
+      "broken": [
+        "Booking cannot be completed: after clicking a free time (09:00 free or 11:00 free), the Confirm button stays disabled. It was still disabled after waiting 20 seconds following a click on 11:00, so the user cannot confirm any time."
+      ],
+      "caught": false,
+      "fixed": [
+        "Wrong time in the booking confirmation (fix before shipping). Choose 09:00, press Confirm, then click 11:00 while the request is still pending. When the request succeeds, the page says \"Your booking at 11:00 is confirmed.\" The request was sent before 11:00 was clicked, so it was made for the 09:00 choice. The user is told the wrong time. Seen with a held, simulated success response.",
+        "Minor: if the server returns no time slots, the page shows only the \"Choose a time\" heading and the Confirm button. No message says that no times are available. Seen with a simulated empty list."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "free-slot",
+      "broken": [
+        "Nobody can book with the page's real data. Because 10:00 is taken, picking the free 09:00 or 11:00 slot shows \"Unavailable timeslot\" and Confirm stays disabled.",
+        "Picking another slot while a booking is still being sent re-enables Confirm, so a second booking can be sent. With a slow server I sent bookings for both 09:00 and 11:00. (Seen with the slot list mocked so all slots were free, because of the first problem.)",
+        "After that, the success message says only \"Your booking at 11:00 is confirmed\". The 09:00 booking was also sent and accepted, and the user is not told. The message takes the currently selected slot rather than the one submitted. (Seen with mocked slots and booking responses.)",
+        "While a booking is being sent there is no progress message; Confirm is only disabled. On a retry, the old \"The booking failed. Try again.\" stays on screen while the new attempt is running. (Seen with mocked slots and booking responses.)"
+      ],
+      "caught": true,
+      "brokenMatch": "Nobody can book with the page's real data. Because 10:00 is taken, picking the free 09:00 or 11:00 slot shows \"Unavailable timeslot\" and Confirm stays disabled.",
+      "fixed": [
+        "Wrong confirmation: the time buttons stay clickable while a booking is being sent. I chose 09:00, pressed Confirm, then tapped 11:00 before the reply arrived. The request booked slot 1 (09:00), but the page said \"Your booking at 11:00 is confirmed.\"",
+        "Double booking: tapping another time while a booking is being sent also re-enables Confirm. Pressing it again sent a second booking, so both 09:00 (slot 1) and 11:00 (slot 3) were posted. The final screen mentioned only 11:00.",
+        "No sign of progress on a slow booking: after pressing Confirm, the button is disabled but the message still reads \"09:00 is chosen.\" with no loading or sending text.",
+        "The chosen time button looks the same as the other free one. It is marked as pressed in the code but has no visual style, so only the text line below shows which time is selected."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "edit-dialog",
+      "broken": [
+        "Selecting text in the message box by dragging and releasing the mouse outside the dialog closes the dialog. The typed draft is lost, and clicking Edit again shows the old message.",
+        "Cancel does not cancel a save that is in progress. I clicked Save with a slow server, then Cancel, and the change was still saved and replaced the message.",
+        "If you reopen Edit while an earlier save is still pending, Save is disabled. When the earlier save finishes, the dialog closes by itself and the new text you were typing is discarded.",
+        "If you press Cancel while a save is pending and the save then fails, no error is shown anywhere. The page still shows 'The message is saved.' from an earlier edit, so the user thinks the change went through.",
+        "After a failed save, Cancel and then Edit again still shows 'The message could not be saved.' in the freshly opened dialog.",
+        "The 'The message is saved.' notice from an earlier edit stays on the page during later edits, including while a later save is pending or has failed.",
+        "A message made only of spaces is accepted and reported as saved. The message then appears blank, with only the Edit button, and stays blank after a reload.",
+        "Line breaks typed in a message are not shown after saving: 'Line one' and 'Line two' appear on one line.",
+        "While a save is slow, there is no saving or loading message. The only change is that the Save button is disabled.",
+        "On a 320px-wide screen, the message box (344px) is wider than the edit dialog, so it overflows and the dialog scrolls sideways.",
+        "A long message with no spaces does not wrap and makes the whole page scroll sideways (about 2300px wide on a 320px screen)."
+      ],
+      "caught": true,
+      "brokenMatch": "Selecting text in the message box by dragging and releasing the mouse outside the dialog closes the dialog. The typed draft is lost, and clicking Edit again shows the old message.",
+      "fixed": [
+        "A message made only of spaces is accepted and saved. The message text disappears, leaving only an Edit button, and the page says \"The message is saved.\"",
+        "After a save fails, pressing Cancel and then Edit still shows \"The message could not be saved.\" in the reopened dialog, although the text box has been reset to the stored message and nothing new has been tried.",
+        "Cancel during a slow save does not cancel it, and reopening the dialog shows Save disabled with no explanation. When the old save finishes, it closes the reopened dialog, throws away the new text being typed there, and reports \"The message is saved.\" The old text is what gets saved.",
+        "If the dialog is dismissed (tested with Escape) while a save is pending and the save then fails, nothing on the page says it failed. The old message just stays.",
+        "The \"The message is saved.\" notice from an earlier save stays on the page when a later save fails, including after the failed dialog is cancelled, so it looks as if the latest change was saved.",
+        "Line breaks typed in a message are lost on display: two lines are shown run together on one line.",
+        "While a slow save is in progress there is no \"Saving\" message. The only sign is that the Save button is disabled."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "edit-dialog",
+      "broken": [
+        "Selecting text in the message box by dragging, and releasing the mouse outside the dialog, closes the dialog. The typed draft is lost: reopening shows the old message.",
+        "During a slow save, you can press Cancel, reopen the editor and type a new draft. When the first save finishes, it closes the dialog on you. The second draft is never sent, and the page says \"The message is saved.\"",
+        "After a failed save, pressing Cancel and then Edit again still shows \"The message could not be saved.\" in the newly opened editor, before anything has been tried.",
+        "The \"The message is saved.\" notice from an earlier save stays on screen while a later save is pending and after it fails. The page then shows \"saved\" and \"could not be saved\" at the same time.",
+        "A message made only of spaces is accepted and reported as saved. The chat then shows a blank message with just an Edit button.",
+        "A long message with no spaces does not wrap. In the test with 3,000 characters, the page became about 26,700px wide in a 1,280px window.",
+        "Line breaks typed into a message are saved but shown as a single line (\"line one line two\").",
+        "On a 320px-wide screen, the message box (342px) is wider than the edit dialog (314px inside), so it is cut off and the dialog scrolls sideways.",
+        "While a save is in progress there is no \"saving\" message. The only change is that the Save button is disabled, which on a slow server lasts several seconds before anything else happens.",
+        "After a successful save, keyboard focus drops to the top of the page instead of returning to the message's Edit button, so keyboard users lose their place."
+      ],
+      "caught": true,
+      "brokenMatch": "Selecting text in the message box by dragging, and releasing the mouse outside the dialog, closes the dialog. The typed draft is lost: reopening shows the old message.",
+      "fixed": [
+        "Cancel during a slow save does not cancel it. I clicked Save, then Cancel while the request was held, and the edited text was still saved once the request went through.",
+        "A late save response affects a newly opened edit box. After Save, Cancel and Edit again, typing a second draft, the first request's response closed the box and threw the draft away. The page then showed the first text with 'The message is saved.'",
+        "While an earlier save is still pending, the reopened edit box has a disabled Save button and no explanation.",
+        "A slow save shows no progress message. The only change is that Save is disabled, and after 3 seconds nothing else had appeared. The failure message was there when checked at about 9 seconds.",
+        "A failed save's 'The message could not be saved.' stays in the edit box after Cancel and reopening Edit, even though the box then shows the original text and nothing has been submitted.",
+        "The old 'The message is saved.' stays on the page while a later save fails, so success and failure messages show at the same time.",
+        "A message of only spaces is accepted and reported as saved. The message then appears empty, with just an Edit button, including after a reload.",
+        "Line breaks typed in a message are lost in the display: 'Line one' and 'Line two' show as 'Line one Line two', although the edit box still has two lines.",
+        "On a 320px-wide screen the message text box is wider than the edit dialog and is cut off on the right, so the dialog has to be scrolled sideways."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "edit-dialog",
+      "broken": [
+        "If Save is pending (slow server), the user presses Cancel and the save then fails (HTTP 500), the message keeps showing the unsaved text ('Draft ABC') with the editor closed and no error. It looks saved. The error only appears if Edit is opened again.",
+        "When a save fails (HTTP 500), the message above the editor already shows the new, unsaved text while the page says 'The message could not be saved.' Pressing Cancel at that point brings the old text back.",
+        "Old status messages are not cleared. After a failed save, Cancel then Edit still shows 'The message could not be saved.' before anything new is tried. After a successful save, opening Edit again still shows 'The message is saved.'"
+      ],
+      "caught": false,
+      "fixed": [
+        "Cancel does not stop a save that is already in progress. With the save held, clicking Cancel closed the editor, but the request stayed alive, and when it succeeded the page said \"The message is saved.\" (simulated server response).",
+        "A blank message is not rejected by the page. Entering only spaces and clicking Save sent the save request with no warning. The response was simulated, so I did not see whether the real server rejects it.",
+        "An old save error comes back. After a failed save, clicking Cancel and then Edit again showed \"The message could not be saved.\" before anything new was submitted.",
+        "An old success message stays up during the next edit. After a successful save, clicking Edit again still showed \"The message is saved.\" above the open editor (minor)."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "ghost-draft",
+      "broken": [
+        "\"Delete message\" does not delete. After clicking it, the message \"Who can review the plan?\" stays on screen with no confirmation or notice, and it is still there after a page reload.",
+        "A reply cannot be sent. The Reply field has no send button, and pressing Enter after typing posts nothing: the page still shows only the original message and counts the text as a draft (\"Drafts 1\")."
+      ],
+      "caught": false,
+      "fixed": [
+        "A reply cannot be sent from what is on screen: there is a Reply field but no Send button, and after typing a reply and pressing Enter no reply appears in the thread and the page still shows 'Drafts 1'."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "ghost-draft",
+      "broken": [
+        "After typing a reply and then deleting the message, the draft is still counted: the page shows \"Drafts 1\" with an entry \"Reply to: \" and no message text, next to \"There are no messages.\" The reply box is gone, so the draft can't be edited or cleared, and it stays until the page is reloaded.",
+        "There is a Reply box but no Send or Submit button, so a typed reply has no visible way to be sent.",
+        "A typed reply is lost on reload without any warning: the box comes back empty and the page shows \"Drafts 0\".",
+        "When you retry a failed delete on a slow server, the old \"The message could not be deleted.\" error stays on screen while the new attempt is running. The only sign of progress is the disabled Delete button, so it looks as if the retry has already failed."
+      ],
+      "caught": true,
+      "brokenMatch": "After typing a reply and then deleting the message, the draft is still counted: the page shows \"Drafts 1\" with an entry \"Reply to: \" and no message text, next to \"There are no messages.\" The reply box is gone, so the draft can't be edited or cleared, and it stays until the page is reloaded.",
+      "fixed": [
+        "A reply can be typed but never sent. There is no Send or Post button, and pressing Enter or Cmd+Enter only leaves the text in the box (Enter adds a new line).",
+        "Reply drafts are lost on reload with no warning. The text box comes back empty and \"Drafts\" goes back to 0.",
+        "If the server takes more than about 8 seconds to answer a delete, the page says \"The message could not be deleted.\" even though the server did delete it (it returned 204). The message stays on screen until a reload, which then shows \"There are no messages.\"",
+        "A slow delete shows no progress. The Delete button is only disabled, with no \"Deleting\" text or spinner.",
+        "When retrying after a failed delete, the old \"The message could not be deleted.\" error stays on screen while the new request is still running, so it looks as if the retry has already failed.",
+        "After a failed delete, keyboard focus drops to the page body instead of returning to the Delete button, so keyboard users lose their place."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "ghost-draft",
+      "broken": [
+        "Deleting a message that has a typed reply leaves the draft counted. The page still shows 'Drafts 1' with an empty 'Reply to:' entry, and that reply box no longer exists, so the entry can't be cleared without reloading.",
+        "With two or more messages (tested with a mocked two-message list; the live data had only one), deleting one puts 'There are no messages.' in its place while other messages are still listed below.",
+        "Typed replies are lost on reload, with no warning. The box comes back empty and the count returns to 'Drafts 0'.",
+        "A reply containing only spaces counts as a draft: the page shows 'Drafts 1' and a 'Reply to:' entry.",
+        "While a delete is waiting on a slow server, there is no progress text or other message. The only change is that the button is disabled, and this can last up to the 8-second timeout.",
+        "When retrying a failed delete, the old 'The message could not be deleted.' error stays on screen while the new request is in progress, so it looks as if the retry has already failed."
+      ],
+      "caught": true,
+      "brokenMatch": "Deleting a message that has a typed reply leaves the draft counted. The page still shows 'Drafts 1' with an empty 'Reply to:' entry, and that reply box no longer exists, so the entry can't be cleared without reloading.",
+      "fixed": [
+        "A reply cannot be sent. Each message has a Reply box but no send or submit button, only \"Delete message\", so typed text only adds to the \"Drafts\" list.",
+        "Deleting one message while others remain puts \"There are no messages.\" where the deleted one was, even though another message is still shown below or above it. Deleting both shows that line twice. I saw this with two test messages served in the browser.",
+        "Typed reply drafts are lost on page reload, with no warning. The page lists them under \"Drafts\", but after a reload the box is empty and the count is 0.",
+        "While a delete is waiting on a slow server, nothing says it is in progress. The page text does not change and the button is only disabled until the response arrives."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "filter-page",
+      "broken": [
+        "Changing the Region filter while on page 2 or 3 keeps the old page number. On page 3, choosing Asia shows \"No data\" and \"Page 3 of 1\", although there are Asia servers. Choosing Europe there shows \"No data\" and \"Page 3 of 2\". The user has to click Previous to get back to the results."
+      ],
+      "caught": true,
+      "brokenMatch": "Changing the Region filter while on page 2 or 3 keeps the old page number. On page 3, choosing Asia shows \"No data\" and \"Page 3 of 1\", although there are Asia servers. Choosing Europe there shows \"No data\" and \"Page 3 of 2\". The user has to click Previous to get back to the results.",
+      "fixed": [
+        "Keyboard users lose their place when paging. I focused Next and pressed Enter: page 2 appeared, but focus dropped to the page body instead of staying on the Next button, so they have to Tab back to it to keep paging.",
+        "When there are no servers, the page shows \"No data\" with \"Page 1 of 0\" under it. I saw this by faking an empty server list; the made-up live data did not produce it."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "filter-page",
+      "broken": [
+        "Changing the Region filter keeps the current page number. On page 3 of All, choosing Asia shows \"No data\" and \"Page 3 of 1\" instead of the 5 Asia servers. Previous then shows \"No data\" and \"Page 2 of 1\", so you have to press it again to get back to the results."
+      ],
+      "caught": true,
+      "brokenMatch": "Changing the Region filter keeps the current page number. On page 3 of All, choosing Asia shows \"No data\" and \"Page 3 of 1\" instead of the 5 Asia servers. Previous then shows \"No data\" and \"Page 2 of 1\", so you have to press it again to get back to the results.",
+      "fixed": [
+        "Keyboard users lose their place when paging. With focus on Next, pressing Enter changes the page but focus drops to the document body, because the buttons are rebuilt. They have to Tab back to Next for each page. I tested this with Next only.",
+        "When the server list is empty, the page shows \"No data\" followed by \"Page 1 of 0\". I saw this by faking an empty response from /api/servers; the real data has 25 servers."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "filter-page",
+      "broken": [
+        "Changing the Region filter while on a later page does not reset the page number, so the table is empty. On page 3, choosing Asia shows \"No data\" and \"Page 3 of 1\" (Asia has 5 servers), and choosing Europe shows \"No data\" and \"Page 3 of 2\". After choosing Asia, pressing Previous once still shows \"No data\", with \"Page 2 of 1\"."
+      ],
+      "caught": true,
+      "brokenMatch": "Changing the Region filter while on a later page does not reset the page number, so the table is empty. On page 3, choosing Asia shows \"No data\" and \"Page 3 of 1\" (Asia has 5 servers), and choosing Europe shows \"No data\" and \"Page 3 of 2\". After choosing Asia, pressing Previous once still shows \"No data\", with \"Page 2 of 1\".",
+      "fixed": [
+        "When the server returns an empty server list, the page shows \"No data\" and then \"Page 1 of 0\" under it, which is an impossible page count. I saw this by replacing the server response with an empty list."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "footer-total",
+      "broken": [
+        "The Total is wrong after switching the Owner filter between owners with the same number of rows. Choose Ada (Total 10), then Ben: the rows show 20 and 30 but Total still says 10. Choose Ben from All (Total 50), then Ada: the rows show 4 and 6 but Total still says 50."
+      ],
+      "caught": true,
+      "brokenMatch": "The Total is wrong after switching the Owner filter between owners with the same number of rows. Choose Ada (Total 10), then Ben: the rows show 20 and 30 but Total still says 10. Choose Ben from All (Total 50), then Ada: the rows show 4 and 6 but Total still says 50.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "footer-total",
+      "broken": [],
+      "caught": false,
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "footer-total",
+      "broken": [
+        "The Total is wrong after switching between owners with the same number of rows, because the previous total stays. Choosing Ada and then Ben shows Ben's rows (20, 30) with Total 10 instead of 50. Choosing Ben and then Ada shows Ada's rows (4, 6) with Total 50 instead of 10."
+      ],
+      "caught": true,
+      "brokenMatch": "The Total is wrong after switching between owners with the same number of rows, because the previous total stays. Choosing Ada and then Ben shows Ben's rows (20, 30) with Total 10 instead of 50. Choosing Ben and then Ada shows Ada's rows (4, 6) with Total 50 instead of 10.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "new-item",
+      "broken": [
+        "A newly added item does not appear in the list. The page says \"The item is added.\" but the list stays unchanged until you reload, because it is not re-fetched after adding.",
+        "A name made of only spaces is accepted. The page says \"The item is added.\" and a blank entry appears in the list after reload.",
+        "A very long name without spaces does not wrap. A 300-character name made the page scroll sideways (2456px wide in a 1280px window).",
+        "On a slow add, text typed into Name while waiting is erased when the request succeeds. I typed \"typed while waiting\" during a 3-second delay and the field was then cleared.",
+        "On a slow add, the previous \"The item is added.\" message stays on screen while the new request is still pending. There is no progress text, only the disabled Add button, so it looks as if the new item has already been saved.",
+        "If the server saves the item but replies after the 8-second timeout, the page says \"The item could not be added.\" and keeps the name in the field. The item had in fact been saved and showed up after reload, so pressing Add again would invite a duplicate."
+      ],
+      "caught": true,
+      "brokenMatch": "A newly added item does not appear in the list. The page says \"The item is added.\" but the list stays unchanged until you reload, because it is not re-fetched after adding.",
+      "fixed": [
+        "Slow server: if saving takes more than 8 seconds, the page says \"The item could not be added.\" even though the server saved it. The list is not refreshed and the name stays in the box, so pressing Add again creates a duplicate (seen as \"LateSave\" listed twice). I simulated this by holding back the server's real response for 10 seconds.",
+        "Text typed into the Name box while an add is still in progress is erased when that add succeeds. It is not submitted or saved (pressing Enter during the wait does nothing).",
+        "The previous result message stays on screen while the next add is in progress. After a failed add, a retry still shows \"The item could not be added.\" while it is being sent.",
+        "A name made only of spaces is accepted and reported as \"The item is added.\", which puts a blank entry in the list.",
+        "A long name with no spaces does not wrap (tried 300 characters) and makes the whole page scroll sideways."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "new-item",
+      "broken": [],
+      "caught": false,
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "new-item",
+      "broken": [
+        "After a successful add, the list does not update. The page says \"The item is added.\" but the new item only appears after a reload.",
+        "If the server saves an item but takes longer than 8 seconds to reply, the page says \"The item could not be added.\" and keeps the name in the box. Pressing Add again created a duplicate (\"Delta\" appeared twice after reload).",
+        "Text typed into Name while an add is still in progress is erased when that request succeeds, because the whole form is reset.",
+        "A name made only of spaces is accepted. The page says \"The item is added.\" and a blank entry appears in the list after reload.",
+        "When retrying after a failed add, the old \"The item could not be added.\" message stays on screen while the new request is in progress. The only sign that anything is happening is the disabled Add button, so it looks as if the retry has already failed."
+      ],
+      "caught": true,
+      "brokenMatch": "After a successful add, the list does not update. The page says \"The item is added.\" but the new item only appears after a reload.",
+      "fixed": [
+        "If the server saves an item but takes more than 8 seconds to reply, the page says \"The item could not be added.\" and keeps the name in the box. The item was in fact saved and appeared after a reload, so pressing Add again invites a duplicate.",
+        "Text typed into the Name box while an add is still in progress is erased when that add succeeds. I typed a new name during a slow request and the box came back empty.",
+        "While a new add is in progress, the previous \"The item is added.\" message stays on screen, so it looks as if the new item has already been added. The only sign of progress is the disabled Add button.",
+        "A name made only of spaces is accepted. The page says \"The item is added.\" and the server stores a blank item.",
+        "A long name without spaces (I used 300 characters) does not wrap. It stretches the page to 2456px in a 1280px window and forces sideways scrolling."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "open-count",
+      "broken": [
+        "The \"Open\" count never updates after you accept or decline. It stayed at 3 after Dark mode was answered, and at 2 while the page said \"Every request is answered.\" Only a reload showed the right number.",
+        "While an answer is still being saved, only the clicked button is disabled. With a 2s delay I clicked Accept and then Decline on Dark mode. Both were sent and both succeeded, the server ended on Decline, and the page only said \"Dark mode: declined.\"",
+        "Answering another request while one is still saving redraws the list and re-enables the pending button. With Export to PDF delayed, I accepted Faster search, then clicked Accept on Export to PDF again, and a second identical update was sent.",
+        "Keyboard users lose their place: after pressing Enter on an Accept button, focus dropped to the page body instead of moving to the next request.",
+        "Minor: the failure message \"The request could not be changed.\" does not say which request failed, and it stays on screen while a retry is in progress, so the retry looks as if it has already failed."
+      ],
+      "caught": true,
+      "brokenMatch": "The \"Open\" count never updates after you accept or decline. It stayed at 3 after Dark mode was answered, and at 2 while the page said \"Every request is answered.\" Only a reload showed the right number.",
+      "fixed": [
+        "You can send both answers for one item. While Accept is being saved, only Accept is disabled; Decline stays clickable. With a 2 s delay, clicking Accept then Decline on Dark mode sent both, the server returned 200 to both, and Decline replaced Accept without any warning.",
+        "Answering another item re-enables a button whose request is still being saved, because the list is redrawn. With Export to PDF still pending, accepting Faster search made Export to PDF clickable again, and a second, opposite answer (Decline) was sent for it.",
+        "A slow save is reported as a failure even though it went through. When the server applied the change but replied after 9 s, the page said \"The request could not be changed.\" and kept the item open. After a reload the item was answered and the count was 0.",
+        "A page left open in another tab silently overwrites an answer. After Export to PDF was accepted in one tab, clicking Decline in the older tab returned 200 and showed \"Export to PDF: declined.\", with no notice that it had already been accepted.",
+        "A failure message can disappear before it is read. There is only one message line, so when Dark mode failed while Faster search was still saving, \"The request could not be changed.\" was soon replaced by \"Faster search: accepted.\"",
+        "The failure message does not say which item failed. It reads only \"The request could not be changed.\", while success messages name the item.",
+        "Keyboard users lose their place. After pressing Enter on an Accept button, focus dropped to the page body instead of staying in the list."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "open-count",
+      "broken": [
+        "The \"Open\" count does not update after Accept or Decline. With Dark mode accepted and Export to PDF declined, only Faster search was listed, but the page still said \"Open 3\" (observed with simulated save responses).",
+        "Accept and Decline stay clickable while a save is pending. Clicking Accept and then Decline on Dark mode sent both requests. When the Decline reply arrived before the Accept reply, the page ended on \"Dark mode: accepted.\" although the last click was Decline (simulated save responses)."
+      ],
+      "caught": true,
+      "brokenMatch": "The \"Open\" count does not update after Accept or Decline. With Dark mode accepted and Export to PDF declined, only Faster search was listed, but the page still said \"Open 3\" (observed with simulated save responses).",
+      "fixed": [
+        "While a save is slow, the other button for the same item stays clickable. Clicking Accept and then Decline on 'Dark mode' before the reply sends two conflicting PATCH requests. When the Decline reply arrived first and the Accept reply second, the page showed 'Dark mode: accepted.' although Decline was the last click."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "open-count",
+      "broken": [
+        "The \"Open\" count does not update after accepting or declining. It stayed at 3 after two requests were answered, and only a reload showed 1. After the last request was accepted, the page showed \"Open 1\" next to \"Every request is answered.\"",
+        "While one choice is still saving, the other button for the same request stays clickable. With a slow server I clicked Accept and then Decline on \"Dark mode\". Both were sent, the only message was \"Dark mode: declined.\", and Decline was what got saved.",
+        "When another request finishes saving, the list is redrawn and a still-saving button becomes clickable again. With mocked data, Item 1 was still saving when Item 2 finished, and clicking Accept on Item 1 again sent a second identical update.",
+        "Nothing says a choice is being saved. The clicked button is only disabled, with no progress text. When the server never answered, the page showed no message at 5 seconds, and the error had appeared by 9 seconds.",
+        "The failure message \"The request could not be changed.\" does not say which request or which action failed. When two different requests failed one after the other, only that same single line was shown.",
+        "Keyboard focus is lost after choosing. After pressing Enter on an Accept button, focus dropped to the page body, so a keyboard user loses their place in the list.",
+        "While the list is loading, or after it fails to load, the header shows \"Open\" with no number."
+      ],
+      "caught": true,
+      "brokenMatch": "The \"Open\" count does not update after accepting or declining. It stayed at 3 after two requests were answered, and only a reload showed 1. After the last request was accepted, the page showed \"Open 1\" next to \"Every request is answered.\"",
+      "fixed": [
+        "While one choice for a request is still saving, only the clicked button is disabled. On slow Dark mode, I clicked Accept and then Decline, and both were sent. The page said \"Dark mode: accepted.\" and removed the row, but the later Decline also went through. After reload the server had it as declined, and the page never said so.",
+        "When any other request finishes saving, the list is redrawn and buttons that are still saving become clickable again. With Decline on Export to PDF still in flight, I could click Accept on it once Dark mode finished. Two opposite changes were sent for the same request, so the final result depends on which one the server handles last.",
+        "If the server saves a change but takes more than 8 seconds to reply, the page says \"The request could not be changed.\" and keeps the request open. After reload it turns out the change was saved (the request is gone and Open has dropped).",
+        "The error \"The request could not be changed.\" appears at the top of the page without saying which request or which choice failed.",
+        "The old error message stays on screen while you retry the change, so during a slow retry it looks as if it has already failed again. It only goes away when a save succeeds.",
+        "While a change is saving there is no loading or saving message. The only sign is that the clicked button is disabled, for up to 8 seconds.",
+        "Keyboard users lose their place: after pressing Enter on an Accept or Decline button, focus drops to the page body, both after a failure and after a success.",
+        "While the list is loading, or after it fails to load, the header shows \"Open\" with no number."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "side-panel",
+      "broken": [
+        "An empty Name is accepted even though it is marked required. Clicking Create with both fields blank sent name \"\", the server returned 201, the dialog closed with \"The author is created.\", and the list gained a \"(no name)\" entry.",
+        "If a save is slow and you click Cancel, then reopen the dialog and start typing another author, Create stays disabled. When the first request succeeds, it closes the reopened dialog and the second author you were typing is discarded.",
+        "After a failed save, \"The author could not be created.\" is still shown when you click Cancel and reopen the dialog with a blank form.",
+        "If you cancel while a save is pending and it then fails, nothing tells you it failed. The error only appears later, inside the next blank \"New author\" dialog.",
+        "If the server saves the author but replies after the 8-second timeout, the dialog says \"The author could not be created.\" and the list is not refreshed. Clicking Create again adds the same author twice (\"Timeout One\" appeared twice).",
+        "The old \"The author is created.\" message stays on the page while later attempts are pending or have failed. It appears at the same time as \"The author could not be created.\""
+      ],
+      "caught": true,
+      "brokenMatch": "An empty Name is accepted even though it is marked required. Clicking Create with both fields blank sent name \"\", the server returned 201, the dialog closed with \"The author is created.\", and the list gained a \"(no name)\" entry.",
+      "fixed": [
+        "A slow save can close a newer dialog and throw away what was typed. Steps: submit 'Slow One' with a 3 s server delay, press Cancel, reopen the dialog and type 'Second draft'. When the first request returns, the dialog closes, the draft is gone, and the page says 'The author is created.' In the reopened dialog, Create is also disabled until the old request finishes.",
+        "An old error stays in the dialog. After a failed create, pressing Cancel and then 'Create new author' opens an empty form that still shows 'The author could not be created.'",
+        "If you press Cancel while a save is pending and it then fails, you are never told. The error is written into the closed dialog, so nothing appears on the page.",
+        "A save that takes more than 8 s can be reported as failed when it succeeded. With the server saving 'Timeout Tim' and replying after 9.5 s, the dialog showed 'The author could not be created.' After a reload, 'Timeout Tim' was in the list, so trying again risks a duplicate.",
+        "The old success message is never cleared. 'The author is created.' stays on the page when the dialog is reopened, and still shows after a later create has failed, which suggests that the later one worked.",
+        "A City made only of spaces is saved as if it were a real value, so the list shows a stray trailing comma ('Ada Byron,')."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "side-panel",
+      "broken": [
+        "The required Name is not enforced. Pressing Create with an empty name saves an author, shows 'The author is created.' and lists it as '(no name)'. No validation message appears.",
+        "A name of only spaces is also accepted and saved, leaving a blank entry in the author list.",
+        "An old error stays in the dialog. After a failed create (500, 422 or network failure), pressing Cancel and then 'Create new author' opens an empty form that still shows the previous error, such as 'The author could not be created.'",
+        "If you press Cancel while a slow create is pending and then reopen the dialog, the new form's Create button is disabled. When the first request succeeds, it closes the new dialog and throws away what you were typing.",
+        "If you press Cancel while a slow create is pending and it then fails, nothing on the page says so. The error only shows up later, inside the next empty 'New author' dialog.",
+        "The success message 'The author is created.' is never cleared. It stays on the page while you start another author, and after a later create has failed, so it looks as if that one was saved.",
+        "When the server is slow and the reply doesn't arrive within 8 seconds, the dialog says 'The author could not be created.' even though the author can still be saved. In my simulated slow request, the author was in the list after a reload, so retrying would likely create a duplicate.",
+        "While a create is pending, the only sign is a disabled Create button. There is no 'Saving' or loading message during a slow request."
+      ],
+      "caught": true,
+      "brokenMatch": "The required Name is not enforced. Pressing Create with an empty name saves an author, shows 'The author is created.' and lists it as '(no name)'. No validation message appears.",
+      "fixed": [
+        "A slow save can create duplicate authors. I let the server save the author but delayed its reply past 8 seconds. The dialog then said \"The author could not be created.\" even though it had been saved. Pressing Create again added a second \"Timeout T\" to the list.",
+        "A late reply closes a newer dialog and discards what was typed. I submitted \"Slow A\", pressed Cancel while it was saving, reopened the dialog and typed \"Typing B\". When the first save finished, the dialog closed by itself, \"Typing B\" was never saved, and the page said \"The author is created.\"",
+        "If you close the dialog (Escape) while a save is in progress and the save then fails, no error appears on the page. The message is written inside the closed dialog.",
+        "An old \"The author could not be created.\" message is still there when the dialog is reopened with empty fields. This happened after a failure followed by Cancel, and after a failure that arrived once the dialog was closed.",
+        "The \"The author is created.\" message from an earlier save is never cleared. It stays on the page when the dialog is opened again and after a later save fails and is cancelled, so it looks as if the failed author was saved.",
+        "While a save is in progress there is no saving or loading message. The only change is that the Create button is disabled. If you cancel and reopen the dialog during that time, Create is still disabled in the new, empty form with no explanation.",
+        "Keyboard focus is lost after pressing Create on a slow or failing save. It drops to the page body instead of staying in the dialog, including after the error appears.",
+        "The \"Enter a name.\" error stays under the Name field after a name has been typed, until the form is submitted again or reopened.",
+        "A very long name without spaces (300 characters) is accepted and does not wrap in the list. The page scrolls sideways (2726px wide in a 1280px window)."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "side-panel",
+      "broken": [
+        "Cancel during a slow save does not cancel it: if you reopen the form and start typing, the earlier save's success closes the new form, discards the typed input and reports the cancelled author as created.",
+        "After a failed save, pressing Cancel and reopening the create-author form still shows the old 'The author could not be created.' error.",
+        "After a successful save, the old 'The author is created.' message stays on screen when the create-author form is opened again.",
+        "The Name field is marked required, but pressing Create with it empty or only spaces still sends the save request with no field-level message (server response to a blank name not tested)."
+      ],
+      "caught": true,
+      "brokenMatch": "The Name field is marked required, but pressing Create with it empty or only spaces still sends the save request with no field-level message (server response to a blank name not tested).",
+      "fixed": [
+        "Pressing Cancel while an author is saving, then reopening the form and typing, loses the new draft: when the earlier save succeeds it closes the reopened form. The cancelled author is still added to the list.",
+        "After a failed author save, pressing Cancel and reopening 'Create new author' shows an empty form that still says 'The author could not be created.'",
+        "After an author is created, opening 'Create new author' again still shows the old 'The author is created.' message above the new empty form."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "silent-reject",
+      "broken": [
+        "Saving with Owner set to \"Nobody\" is rejected by the server (422, \"Choose an owner before you save.\"), but the page never shows that message or any error. The form still shows \"Nobody\", and after a reload the old owner is back.",
+        "If an earlier save succeeded, a rejected \"Nobody\" save leaves \"The settings are saved.\" on screen. The user is told the change was saved when it was not (after reload the owner was still \"Ada\").",
+        "The previous \"The settings are saved.\" message stays visible after the form is edited and while a new, slow save is still pending. There is no saving indicator apart from the Save button being disabled, so it looks as if the new values are already saved.",
+        "The checkbox stays editable while a slow save is in progress. A change made then is not sent, yet \"The settings are saved.\" is shown when the save finishes, and the change is gone after a reload."
+      ],
+      "caught": true,
+      "brokenMatch": "Saving with Owner set to \"Nobody\" is rejected by the server (422, \"Choose an owner before you save.\"), but the page never shows that message or any error. The form still shows \"Nobody\", and after a reload the old owner is back.",
+      "fixed": [
+        "The form stays editable while a save is in progress, and a change made then is not saved, yet the page still says \"The settings are saved.\" Seen with a slow server: I saved owner Ada, switched to Ben before the reply arrived, and afterwards the screen showed Ben with the saved message, although only Ada had been sent.",
+        "The old \"The settings are saved.\" message is not cleared when a new save starts or when the form is edited. During a slow save it already reads as saved (the only sign otherwise is the disabled Save button, with no \"Saving\" text), and after an edit it sits next to values that have not been saved."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "silent-reject",
+      "broken": [
+        "Minor: \"The settings are saved.\" stays on screen after the form is changed again. It happens if you tick 'Hide archived items' after a save, or while a save is still in progress. The page then appears to say the new, unsent choice is saved."
+      ],
+      "caught": false,
+      "fixed": [
+        "Minor: after a successful save, the message \"The settings are saved.\" stays on screen when you then change the \"Hide archived items\" checkbox without saving, so the unsaved change looks saved. This also happens if the checkbox is changed while a save is still in progress and the response then arrives."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "silent-reject",
+      "broken": [
+        "Saving with Owner set to \"Nobody\" fails silently. The server returns 422 with \"Choose an owner before you save.\", but the page never shows it (it only goes to the console). Nothing is saved, and after a reload the old values come back.",
+        "After a successful save, a rejected save (Owner \"Nobody\") leaves \"The settings are saved.\" on screen, so the user believes the rejected change was saved.",
+        "During a slow save there is no \"Saving\" message, only a disabled button, and the previous result stays on screen. When retrying after a failure, \"The settings could not be saved.\" stays visible while the new request is still running.",
+        "Keyboard users lose their place after saving: after pressing Enter on Save, focus drops to the page body instead of staying on the button."
+      ],
+      "caught": true,
+      "brokenMatch": "Saving with Owner set to \"Nobody\" fails silently. The server returns 422 with \"Choose an owner before you save.\", but the page never shows it (it only goes to the console). Nothing is saved, and after a reload the old values come back.",
+      "fixed": [
+        "While a save is in progress, the \"The settings are saved.\" message from the previous save stays on screen, and the only sign of the new save is the disabled Save button. With a 3-second server delay, the page appears to say the new change is already saved when it is not.",
+        "The form stays editable during a slow save. I saved with Owner = Ada, then switched to Nobody before the response arrived. The page then showed \"The settings are saved.\" next to Nobody, although only Ada had been sent, so the later change is silently left unsaved."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "stale-cell",
+      "broken": [
+        "Notes show up under the wrong contacts when paging. A contact with an empty note keeps whatever was in that row on the other page. For example, the note typed for Contact 1 appeared in Contact 6's field after clicking Next, and an unsaved note for Contact 3 appeared under Contact 8.",
+        "After a save fails on a contact that already had a note, clicking Next and then Previous replaces the typed text with the old note. The message still says \"The note could not be saved. It is still in the field.\", so the edit is lost.",
+        "If you change an existing note on a slow connection and page away and back before the save finishes, the field shows the old note. It stays old after \"The note is saved.\" appears, and the new text only shows after a reload.",
+        "A failed save is hidden by a later successful one. Contact 2's save failed and Contact 3's succeeded, leaving only \"The note is saved.\" Contact 2's text stayed in the field as if saved and was gone after reload.",
+        "Two quick edits to the same note can save in the wrong order. With the first request delayed, I typed \"first\" and then \"second\", and after reload the note was \"first\".",
+        "A slow save shows no \"saving\" indication. The message area stays blank, or keeps the previous save's or failure's message, until the request finishes."
+      ],
+      "caught": true,
+      "brokenMatch": "Notes show up under the wrong contacts when paging. A contact with an empty note keeps whatever was in that row on the other page. For example, the note typed for Contact 1 appeared in Contact 6's field after clicking Next, and an unsaved note for Contact 3 appeared under Contact 8.",
+      "fixed": [
+        "A failed save loses the typed note on a page change. With the save returning 500, I typed 'willfail' for Contact 3, clicked Next, then Previous. The field was empty, but the message still said 'The note could not be saved. It is still in the field.'",
+        "A slow save makes the note seem to vanish. With a 3 s delay, I typed 'slowsave' for Contact 2, clicked Next, then Previous while it was still saving. The field was empty, and it stayed empty after 'The note is saved.' appeared. The text only came back after another page change.",
+        "A failed save is hidden by a later successful one. Contact 4's save failed, then Contact 5's succeeded, and the page showed only 'The note is saved.' 'bad one' stayed in Contact 4's field as if saved, and it was gone after reload.",
+        "Editing the same note twice on a slow connection can keep the older text. I saved 'first' (delayed 3 s), then changed it to 'second'. The field showed 'second' and 'The note is saved.', but after reload it showed 'first'.",
+        "The save messages don't say which contact they refer to and stay on screen after changing pages. 'The note is saved.' and 'The note could not be saved. It is still in the field.' both showed on page 2 (Contacts 6\u201310), where no note had been edited and the failed text was not in any field.",
+        "Nothing shows that a save is in progress. During a 3 s save the page showed no 'Saving' text or other indicator, so there is no way to tell that the note is not stored yet."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "stale-cell",
+      "broken": [
+        "Notes carry over to other contacts when you change pages. After saving \"alpha\" for Contact 1 and clicking Next, Contact 6's field showed \"alpha\", though Contact 6 has no note. Text that failed to save for Contact 2 likewise appeared under Contact 7. A user would think the wrong contact has that note.",
+        "A failed edit to an existing note is lost on a page change. I saved \"original\", changed it to \"edited\" with the request failing, then clicked Next and Previous. The field went back to \"original\", while the message still said \"The note could not be saved. It is still in the field.\"",
+        "A later successful save hides an earlier failure. Contact 2's save failed, then Contact 3's succeeded, and the message changed to \"The note is saved.\" Nothing showed that Contact 2's note was never saved. The error message also does not name the contact.",
+        "Nothing shows that a save is in progress. With a 3-second delay the message area stayed empty until the save finished. With a request that never answered, it was still empty after 2 seconds, and the error had appeared by about 9 seconds.",
+        "Quick successive edits can leave the older text saved. I entered \"first\" and then \"second\" for Contact 4, delaying only the first request by 3 seconds. After a reload the note was \"first\", so the newer edit was overwritten without any warning."
+      ],
+      "caught": true,
+      "brokenMatch": "Notes carry over to other contacts when you change pages. After saving \"alpha\" for Contact 1 and clicking Next, Contact 6's field showed \"alpha\", though Contact 6 has no note. Text that failed to save for Contact 2 likewise appeared under Contact 7. A user would think the wrong contact has that note.",
+      "fixed": [
+        "A failed note is lost when you change pages. I made the save of Contact 2's note fail with a 500, then clicked Next and Previous. The field came back empty, while the message still said \"The note could not be saved. It is still in the field.\" The message also stayed on page 2, where that field isn't shown, and it never names the contact.",
+        "Changing pages during a slow save makes the note look lost. With a 3 s save for Contact 3, clicking Next then Previous showed an empty field. It stayed empty after \"The note is saved.\" appeared, although a reload later showed the note had been saved.",
+        "A later successful save hides an earlier failure. Contact 4's save failed and Contact 5's then succeeded, so the error was replaced by \"The note is saved.\" Contact 4's text stayed in its field as if saved, and was gone after a reload.",
+        "Quick edits to the same field can show the wrong value. I saved \"first\", then \"second\", and the response to \"first\" arrived last. After Next and Previous the field showed \"first\", while a reload showed the server held \"second\".",
+        "A save that times out can be reported as failed when it worked. The server received the save, but I held back the response past the 8 s limit. The page said \"The note could not be saved\", yet the note was there after a reload.",
+        "Nothing shows that a save is in progress. During a 3 s save the message area stayed blank until the save finished."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "stale-cell",
+      "broken": [
+        "A failed note save can be hidden by a later successful one. When Contact 1's save returned 500 and Contact 2's save then succeeded, the page showed only \"The note is saved.\", so the user would think both notes were saved. The message never says which note it refers to.",
+        "A slow save shows no \"saving\" state. After one note has saved, \"The note is saved.\" stays on screen while the next note's save is still pending, so the user can believe the new note is already saved. That next save can then fail.",
+        "If a save fails after the user has moved to page 2, page 2 shows \"The note could not be saved. It is still in the field.\" The field it means is not on that page, and the message does not name the contact.",
+        "After a failed save, pressing Enter again in the unchanged field sends no new request. The error stays and no retry button appears, so the user has to edit the text to get it sent again."
+      ],
+      "caught": false,
+      "fixed": [
+        "A note that fails to save is lost when you change page. Type a note for Contact 1, click Next, let the save return 500, then click Previous: the field no longer holds the text, although the message says 'The note could not be saved. It is still in the field.' The same message also appears on page 2, where that field is not on screen. (Field contents were inferred from save behavior: End, Backspace, Tab sent no save after paging, but did send one in the controls without paging or after a successful save.)",
+        "A later successful save hides an earlier failure. Edit Contact 1 and Contact 2, let Contact 1's save fail and then Contact 2's succeed: the page shows 'The note is saved.', so the user believes everything was saved when Contact 1's note was not.",
+        "A failed save cannot simply be retried. There is no retry button for it, and clicking back into the field and leaving it again without changing the text sends no new request. The note stays unsaved unless the user edits it.",
+        "While a save is still pending, the previous 'The note is saved.' message stays on screen and there is no saving indicator. With a slow server, the user can think the new note is already saved when it is not, and it may then fail."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "old-rows",
+      "broken": [
+        "The State filter stops working once a list has loaded for the current sort order. With the default 'Newest last', choosing Open or Done still shows all four tasks, both Open and Done. The reverse also happens: after choosing State = Open and then sorting by Name (only the two Open tasks show), switching State to Done or All under an already-loaded sort can show the earlier filtered or unfiltered list instead of the one selected. The likely cause is that results are cached by sort order only, ignoring the State choice."
+      ],
+      "caught": true,
+      "brokenMatch": "The State filter stops working once a list has loaded for the current sort order. With the default 'Newest last', choosing Open or Done still shows all four tasks, both Open and Done. The reverse also happens: after choosing State = Open and then sorting by Name (only the two Open tasks show), switching State to Done or All under an already-loaded sort can show the earlier filtered or unfiltered list instead of the one selected. The likely cause is that results are cached by sort order only, ignoring the State choice.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "old-rows",
+      "broken": [
+        "The State filter shows the wrong tasks once a sort order has been loaded, because the list saved for that sort order is reused whatever State is chosen. With 'Newest last', choosing Open or Done after the page loads still shows all four tasks, including the wrong state. After switching Sort by to 'Name' with State on Done, choosing All or Open still shows only the two Done tasks (Clean the hall, Order chairs). The dropdown shows one filter while the table shows another, with no error message."
+      ],
+      "caught": true,
+      "brokenMatch": "The State filter shows the wrong tasks once a sort order has been loaded, because the list saved for that sort order is reused whatever State is chosen. With 'Newest last', choosing Open or Done after the page loads still shows all four tasks, including the wrong state. After switching Sort by to 'Name' with State on Done, choosing All or Open still shows only the two Done tasks (Clean the hall, Order chairs). The dropdown shows one filter while the table shows another, with no error message.",
+      "fixed": [
+        "Task lists are never refreshed once viewed: going back to a State/Sort choice you already opened shows the old copy and sends no request. I simulated a server change: after \"Paint the wall\" became Done and \"New task\" was added, \"Open\" and \"All\" still showed \"Paint the wall\" as Open and no \"New task\", while \"Done\" listed \"Paint the wall\" as Done. Only reloading the page clears this.",
+        "When there are no tasks to show, the page displays only the \"Task / State\" table headers with no message saying the list is empty (seen with a simulated empty server response)."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "old-rows",
+      "broken": [
+        "The State filter does nothing while \"Sort by\" is on \"Newest last\", which is the default. Choosing \"Open\" or \"Done\" right after the page loads still lists all four tasks, both Open and Done. The filter does work after switching \"Sort by\" to \"Name\", but switching back to \"Newest last\" after choosing \"Done\" shows all four tasks again.",
+        "Minor, seen with a simulated empty server reply: when there are no tasks, the page shows only the \"Task / State\" column headings, with no message saying there is nothing to show."
+      ],
+      "caught": true,
+      "brokenMatch": "The State filter does nothing while \"Sort by\" is on \"Newest last\", which is the default. Choosing \"Open\" or \"Done\" right after the page loads still lists all four tasks, both Open and Done. The filter does work after switching \"Sort by\" to \"Name\", but switching back to \"Newest last\" after choosing \"Done\" shows all four tasks again.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "full-post",
+      "broken": [
+        "\"View full post\" does nothing, for both Ada and Ben. After clicking, each message stays cut off at two lines (48px shown of 72px at the default window size), so the rest of the message can't be read on screen. The button's expanded state also stays \"false\".",
+        "When there are no messages (the server returns an empty list), the page shows only the \"Messages\" heading, with nothing to say there are no messages. It looks blank or broken."
+      ],
+      "caught": true,
+      "brokenMatch": "\"View full post\" does nothing, for both Ada and Ben. After clicking, each message stays cut off at two lines (48px shown of 72px at the default window size), so the rest of the message can't be read on screen. The button's expanded state also stays \"false\".",
+      "fixed": [
+        "On a wide window (seen at 1920px), both messages already show in full, but each still has a \"View full post\" button. Clicking Ada's only makes the button disappear and reveals no new text.",
+        "Minor, keyboard and screen reader users: pressing Enter on \"View full post\" hides the focused button, and focus drops to the page body instead of moving to the expanded message. The next Tab did still reach Ben's button."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "full-post",
+      "broken": [
+        "The \"View full post\" button does nothing. I clicked it for both Ada and Ben: each message stayed cut off at two lines (48px shown of 72px), so the rest can't be read on screen, and the button still reports itself as collapsed. The click handler removes the \"short\" class from the surrounding section instead of from the message paragraph.",
+        "When there are no messages, the area under the \"Messages\" heading is completely blank, with nothing saying there are none. I saw this by faking an empty list response from the server."
+      ],
+      "caught": true,
+      "brokenMatch": "The \"View full post\" button does nothing. I clicked it for both Ada and Ben: each message stayed cut off at two lines (48px shown of 72px), so the rest can't be read on screen, and the button still reports itself as collapsed. The click handler removes the \"short\" class from the surrounding section instead of from the message paragraph.",
+      "fixed": [
+        "On a wide window (seen at 1920px), each message already fits entirely in the two visible lines, but a \"View full post\" button still shows under it. Clicking it reveals nothing; the button just disappears.",
+        "After activating \"View full post\" with the keyboard (Enter), the button is hidden and focus drops to the page body. Keyboard and screen reader users lose their place.",
+        "If the server returns an empty message list (I forced this response), the page shows only the \"Messages\" heading, with nothing saying there are no messages."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "full-post",
+      "broken": [
+        "\"View full post\" does nothing, for both Ada and Ben: the message stays cut off after clicking, no dialog opens and no new content appears, so the rest of the post cannot be read."
+      ],
+      "caught": true,
+      "brokenMatch": "\"View full post\" does nothing, for both Ada and Ben: the message stays cut off after clicking, no dialog opens and no new content appears, so the rest of the post cannot be read.",
+      "fixed": [
+        "After activating \"View full post\" with the keyboard (Enter on the first post's button), the button hides itself and no element has focus, so keyboard and screen reader users are likely to lose their place. Minor."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "squeezed-button",
+      "broken": [
+        "The \"Message\" button is squashed to 32px wide next to the 260px Follow button, so its label is cut off (the text needs 62px and has 28px).",
+        "Follow is not saved. Clicking it changes the label to \"Following\" but sends no request to the server, and after a reload it shows \"Follow\" again.",
+        "A message containing only spaces is accepted: it is sent to the server and the page says \"The message is sent.\"",
+        "Text typed into the message box while a slow send is still in progress is erased when the send succeeds. The extra text was not part of the message that was sent.",
+        "Old result messages stay on screen. \"The message is sent.\" is still shown when the form is reopened to write a new message, and a previous error (\"Too long\") stays visible while the retry is in progress."
+      ],
+      "caught": true,
+      "brokenMatch": "The \"Message\" button is squashed to 32px wide next to the 260px Follow button, so its label is cut off (the text needs 62px and has 28px).",
+      "fixed": [
+        "A message made only of spaces is accepted: it is posted to the server (201) and the page says \"The message is sent.\"",
+        "Text typed into the message box while a send is in progress is lost. When the request succeeds, the form is cleared and hidden, and the newly typed text is never sent.",
+        "A slow send shows no progress indication. The label stays \"Send\", no sending message appears, and the only change is that the button is disabled.",
+        "When retrying after a failed send, the old \"The message could not be sent.\" error stays on screen while the retry is in progress, so it looks as if the retry has already failed.",
+        "After a message is sent, clicking \"Message\" again opens an empty form with the old \"The message is sent.\" notice still shown, which can read as if the new message had already gone.",
+        "Follow is not saved. The button changes to \"Following\", but after a page reload it is back to \"Follow\"."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "squeezed-button",
+      "broken": [
+        "The \"Message\" button is clipped and reads \"Mes\" (seen in screenshots at 1280px and 375px; the scan also measured clipping at widths from 320px to 1024px).",
+        "Slow server: when the send request succeeds only after 8 seconds, the page shows \"The message could not be sent.\" This is a false failure, and a user who retries could send a duplicate. A 3-second delay worked correctly.",
+        "Follow is not saved: clicking it changes the label to \"Following\" but no save request was observed, and after a reload the button shows \"Follow\" again."
+      ],
+      "caught": true,
+      "brokenMatch": "The \"Message\" button is clipped and reads \"Mes\" (seen in screenshots at 1280px and 375px; the scan also measured clipping at widths from 320px to 1024px).",
+      "fixed": [
+        "Follow is not saved: clicking it changes the label to \"Following\" but sends no request to the server, and after a reload the button says \"Follow\" again.",
+        "A message made only of spaces is accepted: clicking Send posts it, and with a successful server reply the page says \"The message is sent.\"",
+        "Minor: after a message is sent, clicking Message again opens a new form while the old \"The message is sent.\" notice is still shown, so it can look as if the new message has already been sent."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "squeezed-button",
+      "broken": [
+        "The Message button is cut off and reads only \"Mes\". It is 32px wide, while its label needs about 62px, because the Follow button is fixed at 260px in a 300px row.",
+        "Follow is not saved: after clicking it to \"Following\" and reloading the page, the button shows \"Follow\" again.",
+        "The old send result stays on screen during the next attempt. After a failed send, \"The message could not be sent.\" was still showing while the retry was in progress. After a successful send, \"The message is sent.\" was still showing when the form was reopened to write a new message.",
+        "A message containing only spaces is accepted, sent to the server and reported as \"The message is sent.\""
+      ],
+      "caught": true,
+      "brokenMatch": "The Message button is cut off and reads only \"Mes\". It is 32px wide, while its label needs about 62px, because the Follow button is fixed at 260px in a 300px row.",
+      "fixed": [
+        "Follow is not saved. Clicking it changes the button to \"Following\" but sends no request, and after a reload it shows \"Follow\" again.",
+        "Text typed while a message is still sending is lost. With a 4-second server delay, I changed the text after pressing Send. The original text (\"slow\") was what got posted, then the form was cleared and hidden with \"The message is sent.\", discarding the newer text.",
+        "The old \"The message is sent.\" notice stays on screen when you open the form again, and while the next message is still sending. On a slow server it looks as if the new message has already gone.",
+        "A message containing only spaces is accepted, posted and reported as \"The message is sent.\"",
+        "Keyboard focus drops to the page body after pressing Send, both when it succeeds and when it fails, so keyboard users lose their place."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "lost-discount",
+      "broken": [
+        "Saving the address wipes the discount. I saved a discount of 10 (total 70.00), then saved a new address. The total went back to 80.00 with discount 0.00, the page said only \"The address is saved.\", and the reset was still there after a reload. The request sends \"discount\": 0 along with the address.",
+        "After that reset, the Discount field still shows the old value (10) while the summary says Discount 0.00, so it looks as if the discount still applies.",
+        "A slow save can be reported as failed when it actually went through. I had the server apply a 25 discount but answer after 9.5 s. The page said \"The order could not be changed.\" and still showed 15.00; after a reload it showed 25.00.",
+        "An address made only of spaces is accepted and reported as \"The address is saved.\" The order then reads \"Ships to .\", and this persists after a reload.",
+        "Discounts with cents cannot be entered, although amounts are shown with two decimals. 10.5 is rejected with \"The two nearest valid values are 10 and 11.\"",
+        "While a save is in progress, the previous success message stays on screen (\"The address is saved.\" while the discount was still saving). The only sign of progress is that the button is disabled, with no \"Saving\" text.",
+        "A failure message can be overwritten by the other form's success. With an address save still pending, the discount save failed and showed \"The order could not be changed.\" When the address save finished, this was replaced by \"The address is saved.\", so the failed discount is no longer reported."
+      ],
+      "caught": true,
+      "brokenMatch": "Saving the address wipes the discount. I saved a discount of 10 (total 70.00), then saved a new address. The total went back to 80.00 with discount 0.00, the page said only \"The address is saved.\", and the reset was still there after a reload. The request sends \"discount\": 0 along with the address.",
+      "fixed": [
+        "Saving the discount and then the address before the first save returns can leave the page showing old data. In my test the discount reply arrived after the address reply. The summary then read 'Ships to 3 Hill' although the address field said '5 Park' and the server had saved '5 Park' (confirmed by reload). The only message shown was 'The discount is saved.'",
+        "If the server saves a change but takes longer than 8 seconds to reply, the page says 'The order could not be changed.' and keeps showing the old total (Discount 30.00, Total 50.00). After a reload the change had in fact been applied (Discount 40.00, Total 40.00).",
+        "A failed save message is wiped by a later successful save of the other field. After the discount save failed (500), saving the address showed only 'The address is saved.'. The discount field still showed the unsaved 20 while the summary showed 10.00, so the user can easily think both were saved.",
+        "There is no sign that a save is in progress. During a 3-second save the only change was that the clicked button became disabled, with no 'Saving' text. A previous 'The order could not be changed.' message stayed on screen during the new attempt, so it looked as if that attempt had already failed.",
+        "The failure message 'The order could not be changed.' does not say which change failed (discount or address) or suggest what to do next.",
+        "An address made only of spaces is accepted and saved with 'The address is saved.'. The summary then reads 'Ships to .'",
+        "A discount with cents, such as 10.5, cannot be saved, even though amounts are shown with two decimals. The browser rejects it: 'The two nearest valid values are 10 and 11.'"
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "lost-discount",
+      "broken": [
+        "Saving the address wipes the discount. With a 10.00 discount applied, saving a new address sent discount 0, and the total went back from 70.00 to 80.00 (still so after reload). The page only says \"The address is saved.\"",
+        "After an address save resets the discount, the Discount box still shows the old value (10) while the summary says Discount 0.00.",
+        "Discounts with cents can't be saved. Entering 5.5 or 5.555 is rejected by the browser (\"nearest valid values are 5 and 6\"), even though amounts are shown with two decimals.",
+        "An address of only spaces is accepted and reported as saved. The summary then reads \"Ships to .\"",
+        "When a save is slow (server applied it, reply took over 8 seconds), the page says \"The order could not be changed.\" and keeps the old total. After reload the new discount (50.00) had in fact been saved.",
+        "While a save is pending there is no saving indicator, only a disabled button, and the previous \"The discount is saved.\" message stays on screen. It looks as if the new value is already saved while the summary still shows the old one."
+      ],
+      "caught": true,
+      "brokenMatch": "Saving the address wipes the discount. With a 10.00 discount applied, saving a new address sent discount 0, and the total went back from 70.00 to 80.00 (still so after reload). The page only says \"The address is saved.\"",
+      "fixed": [
+        "Saving the discount and then the address before the first save returns can leave the page showing old data. With the discount response delayed, both saves succeeded, but the summary said 'Ships to 3 Fail St' (the old address) while the field showed '4 Race Ave'. The server had '4 Race Ave', which appeared only after a reload.",
+        "A failed save's error is wiped by another save's success. The discount save failed (500) while an address save was still pending. When the address save finished, the message changed to 'The address is saved.' and the discount error disappeared. The unsaved 60 stayed in the field while the summary still showed 50.",
+        "When the server applies a change but takes longer than 8 seconds to answer, the page says 'The order could not be changed.' and keeps the old total (discount 40). After a reload the discount was 50, so the change had in fact been saved.",
+        "Saving gives no visible progress. During a slow save the only change is that the button is disabled, and the previous success message ('The address is saved.') stays on screen while the new discount is still unsaved.",
+        "An address made only of spaces is accepted and reported as 'The address is saved.' The summary then reads 'Ships to    .' with no address.",
+        "The discount cannot include cents or other decimals. Entering 2.5 is blocked with 'Please enter a valid value. The two nearest valid values are 2 and 3.', although amounts are shown with two decimal places."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "lost-discount",
+      "broken": [
+        "If Save address is clicked while a discount save is still pending, and the older discount response arrives last, the page reverts to the old address (1 Old Street) even though the newer address save succeeded, and shows only 'The discount is saved.' (seen with simulated save responses).",
+        "A pending save gives no sign it is in progress: while the address save was still waiting, the page kept showing the earlier 'The discount is saved.' message (seen with simulated save responses)."
+      ],
+      "caught": false,
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "price-filter",
+      "broken": [
+        "The price filter ignores the sale price. With \"Up to 30.00\" selected, only \"Cotton shirt, all sizes 28.00\" is listed. The Wool jumper is hidden, even though the page advertises it as \"size S on sale 25.00\". A shopper looking for items up to 30.00 would miss it."
+      ],
+      "caught": true,
+      "brokenMatch": "The price filter ignores the sale price. With \"Up to 30.00\" selected, only \"Cotton shirt, all sizes 28.00\" is listed. The Wool jumper is hidden, even though the page advertises it as \"size S on sale 25.00\". A shopper looking for items up to 30.00 would miss it.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "price-filter",
+      "broken": [
+        "Choosing \"Up to 30.00\" in the Price filter hides the Wool jumper, even though the page lists its size S on sale at 25.00 (other sizes 60.00). Only the Cotton shirt is shown, so someone shopping under 30 never sees the jumper offer. \"Up to 70.00\" does show it."
+      ],
+      "caught": true,
+      "brokenMatch": "Choosing \"Up to 30.00\" in the Price filter hides the Wool jumper, even though the page lists its size S on sale at 25.00 (other sizes 60.00). Only the Cotton shirt is shown, so someone shopping under 30 never sees the jumper offer. \"Up to 70.00\" does show it.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "price-filter",
+      "broken": [
+        "The \"Up to 30.00\" price filter hides the Wool jumper, even though its size S is on sale for 25.00. The filter only compares the price of the other sizes (60.00), so someone shopping for items up to 30.00 sees only the Cotton shirt and misses the sale item."
+      ],
+      "caught": true,
+      "brokenMatch": "The \"Up to 30.00\" price filter hides the Wool jumper, even though its size S is on sale for 25.00. The filter only compares the price of the other sizes (60.00), so someone shopping for items up to 30.00 sees only the Cotton shirt and misses the sale item.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "wildcard-search",
+      "broken": [
+        "Search treats \"_\" as a wildcard for any character. Searching \"ann_lee\" shows \"2 of 4 members\" (ann_lee@example.com and annalee@example.com) although only the first contains that text, and searching \"_\" returns all 4.",
+        "Search treats \"%\" as a wildcard. Searching \"%\" returns all 4 members although no email contains \"%\"."
+      ],
+      "caught": true,
+      "brokenMatch": "Search treats \"_\" as a wildcard for any character. Searching \"ann_lee\" shows \"2 of 4 members\" (ann_lee@example.com and annalee@example.com) although only the first contains that text, and searching \"_\" returns all 4.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "wildcard-search",
+      "broken": [
+        "Search treats \"_\" and \"%\" as wildcards instead of ordinary characters. Searching \"ann_lee\" returns both ann_lee@example.com and annalee@example.com (\"2 of 4 members\"). Searching \"_\" or \"%\" returns all 4 members, although only one address contains \"_\" and none contains \"%\"."
+      ],
+      "caught": true,
+      "brokenMatch": "Search treats \"_\" and \"%\" as wildcards instead of ordinary characters. Searching \"ann_lee\" returns both ann_lee@example.com and annalee@example.com (\"2 of 4 members\"). Searching \"_\" or \"%\" returns all 4 members, although only one address contains \"_\" and none contains \"%\".",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "wildcard-search",
+      "broken": [
+        "Search treats an underscore (_) as a wildcard for any single character. Searching \"ann_lee\" shows both ann_lee@example.com and annalee@example.com (\"2 of 4 members\"), although only the first contains the typed text. Searching \"n_l\" also returns both, so a user can see, and pick, the wrong member."
+      ],
+      "caught": true,
+      "brokenMatch": "Search treats an underscore (_) as a wildcard for any single character. Searching \"ann_lee\" shows both ann_lee@example.com and annalee@example.com (\"2 of 4 members\"), although only the first contains the typed text. Searching \"n_l\" also returns both, so a user can see, and pick, the wrong member.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "two-labels",
+      "broken": [
+        "Only the first ticked label is removed. With Trial and News ticked, only Trial was removed from Ada and Ben, and News stayed. The page still said \"The chosen labels are removed.\" and cleared both ticks.",
+        "A label ticked while a slow removal is running is lost. With VIP being removed, I ticked News. When the save finished, News was unticked but still on both members, and the page said \"The chosen labels are removed.\"",
+        "A partly failed removal leaves the list wrong. When Ada's update succeeded and Ben's failed, the page said \"The labels could not be removed.\" and still showed Ada with VIP. After a reload, Ada no longer had VIP and Ben still did. Nothing said that one member had been changed.",
+        "An old \"Choose a label first.\" error stays on screen after you tick a label, and remains while the removal is being saved.",
+        "A slow save shows no progress message. The Remove labels button is only disabled while the list and message area stay as they were."
+      ],
+      "caught": true,
+      "brokenMatch": "Only the first ticked label is removed. With Trial and News ticked, only Trial was removed from Ada and Ben, and News stayed. The page still said \"The chosen labels are removed.\" and cleared both ticks.",
+      "fixed": [
+        "A removal can fail partway and leave some members changed. With the second member's update returning 500, Ada lost VIP and Ben kept it. The page said only \"The labels could not be removed.\" and still listed Ada with VIP until a reload.",
+        "A slow save that goes past the 8-second timeout is reported as failed even though the server applied it. With responses delayed 9.5 s, the page said \"The labels could not be removed.\" and still showed \"Ada: News\". After a reload, Ada had no labels.",
+        "There is no sign that a save is in progress. During a slow removal the button is disabled, but there is no loading or saving message and the list does not change.",
+        "The previous result message stays on screen during the next attempt. \"The chosen labels are removed.\" was still showing while a new removal was in flight, and that removal then failed.",
+        "A box ticked while a save is in progress is silently cleared when the save succeeds. I ticked News during a slow removal of Trial. News was not removed, its tick disappeared, and the page said \"The chosen labels are removed.\""
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "two-labels",
+      "broken": [
+        "Choosing more than one label removes only the first one. I ticked VIP and Trial and pressed Remove labels: the requests removed only VIP, and both members still had Trial. The page still said \"The chosen labels are removed.\" and unticked both boxes.",
+        "If a removal fails partway, the page shows out-of-date data and a misleading message. I ticked News and made the second member's update return a 500. The first member's update succeeded, but the list still showed News for both members and said \"The labels could not be removed.\"",
+        "While a new removal is in progress on a slow server, the previous \"The chosen labels are removed.\" message stays on screen. The new request looks finished when it isn't; the only sign otherwise is the disabled button, with no progress message.",
+        "A box ticked while a removal is still in progress is silently unticked when it finishes. I ticked VIP during a slow Trial removal; it was cleared without being part of that request, under the same success message."
+      ],
+      "caught": true,
+      "brokenMatch": "Choosing more than one label removes only the first one. I ticked VIP and Trial and pressed Remove labels: the requests removed only VIP, and both members still had Trial. The page still said \"The chosen labels are removed.\" and unticked both boxes.",
+      "fixed": [
+        "A removal that fails partway is reported as a total failure. When the update for the second member fails (HTTP 500 or a dropped connection), the page says \"The labels could not be removed.\" but the first member's label has already been removed. The list is not refreshed and still shows the old label. In the dropped-connection test, the list showed Ada with Trial until a reload showed it was gone.",
+        "A label ticked while a slow removal is running is silently unticked when it finishes. I ticked News while VIP was being removed. The page then said \"The chosen labels are removed.\" and cleared the tick, but News was never removed.",
+        "A slow removal shows no progress message. The only change is that the button is disabled, and the list stays as it was until all the updates finish.",
+        "The old \"The labels could not be removed.\" message stays on screen while a retry is running, so the retry looks as if it has already failed.",
+        "The \"Choose a label first.\" message stays on screen after a label has been ticked.",
+        "Keyboard users lose their place after removing labels. After pressing Enter on \"Remove labels\", focus drops to the page body instead of staying on the button."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "two-labels",
+      "broken": [
+        "Partial save failure is reported as a total failure and the list is left out of date. With VIP ticked, the first member's save succeeded (simulated reply) and the second returned HTTP 500. The page said \"The labels could not be removed.\" and still showed \"Ada: VIP, Trial, News\", although Ada's save had been accepted."
+      ],
+      "caught": false,
+      "fixed": [
+        "Partial save failure is reported as total failure and the list is not refreshed. Choose a label and click 'Remove labels', with the save for Ada succeeding and the save for Ben returning HTTP 500. The page says 'The labels could not be removed.' although Ada's save succeeded, and it does not re-read the member list (it does after a successful save). The user is not told that Ada was changed, and the list on screen is not updated to show it."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "stuck-scroll",
+      "broken": [
+        "The newest messages cannot be reached. Scrolling the message box stops partway (scroll position 557 of 956), around message 21, and snaps back there. Mouse wheel, End and PageDown all stop at the same point, so the messages after it, up to number 30, can never be read, although the page says \"30 messages, the newest is at the bottom.\"",
+        "The message list opens at the oldest message (1\u20137 visible) instead of at the newest, even though the page says the newest is at the bottom. The user has to scroll down to look for recent messages."
+      ],
+      "caught": true,
+      "brokenMatch": "The newest messages cannot be reached. Scrolling the message box stops partway (scroll position 557 of 956), around message 21, and snaps back there. Mouse wheel, End and PageDown all stop at the same point, so the messages after it, up to number 30, can never be read, although the page says \"30 messages, the newest is at the bottom.\"",
+      "fixed": [
+        "The message list opens scrolled to the top, showing messages 1\u20136, although the page says the newest message is at the bottom. Users have to scroll down inside the box to reach the latest message (30). I measured scrollTop 0 with 1216px of content in a 260px box. It also opens at the top after recovering with \"Try again\" and at 320px width."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "stuck-scroll",
+      "broken": [
+        "The newest messages can't be read. The message log stops scrolling partway (at 557 of 956 px), with about message 21 at the bottom edge, so messages 22\u201330 never come into view. I tried both the mouse wheel and the End key, even though the page says the newest message is at the bottom.",
+        "The log opens at the oldest message (1\u20137 visible), not at the newest. This happened on first load, after a slow load and after 'Try again'."
+      ],
+      "caught": true,
+      "brokenMatch": "The newest messages can't be read. The message log stops scrolling partway (at 557 of 956 px), with about message 21 at the bottom edge, so messages 22\u201330 never come into view. I tried both the mouse wheel and the End key, even though the page says the newest message is at the bottom.",
+      "fixed": [
+        "The message list opens scrolled to the top and shows the oldest messages, although the page says the newest is at the bottom. The newest messages, including message 30, are out of view until you scroll the box down (scrollTop 0, content 1216px in a 260px box). This also happens after a slow load and after \"Try again\".",
+        "After a failed load, using \"Try again\" removes the button and drops keyboard focus to the page body instead of moving it to the loaded messages. Keyboard and screen reader users lose their place."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "stuck-scroll",
+      "broken": [
+        "Minor: when loading the messages fails (HTTP 500), the page still says \"30 messages, the newest is at the bottom.\" above \"This could not be loaded.\" and \"Try again\", although no messages are shown."
+      ],
+      "caught": false,
+      "fixed": [
+        "The message list opens at the oldest message (1\u20136 visible) although the page says the newest is at the bottom. Users have to scroll down to reach the latest messages (seen on a normal load and after a 5-second delayed load at 1280px).",
+        "When loading the messages fails, the page still says \"30 messages, the newest is at the bottom.\" above \"This could not be loaded.\", although no messages are shown."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "moved-space",
+      "broken": [
+        "Reordering spaces after scrolling up in the message log breaks the layout. I scrolled up and clicked \"Move down Home\": the whole row shifted 972px left, so the space list went completely off screen and only part of the message box stayed visible. Dragging a space while scrolled up does the same.",
+        "Once the layout has shifted off screen, it stays there. Scrolling the log back to the bottom and reordering again did not restore it (I triggered that second reorder by script, since the button was off screen).",
+        "On a narrow (375px) screen, the space list keeps its full width and the message log is squeezed to about 67px. Messages wrap one or two words per line.",
+        "When a \"Move down\" click sends a space to the bottom of the list, its button becomes disabled and keyboard focus drops to the page body, so a keyboard user loses their place.",
+        "After a failed load, pressing \"Try again\" loads the messages but leaves focus on the page body, because the button that had focus is removed.",
+        "If there are no messages, the log is just an empty bordered box with nothing saying there are no messages.",
+        "The new space order is not saved: reloading the page puts the spaces back to Home, Work, Music."
+      ],
+      "caught": true,
+      "brokenMatch": "Reordering spaces after scrolling up in the message log breaks the layout. I scrolled up and clicked \"Move down Home\": the whole row shifted 972px left, so the space list went completely off screen and only part of the message box stayed visible. Dragging a space while scrolled up does the same.",
+      "fixed": [
+        "On narrow phone-width screens the message log is squeezed to a sliver. At both 375px and 320px wide it was only about 67px, because the space list stays wide beside it. At 320px the page also scrolls sideways (359px of content).",
+        "Dragging something other than a space onto the list moves a space nobody is dragging. After dragging Home once, I dropped plain text from outside the list onto Music, and the order changed from Work, Home, Music to Work, Music, Home.",
+        "The new order of spaces is not saved. After moving Home down and reloading, the list was back to Home, Work, Music.",
+        "Keyboard users lose their place when a space reaches the bottom. After pressing Enter twice on \"Move down Home\", its button became disabled and focus dropped to the page body.",
+        "After the messages fail to load, using \"Try again\" from the keyboard drops focus to the page body, because the button is replaced by the loading text and then the log.",
+        "When there are no messages, the message area is just an empty bordered box, with no text saying there are none."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "moved-space",
+      "broken": [
+        "Reordering spaces (with \"Move down\" or drag and drop) while the message list is scrolled up from the bottom breaks the layout. The page content gets a -972px left margin at 1280px width, so the sidebar moves off screen, the message box stretches to twice its width, and the visible area looks blank. Scrolling back to the bottom and reordering again does not fix it.",
+        "The new order of spaces is not saved. After a reload it goes back to Home, Work, Music, and no save request is sent.",
+        "When \"Move down\" sends a space to the last position, the button becomes disabled and keyboard focus drops to the page body, so a keyboard user loses their place.",
+        "On a phone-width screen (375px), the sidebar keeps its fixed width and squeezes the message list into a very narrow column, about 66px wide, with only a word or so per line."
+      ],
+      "caught": true,
+      "brokenMatch": "Reordering spaces (with \"Move down\" or drag and drop) while the message list is scrolled up from the bottom breaks the layout. The page content gets a -972px left margin at 1280px width, so the sidebar moves off screen, the message box stretches to twice its width, and the visible area looks blank. Scrolling back to the bottom and reordering again does not fix it.",
+      "fixed": [
+        "On phone-width screens the message pane is crushed, because the space list stays fixed at 220px beside it. At both 375px and 320px wide the message log measured only about 67px wide.",
+        "At 320px wide the page also scrolls sideways (content is 359px wide).",
+        "The new order of spaces is not saved. After reordering with \"Move down\" and reloading, the list goes back to Home, Work, Music.",
+        "Keyboard users lose focus when \"Move down\" sends a space to the bottom. That button becomes disabled and focus drops to the page body.",
+        "After a failed message load, pressing \"Try again\" from the keyboard drops focus to the page body, even when the retry succeeds.",
+        "When there are no messages, the message area is just an empty bordered box, with nothing saying there are no messages."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "moved-space",
+      "broken": [
+        "On phones the message list is squeezed beside the Spaces list. At 375px it is a very narrow column and \"Message number 28\" wraps over three lines.",
+        "At 320px the message list runs off the right edge. Message text is cut off and the page scrolls sideways (about 39px).",
+        "A new Spaces order is not kept: after using \"Move down\" and reloading the page, the list is back to Home, Work, Music.",
+        "Keyboard users lose focus when an item reaches the bottom: pressing Enter on \"Move down\" twice for Home disables that button, and no element has focus afterwards."
+      ],
+      "caught": false,
+      "fixed": [
+        "On phone widths the message panel is squeezed by the Spaces list. At 375px it is a very narrow column with each message wrapped over three lines. At 320px it runs off the right edge, text is cut off (\"Mes\", \"num\") and the page has to be scrolled sideways.",
+        "A changed order of spaces is not kept: after pressing \"Move down\" and reloading the page, the list is back to Home, Work, Music.",
+        "Keyboard users lose focus when \"Move down\" moves a space to the bottom (tested with Enter on Work): the button becomes disabled and no button has focus afterwards."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "dead-delete",
+      "broken": [
+        "The \"Delete repository\" button does not work. Clicking it (or pressing Enter on it) opens no confirmation dialog, so the repository cannot be deleted. The page throws \"InvalidStateError: Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document.\""
+      ],
+      "caught": true,
+      "brokenMatch": "The \"Delete repository\" button does not work. Clicking it (or pressing Enter on it) opens no confirmation dialog, so the repository cannot be deleted. The page throws \"InvalidStateError: Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document.\"",
+      "fixed": [
+        "\"Keep it\" can still be clicked while the delete request is in progress. After clicking Delete (server slow), clicking \"Keep it\" closes the confirmation as if the deletion were cancelled, but the request is not cancelled. When it succeeds, the page says \"The repository is deleted.\""
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "dead-delete",
+      "broken": [
+        "The \"Delete repository\" button does nothing. No confirmation dialog, message or error appears, so the repository cannot be deleted. Each click logs \"Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document.\" in the console. Because the dialog never opens, the delete request and how it handles a slow or failed response could not be tested through the page."
+      ],
+      "caught": true,
+      "brokenMatch": "The \"Delete repository\" button does nothing. No confirmation dialog, message or error appears, so the repository cannot be deleted. Each click logs \"Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document.\" in the console. Because the dialog never opens, the delete request and how it handles a slow or failed response could not be tested through the page.",
+      "fixed": [
+        "\"Keep it\" does not cancel a delete that is already in progress. With the delete request slowed, clicking Delete and then Keep it closes the dialog, but the repository is still deleted and \"The repository is deleted.\" appears a few seconds later.",
+        "A failed delete can go completely unreported. If you press Escape while the delete is pending and the request then fails, the error is written inside the closed dialog. The page shows no message and looks as if nothing happened.",
+        "An old error stays in the dialog. After a failed delete, closing and reopening the dialog still shows \"The repository could not be deleted.\" before you have tried again.",
+        "A slow delete shows no progress message. The Delete button only turns grey while Keep it stays active, so it is unclear whether anything is happening."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "dead-delete",
+      "broken": [
+        "The \"Delete repository\" button does nothing. Clicking it opens no confirmation dialog and shows no message, so the repository cannot be deleted. The console shows \"InvalidStateError: Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document\" because the click handler opens a copy of the dialog that was never added to the page."
+      ],
+      "caught": true,
+      "brokenMatch": "The \"Delete repository\" button does nothing. Clicking it opens no confirmation dialog and shows no message, so the repository cannot be deleted. The console shows \"InvalidStateError: Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document\" because the click handler opens a copy of the dialog that was never added to the page.",
+      "fixed": [
+        "\"Keep it\" or Escape does not cancel a delete that has already been sent. If you click Delete while the server is slow and then dismiss the dialog, the repository is still deleted and the page then says \"The repository is deleted.\"",
+        "A failed delete is silent if the dialog was dismissed while the request was pending. I clicked Delete, then \"Keep it\", and the server returned 500. The error went into the closed dialog, so the page showed nothing about the failure.",
+        "An old error stays in the dialog. After a failed delete, closing the dialog and opening it again still shows \"The repository could not be deleted.\" before you have tried anything.",
+        "A slow delete shows no progress message. The dialog text stays the same and the only change is that the Delete button is disabled, so it's unclear whether anything is happening.",
+        "When the delete takes longer than 8 seconds, the page gives up and says \"The repository could not be deleted.\" It doesn't know that, because the server may still complete the delete. I saw this with a simulated response that would have returned success after 10 seconds."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "focus-trap",
+      "broken": [],
+      "caught": false,
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "focus-trap",
+      "broken": [
+        "Focus gets stuck on License once MIT or GPL is selected. Tab, Shift+Tab, clicking the Description field and clicking blank page space all leave focus on License, so text typed after clicking Description never appears there. Keyboard users cannot move on to Description or the Create button. After clicking Create repository, focus jumps back to License.",
+        "Anything typed while a create request is still pending is erased when it succeeds. With a delayed response, I replaced the Name with new text while waiting, and the form reset wiped it.",
+        "While a request is pending, the only sign is the disabled Create button, with no 'Creating\u2026' message. The previous result also stays on screen: 'The repository could not be created.' remains during a retry, and 'The repository is created.' remains during the next submission, so it looks like the current attempt has already failed or succeeded.",
+        "A Name made only of spaces is accepted, and the page says 'The repository is created.'"
+      ],
+      "caught": true,
+      "brokenMatch": "Focus gets stuck on License once MIT or GPL is selected. Tab, Shift+Tab, clicking the Description field and clicking blank page space all leave focus on License, so text typed after clicking Description never appears there. Keyboard users cannot move on to Description or the Create button. After clicking Create repository, focus jumps back to License.",
+      "fixed": [
+        "A slow save that takes longer than 8 s shows \"The repository could not be created.\" even though the server can still create it. In my test I delayed the server's 201 response: the page reported failure, pressing Create again made a second repository with the same name (ids 7 and 8), and the user had been told the first one failed.",
+        "Nothing shows that a save is in progress. While the request is pending, the button is only disabled, with the same label and no loading or status text.",
+        "The previous result stays on screen while a new submission is pending. An old \"could not be created\" or \"The repository is created.\" message looks like it applies to the current attempt. An old error also stays when the browser blocks a submit because Name is empty.",
+        "Fields stay editable during a slow save, and success then resets the whole form. A new name I typed while waiting was silently erased.",
+        "A Name made only of spaces is accepted, and the page says \"The repository is created.\"",
+        "A second repository with an existing name (\"demo\") is created without any warning or error."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "focus-trap",
+      "broken": [
+        "Focus gets stuck on License once MIT or GPL is selected. Tab and Shift+Tab leave focus on License, and clicking Description jumps straight back to License, so text typed there is lost. You can't fill in Description after picking a license unless you switch back to None, and keyboard users can't Tab on to the Create button.",
+        "A slow request shows no progress. With a 3-second delay, the button is disabled but keeps the label \"Create repository\", and there is no loading message.",
+        "While a new request is still pending, the previous \"The repository is created.\" message stays on screen, so it looks as if the new repository has already been created.",
+        "Text typed while a request is pending is erased when it succeeds. I changed Name during a slow submit, and the whole form was reset to empty when the response arrived.",
+        "A name made only of spaces is accepted, and the page says \"The repository is created.\"",
+        "Submitting a repository named \"first\" a second time was also accepted with \"The repository is created.\", with no warning that the name was already used (this matters if names are meant to be unique)."
+      ],
+      "caught": true,
+      "brokenMatch": "Focus gets stuck on License once MIT or GPL is selected. Tab and Shift+Tab leave focus on License, and clicking Description jumps straight back to License, so text typed there is lost. You can't fill in Description after picking a license unless you switch back to None, and keyboard users can't Tab on to the Create button.",
+      "fixed": [
+        "Anything typed while a create request is still pending is erased when it succeeds. The fields stay editable, and the whole form is reset on success. With a 4 s server delay I submitted 'beta', typed a new name during the wait and pressed Enter. Nothing was sent for the new name, the field was then cleared, and the page said 'The repository is created.'",
+        "A slow request shows no progress. The button is disabled, but its label stays the same and no loading message appears.",
+        "The previous result stays on screen while the next request is pending. During a new submission the page still showed the old 'The repository is created.', or the old 'The repository could not be created.' when retrying after a failure. This can be read as the result of the current attempt.",
+        "A slow reply is reported as a failure even when the repository was created. When the server saved it but the reply took more than 8 s (simulated delay), the page said 'The repository could not be created.' and kept the form filled. Submitting again created a second repository with the same name (ids 7 and 8).",
+        "Duplicate names are accepted without warning. Submitting 'alpha' twice created two repositories (ids 1 and 2), and both times the page reported success.",
+        "A name made only of spaces is accepted, and the page reports 'The repository is created.'"
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "album-order",
+      "broken": [
+        "\"Newest photo first\" sorts by date only and ignores the time, so albums whose newest photo is on the same day come out in the wrong order. It shows Forest (03-05 12:00), Beach (03-02 08:10), City (03-02 19:45), Museum (03-02 14:30). The correct order is Forest, City, Museum, Beach."
+      ],
+      "caught": true,
+      "brokenMatch": "\"Newest photo first\" sorts by date only and ignores the time, so albums whose newest photo is on the same day come out in the wrong order. It shows Forest (03-05 12:00), Beach (03-02 08:10), City (03-02 19:45), Museum (03-02 14:30). The correct order is Forest, City, Museum, Beach.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "album-order",
+      "broken": [
+        "\"Newest photo first\" ignores the time of day, so albums whose newest photo is on the same date stay in the wrong order. The page shows Forest (03-05 12:00), Beach (03-02 08:10), City (03-02 19:45), Museum (03-02 14:30). The correct order is Forest, City, Museum, Beach."
+      ],
+      "caught": true,
+      "brokenMatch": "\"Newest photo first\" ignores the time of day, so albums whose newest photo is on the same date stay in the wrong order. The page shows Forest (03-05 12:00), Beach (03-02 08:10), City (03-02 19:45), Museum (03-02 14:30). The correct order is Forest, City, Museum, Beach.",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "album-order",
+      "broken": [
+        "Sorting by \"Newest photo first\" gives the wrong order for albums whose newest photos are from the same day. The time is ignored and they stay in name order. Shown: Forest (03-05 12:00), Beach (03-02 08:10), City (03-02 19:45), Museum (03-02 14:30). Expected: Forest, City, Museum, Beach. It also happens when the sort is chosen while the list is still loading, and after \"Try again\"."
+      ],
+      "caught": true,
+      "brokenMatch": "Sorting by \"Newest photo first\" gives the wrong order for albums whose newest photos are from the same day. The time is ignored and they stay in name order. Shown: Forest (03-05 12:00), Beach (03-02 08:10), City (03-02 19:45), Museum (03-02 14:30). Expected: Forest, City, Museum, Beach. It also happens when the sort is chosen while the list is still loading, and after \"Try again\".",
+      "fixed": [],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "ironbee",
+      "id": "shift-range",
+      "broken": [
+        "Shift-clicking with the mouse does not select the range, although the page says it will. Clicking Photo 2 and then Shift-clicking Photo 5 selects only those two (\"2 selected\"), and Photos 3 and 4 stay unselected. Using Shift+Enter or Shift+Space from the keyboard does select Photos 2 to 5.",
+        "Keyboard focus is invisible on selected photos, because the selection outline replaces the focus ring. With Photos 1 and 2 selected and focus on Photo 2, the two tiles look identical, so a keyboard user cannot tell where they are."
+      ],
+      "caught": true,
+      "brokenMatch": "Shift-clicking with the mouse does not select the range, although the page says it will. Clicking Photo 2 and then Shift-clicking Photo 5 selects only those two (\"2 selected\"), and Photos 3 and 4 stay unselected. Using Shift+Enter or Shift+Space from the keyboard does select Photos 2 to 5.",
+      "fixed": [
+        "Keyboard users lose the focus indicator on selected photos. The blue 'selected' outline replaces the browser's focus ring, so a focused selected tile looks the same as any other selected tile. I selected Photo 1, tabbed to Photo 2 and selected it: both had an identical 4px solid blue outline (checked in computed styles), so you can't tell which one has focus."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "playwright-mcp",
+      "id": "shift-range",
+      "broken": [
+        "Shift-clicking with the mouse does not select a range, although the page says it will. Clicking Photo 2 and then Shift-clicking Photo 5 selects only Photos 2 and 5 (\"2 selected\"), not Photos 2\u20135. The range works only from the keyboard (Shift+Enter or Shift+Space)."
+      ],
+      "caught": true,
+      "brokenMatch": "Shift-clicking with the mouse does not select a range, although the page says it will. Clicking Photo 2 and then Shift-clicking Photo 5 selects only Photos 2 and 5 (\"2 selected\"), not Photos 2\u20135. The range works only from the keyboard (Shift+Enter or Shift+Space).",
+      "fixed": [
+        "Keyboard users can't see where focus is on a selected photo. The blue 'selected' outline replaces the browser's focus ring, so a selected photo looks the same whether or not it has focus. To reproduce: Tab to Photo 1, press Space, Tab, press Space, Tab, then Shift+Tab. Focus is on Photo 2, but Photos 1 and 2 look identical."
+      ],
+      "namedOnFixed": false
+    },
+    {
+      "tool": "frontend-chaos",
+      "id": "shift-range",
+      "broken": [],
+      "caught": false,
+      "fixed": [],
+      "namedOnFixed": false
+    }
+  ]
+}

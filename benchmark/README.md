@@ -33,9 +33,9 @@ node benchmark/agents.mjs                                # print how many runs i
 node benchmark/agents.mjs --sample=8 --run              # start with 8 bugs, needs Claude Code
 ```
 
-Every run costs money on your Claude account. Set `CHROMIUM_PATH` to use an installed browser, and `NO_SANDBOX=1` as root in a container. The runs that are finished stay in `benchmark/run.json`, so you can start the command again after a problem. It stops at `--max=30` dollars. We have not published a comparison yet.
+Every run costs money on your Claude account. Set `CHROMIUM_PATH` to use an installed browser, and `NO_SANDBOX=1` as root in a container. The runs that are finished stay in `benchmark/run.json`, so you can start the command again after a problem. It stops at `--max=30` dollars.
 
-Add `--fresh` to use 24 other bugs that none of our checks was built on. [The rules](fresh.md) were written before the first run.
+Add `--fresh` to use 24 other bugs that none of our checks was built on. [The rules](fresh.md) were written before the first run. [We lost that comparison](fresh-results.md): 11 of 24 bugs, and 24 of 24 for both other tools.
 
 ## What it does not show
 

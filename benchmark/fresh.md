@@ -1,6 +1,6 @@
 # A comparison on bugs we did not choose for ourselves
 
-These rules were written before the first run. They compare Frontend Chaos, IronBee DevTools and Playwright MCP, each used by the same agent with the same prompt.
+These rules were written before the first run. See [the result](fresh-results.md). They compare Frontend Chaos, IronBee DevTools and Playwright MCP, each used by the same agent with the same prompt.
 
 ## Where the bugs come from
 

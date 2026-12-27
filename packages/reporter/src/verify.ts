@@ -15,6 +15,7 @@ import {
 import { classify } from "./campaign.js";
 import {
   hashFile,
+  isInert,
   isUi,
   mapPages,
   matchesRoute,
@@ -22,6 +23,8 @@ import {
   type Change,
   type PageMap,
 } from "./change.js";
+import { findAddresses } from "./addresses.js";
+import { testsOf, type Tested } from "./linked.js";
 import { checkPath } from "./check-path.js";
 import { checklistFile, isApproved, readChecklist } from "./checklist.js";
 import { discover, type Discovery, type Read } from "./discover.js";
@@ -66,7 +69,8 @@ export type VerifyItem = {
   evidence: string[];
   before?: ItemStatus;
 };
-export type Verdict = "PASS" | "FAIL" | "INCOMPLETE";
+// SKIPPED means that the change cannot reach a page, so there was nothing to do.
+export type Verdict = "PASS" | "FAIL" | "INCOMPLETE" | "SKIPPED";
 export type VerifyResult = {
   schemaVersion: 1;
   dir: string;
@@ -82,7 +86,12 @@ export type VerifyResult = {
   checklist: "none" | "approved" | "not-approved";
   items: VerifyItem[];
 };
-export const exitCode = { PASS: 0, FAIL: 1, INCOMPLETE: 2 } as const;
+export const exitCode = {
+  PASS: 0,
+  FAIL: 1,
+  INCOMPLETE: 2,
+  SKIPPED: 0,
+} as const;
 
 // The order matters. A failure is never hidden behind an unfinished check.
 export function judge(items: VerifyItem[], pagesChecked: number): Verdict {
@@ -155,7 +164,14 @@ export function planVerify(
 ) {
   const input = verifySchema.parse(raw);
   let change: Change = { base: "", files: {} };
-  let map: PageMap = { pages: [], dynamic: [], unmapped: [], ignored: [] };
+  let map: PageMap = {
+    pages: [],
+    dynamic: [],
+    related: [],
+    routes: [],
+    unmapped: [],
+    ignored: [],
+  };
   let gitProblem: string | undefined;
   try {
     change = readChange(input.base);
@@ -182,29 +198,55 @@ export function planVerify(
   // Whoever signs in to check a page means the other changed pages as well.
   const auth =
     (input.pages.length > 0 && input.pages.every((p) => p.auth)) || undefined;
-  // Without file routes, look at the start page and see what it really loads.
-  const probe =
+  const room = Math.max(0, input.maxPages - pages.length);
+  // A few pages that show data from changed server code.
+  const related = input.only
+    ? []
+    : map.related.filter(
+        (r) => !pages.some((p) => matchesRoute(r.path, p.path)),
+      );
+  const tried = related.slice(
+    0,
+    Math.min(maxRelated, Math.max(0, room - extra.length)),
+  );
+  const nothing =
     !input.only &&
     !pages.length &&
     !extra.length &&
     !map.dynamic.length &&
-    map.unmapped.length > 0;
-  const room = Math.max(0, input.maxPages - pages.length);
+    !tried.length;
+  const files = Object.keys(change.files);
+  // Without file routes, look at the start page and see what it really loads.
+  // Code or settings that lead to no page can still break every page.
+  const general =
+    nothing && !map.unmapped.length ? files.filter((f) => !isInert(f)) : [];
+  const probe = nothing && (map.unmapped.length > 0 || general.length > 0);
   return {
     input,
     change,
     gitProblem,
     probe,
+    general,
+    inert: nothing && files.length > 0 && !probe,
+    routes: map.routes,
+    startPath,
     pages: [
       ...pages,
       ...extra
         .slice(0, room)
         .map((r) => ({ path: r.path, files: r.files, named: false, auth })),
+      ...tried.map((r) => ({
+        path: r.path,
+        files: r.files,
+        named: false,
+        auth,
+      })),
       ...(probe ? [{ path: startPath, files: [], named: false }] : []),
     ] as (VerifyInput["pages"] extends (infer P)[] | undefined
       ? P & { files: string[]; named: boolean }
       : never)[],
     skipped: extra.slice(room).map((r) => r.path),
+    untried: related.slice(tried.length).map((r) => r.path),
     dynamic: input.only ? [] : dynamic,
     left: input.only
       ? [...others, ...dynamic].map((r) => r.path)
@@ -296,12 +338,65 @@ export async function verifyChange(
     }
   };
   const loaded = new Set<string>();
+  // Saves that the built-in checks tried, to match them with the changed files.
+  const tested: Tested[] = [];
+  const sending = Object.keys(change.files).some(
+    (f) =>
+      change.files[f] !== "deleted" &&
+      sourceFile.test(f) &&
+      sendsData(readFileSync(f, "utf8")) !== "no",
+  );
   const authPages: string[] = [];
 
   // A marker that a named page shows after sign-in may be on other pages too.
   const markers = [
     ...new Set(input.pages.flatMap((p) => (p.auth && p.ready) || [])),
   ];
+  // Pages such as /orders/[id] need the address of a real order.
+  const seekers = plan.dynamic.slice(0, 20);
+  let looked: string[] = [];
+  if (seekers.length) {
+    const auth =
+      input.pages.length > 0 && input.pages.every((p) => p.auth)
+        ? true
+        : undefined;
+    const found = new Map<string, string>();
+    // The same address as last time keeps the results comparable.
+    for (const { path } of seekers) {
+      const old = before?.pages.find((p) => matchesRoute(path, p));
+      if (old) found.set(path, old);
+    }
+    const wanted = seekers.map((r) => r.path).filter((p) => !found.has(p));
+    if (wanted.length)
+      await timed("addresses for " + wanted.length + " pages", async () => {
+        const project = await scanProject(config, {
+          path: plan.startPath,
+          auth,
+          ready: "body",
+        });
+        const result = await findAddresses(browser, project, {
+          wanted,
+          routes: plan.routes,
+          first: [...input.pages.map((p) => p.path), plan.startPath],
+          timeoutMs: input.timeoutMs,
+        });
+        looked = result.looked;
+        for (const [route, address] of result.found) found.set(route, address);
+      }).catch(() => {});
+    for (const route of seekers) {
+      const address = found.get(route.path);
+      if (!address) continue;
+      plan.dynamic.splice(plan.dynamic.indexOf(route), 1);
+      if (plan.pages.length < input.maxPages)
+        plan.pages.push({
+          path: address,
+          files: route.files,
+          named: false,
+          auth,
+        } as (typeof plan.pages)[number]);
+      else plan.skipped.push(address);
+    }
+  }
   for (let page of plan.pages) {
     const base = { source: "built-in" as const, page: page.path };
     const id = (name: string) => page.path + "#" + name;
@@ -754,13 +849,28 @@ export async function verifyChange(
         for (const action of chosen)
           check(groups.get(action.id)!, action.name, async (report) => {
             try {
-              const { outcome, forms = [] } = await checkAction(
+              const {
+                outcome,
+                forms = [],
+                request,
+                double,
+              } = await checkAction(
                 browser,
                 project,
                 visit,
                 action,
                 saveFixes,
+                sending,
               );
+              if (outcome && request)
+                tested.push({
+                  page: page.path,
+                  request,
+                  label: action.label,
+                  marks: [],
+                  failed: outcome,
+                  double,
+                });
               opened.set(action.id, forms);
               if (outcome)
                 report(
@@ -805,7 +915,7 @@ export async function verifyChange(
         prefix = "",
       ) {
         check(group, form.name, async (report) => {
-          const { failed, double, sent, session, rejected, silent } =
+          const { failed, double, sent, session, rejected, silent, request } =
             await checkForm(
               browser,
               project,
@@ -814,6 +924,15 @@ export async function verifyChange(
               saveFixes,
               listen(form.name),
             );
+          if (request)
+            tested.push({
+              page: page.path,
+              request,
+              label: form.label,
+              marks: form.marks,
+              failed,
+              double,
+            });
           const name = prefix + "form-" + (form.index + 1);
           if (failed)
             report(name + "-failed", "Failed save with " + form.name, failed);
@@ -1066,7 +1185,11 @@ export async function verifyChange(
       page: route.path,
       title: "Opens without errors",
       status: "not-checked",
-      reason: "This page needs a real address",
+      reason:
+        "This page needs a real address" +
+        (looked.length
+          ? ", and no link to one was found on " + looked.join(", ")
+          : ""),
       next: "Name one that exists in your test data.",
     });
   if (plan.skipped.length)
@@ -1106,7 +1229,46 @@ export async function verifyChange(
       status: "look-at",
       reason: plan.gitProblem + " Only the named pages were checked",
     });
-  if (!plan.pages.length && !plan.dynamic.length && !plan.left.length)
+  if (plan.general.length)
+    add({
+      id: "change#general",
+      source: "built-in",
+      title:
+        plan.general.length === 1
+          ? plan.general[0]
+          : plan.general.length + " changed files, such as " + plan.general[0],
+      status: "look-at",
+      reason:
+        "No page could be matched to it, so only " +
+        plan.startPath +
+        " was checked",
+      next: "Name the pages that depend on it.",
+    });
+  if (plan.untried.length)
+    add({
+      id: "change#related",
+      source: "built-in",
+      title:
+        plan.untried.length === 1
+          ? "1 more page with data from changed server code"
+          : plan.untried.length +
+            " more pages with data from changed server code",
+      status: "look-at",
+      reason: "They were not checked. " + plan.untried.slice(0, 5).join(", "),
+      next: "Name the ones that matter.",
+    });
+  if (plan.inert)
+    add({
+      id: "change#none",
+      source: "built-in",
+      title: "Pages affected by the change",
+      status: "look-at",
+      reason:
+        "Only files that no page shows were changed, such as " +
+        Object.keys(change.files)[0] +
+        ", so no page was opened",
+    });
+  else if (!plan.pages.length && !plan.dynamic.length && !plan.left.length)
     add({
       id: "change#none",
       source: "built-in",
@@ -1226,16 +1388,39 @@ export async function verifyChange(
       (p) => p.files.includes(file) || uses(file),
     );
     if (!isUi(file) && !users.length) continue;
-    if (!/\.([cm]?[jt]sx?|vue|svelte|astro|html)$/i.test(file)) continue;
-    const sends = sendsData(readFileSync(file, "utf8"));
+    if (!sourceFile.test(file)) continue;
+    const source = readFileSync(file, "utf8");
+    const sends = sendsData(source);
     if (sends === "no") continue;
+    // The double click and the message belong to the form that calls it.
+    if (serverActions.test(source)) {
+      add({
+        id: file + "#server",
+        source: "built-in",
+        page: users[0]?.path,
+        title: file,
+        status: "look-at",
+        reason:
+          "It runs on the server. The forms that use it got made-up answers, so its own code was not tested",
+      });
+      continue;
+    }
+    // The built-in checks may have tried every save of this file already.
+    const own = testsOf(
+      file,
+      source,
+      tested.filter((t) => users.some((p) => p.path === t.page)),
+    );
     const related = [...outcomes.keys()].filter(
       (s) =>
         s.plan.files.includes(file) ||
         users.some((p) => p.path.split("?")[0] === s.plan.path.split("?")[0]),
     );
     for (const test of saveTests)
-      if (!related.some((s) => test.covers(s.plan)))
+      if (
+        !related.some((s) => test.covers(s.plan)) &&
+        !own?.every((t) => t[test.result]?.status === "passed")
+      )
         add({
           id: file + "#" + test.id,
           source: "built-in",
@@ -1244,7 +1429,12 @@ export async function verifyChange(
           status: sends === "yes" ? "not-checked" : "look-at",
           reason:
             sends === "yes"
-              ? file + " sends data and no scenario " + test.missing
+              ? file +
+                " sends data and no scenario " +
+                test.missing +
+                (own?.some((t) => t[test.result]?.status === "broke")
+                  ? ". The built-in check of its form found a problem"
+                  : "")
               : file +
                 " contains a form. If it sends data, nothing tests " +
                 test.subject,
@@ -1334,10 +1524,14 @@ export async function verifyChange(
           evidence: [],
         });
   }
+  const decide = (): Verdict =>
+    plan.inert && items.every((i) => i.status === "look-at")
+      ? "SKIPPED"
+      : judge(items, checked);
   const result: VerifyResult = {
     schemaVersion: 1,
     dir,
-    verdict: judge(items, checked),
+    verdict: decide(),
     finishedAt: new Date().toISOString(),
     previous,
     base: change.base || undefined,
@@ -1364,7 +1558,7 @@ export async function verifyChange(
         reason: "Files changed while the checks were running",
         next: "Run verify again.",
       });
-      result.verdict = judge(items, checked);
+      result.verdict = decide();
     }
   }
   save(join(dir, "result.json"), json(result));
@@ -1384,7 +1578,10 @@ const isInteraction = (id: string) =>
   /#(?:click-|clicks$|action-|actions$|dialog-|form-\d|search-\d|offline$|empty$|scroll$|focus$|labels$|contrast$|keyboard$|announced$)/.test(
     id,
   );
-const maxClicks = 4,
+const sourceFile = /\.([cm]?[jt]sx?|vue|svelte|astro|html)$/i;
+const serverActions = /^(?:\s|\/\/[^\n]*\n|\/\*[^]*?\*\/)*["']use server["']/;
+const maxRelated = 3,
+  maxClicks = 4,
   maxForms = 3,
   maxActions = 6;
 // A project that passed before must not fail only because it was upgraded.
@@ -1401,6 +1598,7 @@ function advise(found: Outcome, strict: boolean): Outcome {
 const saveTests = [
   {
     id: "double-click",
+    result: "double",
     title: "Double click on save",
     covers: testsDoubleClick,
     missing: "double-clicks it",
@@ -1409,13 +1607,14 @@ const saveTests = [
   },
   {
     id: "failed-save",
+    result: "failed",
     title: "Failed save",
     covers: testsFailedSave,
     missing: "makes that request fail",
     subject: "a failed save",
     next: "Add a scenario in chaos/ that makes the request fail and expects failedSave",
   },
-];
+] as const;
 const saveFixes: Record<SaveProblem, string> = {
   "false-success": "Show the success message only after the request succeeded.",
   "no-error": "Show an error message when the save fails.",

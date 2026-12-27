@@ -60,7 +60,7 @@ export function readableVerify(result: VerifyResult) {
   lines.push(
     "",
     "Report: " + result.dir + "/report.html",
-    ...(result.verdict === "PASS"
+    ...(["PASS", "SKIPPED"].includes(result.verdict)
       ? []
       : [
           "Run the same checks again: frontend-chaos verify " +
@@ -103,7 +103,7 @@ export function renderVerify(result: VerifyResult) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${result.verdict} · Frontend Chaos</title><style>
 body{background:#f1f4f7;color:#142b3b;font:16px/1.55 system-ui;margin:4vh auto;padding:0 5%;max-width:820px}
 h1{font-size:42px;margin:0;letter-spacing:-.03em}h2{font-size:18px;margin:0 0 8px}h2 span,small{color:#516281;font-weight:400}
-.PASS{color:#146855}.FAIL{color:#ae2740}.INCOMPLETE{color:#8a5a00}
+.PASS{color:#146855}.FAIL{color:#ae2740}.SKIPPED{color:#536273}.INCOMPLETE{color:#8a5a00}
 section{background:white;border-radius:12px;border-left:5px solid #516281;padding:16px 20px;margin:14px 0}
 .broke{border-color:#ae2740}.look-at{border-color:#cf8000}.passed{border-color:#23755d}
 ul{margin:0;padding:0;list-style:none}li{padding:8px 0;border-top:1px solid #dae1e6;overflow-wrap:anywhere}li:first-child{border:0}li p{margin:2px 0}a{color:#095a65}

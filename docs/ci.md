@@ -19,15 +19,15 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: celljuke/frontend-chaos@v1.6.2
+      - uses: celljuke/frontend-chaos@v1.6.3
         with:
           setup: npm ci && npm run build
           start: npm run start
-          # INCOMPLETE is green without this line. See "Make INCOMPLETE fail".
-          # require-complete: "true"
+          # Without this line, a check that could not run is only a warning.
+          require-complete: "true"
 ```
 
-Without a config file, the address is guessed from your framework. Set `origin: http://localhost:3000` if the guess is wrong. For apps without file routes, and for addresses such as `/orders/[id]`, name the pages.
+Without a config file, the address is guessed from your framework. Set `origin: http://localhost:3000` if the guess is wrong. For addresses such as `/orders/[id]`, a link on another page is used. For apps without file routes, and when there is no such link, name the pages.
 
 ```yaml
           pages: / /orders/42
@@ -41,20 +41,22 @@ The result is on the summary page of the run. New problems come first. Problems 
 | --- | --- |
 | PASS | Passes |
 | FAIL. The change broke something | Fails |
-| INCOMPLETE. Some checks could not run | Passes with a warning. See [Make INCOMPLETE fail](#make-incomplete-fail) |
+| INCOMPLETE. Some checks could not run | Fails with `require-complete: "true"`, or else passes with a warning. See [what makes a run INCOMPLETE](#what-makes-a-run-incomplete) |
+| SKIPPED. The change cannot reach a page | Passes |
 
-## Make INCOMPLETE fail
+## What makes a run INCOMPLETE
 
-INCOMPLETE means that nothing new broke, but something could not be checked. By default the check is still green, so it is easy to miss. Remove the `#` before `require-complete: "true"` to make it red.
-
-Look at a few results first, because a healthy app can be INCOMPLETE too. These are common reasons.
+INCOMPLETE means that nothing new broke, but something could not be checked. The example has `require-complete: "true"`, so the check is red. Remove the line to let it pass with a warning. The report says what to do. These are common reasons.
 
 | Reason | What to do |
 | --- | --- |
-| The pull request changes no page, for example only the README or server code | Name a page that is always checked, such as `pages: /` |
-| A changed page has an address such as `/orders/[id]` | Name a real one, such as `pages: /orders/42` |
-| Changed code sends data, and no scenario tests a double click and a failed save | [Add the two scenarios](scenarios.md#test-a-failed-save) |
-| The page makes more than eight requests | Add `args: --max-reads=20` |
+| A changed page has an address such as `/orders/[id]`, and no other page links to one | Name a real one, such as `pages: /orders/42` |
+| Changed code sends data, and its form or button could not be tested or did not handle a double click or a failed save | Fix what the report shows, or [add the two scenarios](scenarios.md#test-a-failed-save) |
+| A request failed, and no error message was found | Show one, or see [when a request fails](verify.md) |
+| The page needs a sign-in | Give the app a test session, or name other pages |
+| The page makes more than 20 requests | Add `args: --max-reads=40` |
+
+A pull request that only changes files no page shows, such as the README or tests, is SKIPPED. If other files lead to no page, such as a job on the server or `package.json`, the start page is checked, and the report says so.
 
 ## How it finds old problems
 
@@ -77,7 +79,7 @@ This needs `setup` and `start`. If an earlier step already started the app, leav
 | `working-directory` | Folder of the app in a monorepo |
 | `retention-days` | How long GitHub keeps the evidence |
 
-The output `verdict` is PASS, FAIL or INCOMPLETE.
+The output `verdict` is PASS, FAIL, INCOMPLETE or SKIPPED.
 
 ## Keep it safe
 

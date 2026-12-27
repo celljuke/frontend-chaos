@@ -80,7 +80,20 @@ export const isUi = (file: string) =>
     /(^|\/)(components|pages|views|routes|ui|app|hooks|frontend)\/.*\.[jt]s$/i.test(
       file,
     ));
-const isSource = (file: string) =>
+// Files that say something about the project and never reach a page.
+export const isInert = (file: string) =>
+  /(^|\/)(readme|changelog|contributing|security|code_of_conduct|codeowners|licen[cs]e|notice|authors|agents|claude)(\.(md|txt|rst))?$/i.test(
+    file,
+  ) ||
+  // A page can have the address /test.
+  (/(^|\/)(tests?|__tests__|__mocks__|e2e|cypress|\.github|\.vscode|\.husky)\//i.test(
+    file,
+  ) &&
+    !/(^|\/)(app|pages|routes)\//.test(file)) ||
+  /\.(test|spec|stories)\.[cm]?[jt]sx?$|(^|\/)\.(gitignore|gitattributes|editorconfig|prettier\w*|eslint\w*)(\.\w+)?$/i.test(
+    file,
+  );
+export const isSource = (file: string) =>
   !skipped.test(file) &&
   /\.([cm]?[jt]sx?|vue|svelte|astro|css|scss|sass|less)$/i.test(file);
 
@@ -149,6 +162,41 @@ export function matchesRoute(pattern: string, path: string) {
     )
     .join("/");
   return new RegExp("^" + (source || "/") + "$").test(value);
+}
+
+// The address that an API file answers, up to its first variable part. One file
+// that answers for everything, such as tRPC, says nothing about a single page.
+export function endpointOf(file: string) {
+  const [, app] =
+    file.match(/(?:^|\/)app\/(?:(.*)\/)?route\.[cm]?[jt]s$/) ??
+    file.match(/(?:^|\/)src\/routes\/(?:(.*)\/)?\+server\.[jt]s$/) ??
+    [];
+  const pages = file.match(/(?:^|\/)(?:pages|server)\/(api\/.+)\.[cm]?[jt]s$/);
+  const parts = (
+    app ??
+    pages?.[1]
+      .replace(/\.(?:get|post|put|patch|delete)$/, "")
+      .replace(/\/index$/, "") ??
+    ""
+  )
+    .split("/")
+    .filter((p) => p && !/^\(.*\)$/.test(p));
+  if (!parts.length || parts.some((p) => p.includes("..."))) return;
+  const at = parts.findIndex((p) => !/^[\w.~-]+$/.test(p));
+  const fixed = at < 0 ? parts : parts.slice(0, at);
+  if (/^(?:api)?$|trpc|graphql/i.test(fixed.join("/").replace(/^api\//, "")))
+    return;
+  return { path: "/" + fixed.join("/"), more: at >= 0 };
+}
+// Whether the source names the address in a string.
+export function namesEndpoint(
+  source: string,
+  { path, more }: { path: string; more: boolean },
+) {
+  const name = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return RegExp(
+    "[\"'`}/\\w]" + name + (more ? "/" : "/?(?:[\"'`?]|\\$\\{)"),
+  ).test(source);
 }
 
 type Package = { name?: string; dir: string; exports?: unknown };
@@ -249,6 +297,10 @@ export type PageMap = {
   pages: { path: string; files: string[] }[];
   // Pages that need a real address, such as /orders/[id].
   dynamic: { path: string; files: string[] }[];
+  // Pages that ask an API for data whose code changed.
+  related: { path: string; files: string[] }[];
+  // Every page with an address of its own.
+  routes: string[];
   unmapped: string[];
   // Changed, but not something a page renders.
   ignored: string[];
@@ -302,17 +354,13 @@ export function mapPages(changed: string[], folder = "."): PageMap {
           )[0];
   const pages = new Map<string, string[]>(),
     dynamic = new Map<string, string[]>();
+  const related = new Map<string, string[]>();
   const unmapped: string[] = [],
     ignored: string[] = [];
-  for (const file of changed) {
-    if (!isSource(file) && !isUi(file)) {
-      if (!skipped.test(file)) ignored.push(file);
-      continue;
-    }
-    // Nothing renders a deleted file. Its former importers changed as well.
-    if (!known.has(file)) continue;
-    const seen = new Set([file]),
-      queue = [file],
+  // Follow the imports up to the pages.
+  const trace = (start: string[]) => {
+    const seen = new Set(start),
+      queue = [...start],
       found = new Map<string, Route>();
     for (const next of queue) {
       const own = routeIn(next);
@@ -326,6 +374,33 @@ export function mapPages(changed: string[], folder = "."): PageMap {
           seen.add(parent);
           queue.push(parent);
         }
+    }
+    return { found, seen };
+  };
+  const callers = (endpoint: NonNullable<ReturnType<typeof endpointOf>>) =>
+    [...known].filter((f) => {
+      const stat = lstatSync(f, { throwIfNoEntry: false });
+      return (
+        !endpointOf(f) &&
+        stat?.isFile() &&
+        stat.size <= 400000 &&
+        namesEndpoint(readFileSync(f, "utf8"), endpoint)
+      );
+    });
+  for (const file of changed) {
+    if (!isSource(file) && !isUi(file)) {
+      if (!skipped.test(file)) ignored.push(file);
+      continue;
+    }
+    // Nothing renders a deleted file. Its former importers changed as well.
+    if (!known.has(file)) continue;
+    const { found, seen } = trace([file]);
+    for (const f of [...seen].slice(0, 200)) {
+      const endpoint = within(app, f) && endpointOf(f);
+      if (!endpoint) continue;
+      for (const { path, dynamic } of trace(callers(endpoint)).found.values())
+        if (!dynamic && !found.has(path))
+          related.set(path, [...new Set([...(related.get(path) ?? []), file])]);
     }
     if (!found.size && isUi(file)) {
       // Colocated files that nothing imports directly still belong to a page.
@@ -348,5 +423,14 @@ export function mapPages(changed: string[], folder = "."): PageMap {
         (a, b) =>
           b.files.length - a.files.length || a.path.localeCompare(b.path),
       );
-  return { pages: sorted(pages), dynamic: sorted(dynamic), unmapped, ignored };
+  return {
+    pages: sorted(pages),
+    dynamic: sorted(dynamic),
+    related: sorted(related).filter((r) => !pages.has(r.path)),
+    routes: [
+      ...new Set(real.filter((r) => !r.dynamic).map((r) => r.path)),
+    ].sort(),
+    unmapped,
+    ignored,
+  };
 }

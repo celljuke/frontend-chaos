@@ -132,7 +132,7 @@ codex mcp list
 
 | Tool                   | Arguments and behavior                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ |
-| chaos_verify_change | Optional pages, base, scenarios, checklist, plan and rerun. Returns PASS, FAIL or INCOMPLETE for the current change |
+| chaos_verify_change | Optional pages, base, scenarios, checklist, plan and rerun. Returns PASS, FAIL, INCOMPLETE or SKIPPED for the current change |
 | chaos_checklist | action show or propose, with request and items. Asks the user to approve the list |
 | chaos_plan | Path, optional sanitized source, ready selector, profiles, checks and network options. Generates scan input without execution |
 | chaos_login | Open local sign-in, verify a protected marker, wait, check status or cancel. Credentials stay in the browser. |

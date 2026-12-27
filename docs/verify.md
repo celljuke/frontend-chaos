@@ -13,10 +13,11 @@ It reads the changed files from Git, finds the pages that show them, and checks 
 | PASS | Every required check ran and nothing broke | 0 |
 | FAIL | Something broke, and it broke again when repeated | 1 |
 | INCOMPLETE | Something could not be checked. The report says what to add | 2 |
+| SKIPPED | Only files that no page shows were changed, such as the README | 0 |
 
 A PASS covers these checks only. Without a request checklist, it does not say whether the change does what you asked for.
 
-**Pages it cannot find by itself.** Routes are found for Next.js, SvelteKit, Nuxt and Astro. For other apps, and for addresses such as `/orders/[id]`, name the page. A `--ready` selector that appears once the data is shown makes the result more certain.
+**Pages it cannot find by itself.** Routes are found for Next.js, SvelteKit, Nuxt and Astro. For an address such as `/orders/[id]`, `verify` opens up to six other pages and follows the first link that works. Name the page if there is no such link, and in other apps. A `--ready` selector that appears once the data is shown makes the result more certain.
 
 ```sh
 npx frontend-chaos verify /orders/42 --ready='[data-testid="order"]'
@@ -26,6 +27,8 @@ npx frontend-chaos verify verify-ID     # repeat the same checks after a fix
 ```
 
 **Pages that you name are added** to the changed pages that `verify` finds. With `--auth`, the saved session is used for the others too. A page where nothing proves the sign-in is checked without it, and the report says so. Use `--only` to check just the ones you name. The report then says which changed pages were left out.
+
+**Code that runs on the server.** When a changed file is used by an API route, `verify` checks up to three pages that name its address. If a change leads to no page at all, such as a new version in `package.json`, it checks the start page and says so.
 
 **An app in a larger repository.** Set its folder in the project config, and run `verify` from the root. Changes to other packages that the app imports lead to its pages too.
 
@@ -37,7 +40,7 @@ export default { origin: "http://localhost:3000", app: "apps/web" }
 
 **When a request fails**, the page must try again or show an error message. The request fails until the page stops trying again. Endless loading or a blank page is then a FAIL. An empty state such as “No failed logins” is not an error message. A page that loses its data and shows no message is a FAIL too, if `verify` could tell which part of the page needs the data. Otherwise the result is INCOMPLETE. Use `--error-marker=SELECTOR` when the message is not recognized, and `--optional-read=/api/badge` for requests users do not need to know about.
 
-**When changed code sends data**, the verdict stays INCOMPLETE until two scenarios in `chaos/` test it. One double-clicks the button and expects one request. The other makes the request fail and [checks what the user sees](scenarios.md#test-a-failed-save). Responses are fake, so nothing real is sent. Your agent can write both from the templates in the skill. Scenarios can also use `hover`, `select`, `reload` and a `visible` assertion.
+**When changed code sends data**, a double click and a failed save must be tested. The [built-in checks](#clicks-and-forms) count if they clearly used the form or button of that file and found no problem. They cannot tell when the request has no readable address and the file has more than one save. In that case, or if they found a problem, the verdict stays INCOMPLETE until two scenarios in `chaos/` test it. One double-clicks the button and expects one request. The other makes the request fail and [checks what the user sees](scenarios.md#test-a-failed-save). Responses are fake, so nothing real is sent. Your agent can write both from the templates in the skill. Scenarios can also use `hover`, `select`, `reload` and a `visible` assertion.
 
 `verify` finds writes by reading the changed files. It can miss one that is hidden behind a helper in a file that did not change.
 
@@ -85,7 +88,7 @@ The checks in the two sections above are new, so by default they only advise. A 
 npx frontend-chaos verify /orders --strict
 ```
 
-They do not replace the two scenarios for changed code that sends data.
+If changed code sends data, a problem with its double click or failed save keeps the verdict INCOMPLETE.
 
 ## Other browsers
 

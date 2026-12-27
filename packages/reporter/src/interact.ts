@@ -416,6 +416,10 @@ export type SimpleForm = {
   index: number;
   name: string;
   submit: string;
+  // Text of the button and names of the fields, to find the form in the source.
+  // They are never printed.
+  label?: string;
+  marks: string[];
   password: boolean;
   // Only selects and checkboxes.
   choices: boolean;
@@ -533,6 +537,22 @@ function simpleForms(list: string): SimpleForm[] {
       index,
       name: names?.(submit[0]) ?? "Form",
       choices,
+      label: (
+        submit[0].innerText ||
+        submit[0].getAttribute("value") ||
+        submit[0].getAttribute("aria-label") ||
+        ""
+      ).trim(),
+      marks: controls
+        .filter(shown)
+        .map(
+          (e) =>
+            e.name ||
+            e.getAttribute("placeholder") ||
+            e.getAttribute("aria-label") ||
+            "",
+        )
+        .filter(Boolean),
       submit: 'button[type="submit"],button:not([type]),input[type="submit"]',
       password: controls.some((e) => e.type === "password"),
       // Keep what an edit form already shows, except for one changed field.
@@ -681,10 +701,13 @@ export async function checkForm(
   session?: Outcome;
   rejected?: Outcome;
   silent?: boolean;
+  // Method and path of the save.
+  request?: string;
 }> {
   const origin = new URL(project.origin).origin;
   // What the last run sent. It stays in memory and is never reported.
   let requests: Sent[] = [];
+  let lastKey: string | undefined;
   // How this app marks a good answer, such as {"ok": true}. An app that does
   // this can also say no with status 200.
   let flag: "ok" | "success" | undefined;
@@ -742,6 +765,7 @@ export async function checkForm(
           key: r.method() + " " + url.pathname,
           at: Date.now(),
         });
+        lastKey ??= r.method() + " " + url.pathname;
         const type = r.headers()["content-type"];
         requests.push({
           url: r.url(),
@@ -884,6 +908,7 @@ export async function checkForm(
   const first = await failing();
   if (!first) return {};
   if (!first.sent) return first.left || form.choices ? {} : { silent: true };
+  const request = lastKey;
   const values = typed.map((f) => f.value);
   let sent: Outcome | undefined;
   const carried = carriesTyped(requests, values);
@@ -1014,6 +1039,7 @@ export async function checkForm(
         })
       : undefined;
   return {
+    request,
     failed,
     sent,
     session,

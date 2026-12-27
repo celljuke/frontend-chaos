@@ -40,7 +40,12 @@ export async function findActions(
       // A list has the same button in every row. One of them is enough.
       const id = digest([control.name, control.label ?? ""]).slice(0, 8);
       if (!found.some((f) => f.id === id))
-        found.push({ selector: control.selector, name: control.name, id });
+        found.push({
+          selector: control.selector,
+          name: control.name,
+          label: control.label,
+          id,
+        });
     }
     return found;
   } catch {
@@ -62,8 +67,61 @@ export async function checkAction(
   visit: Visit,
   action: Action,
   fixes: Record<SaveProblem, string>,
-): Promise<{ outcome?: Outcome; forms?: SimpleForm[] }> {
+  // Also press twice. Only wanted when the code behind the button changed.
+  again = false,
+): Promise<{
+  outcome?: Outcome;
+  forms?: SimpleForm[];
+  request?: string;
+  double?: Outcome;
+}> {
   let forms: SimpleForm[] | undefined;
+  let request: string | undefined;
+  const sentTwice = async () => {
+    const page = await open(browser, project, visit);
+    if (!page) return;
+    let sent = 0,
+      armed = false;
+    try {
+      page.on(
+        "dialog",
+        (d) =>
+          void (d.type() === "confirm" ? d.accept() : d.dismiss()).catch(
+            () => {},
+          ),
+      );
+      await page.route("**/*", async (route) => {
+        const r = route.request();
+        if (r.isNavigationRequest()) return route.abort();
+        if (!isWrite(r, project))
+          return armed && unsafeRead.test(new URL(r.url()).pathname)
+            ? route.abort()
+            : route.fallback();
+        if (armed && r.method() + " " + new URL(r.url()).pathname === request)
+          sent++;
+        // Keep it open, as a slow server would.
+        await pause(900);
+        await route
+          .fulfill({ status: 500, json: { error: "Temporary test outage" } })
+          .catch(() => {});
+      });
+      await pause(300);
+      armed = true;
+      await page.locator(action.selector).dblclick({ timeout: 2000 });
+      for (let i = 0; i < 8 && !sent; i++) await pause(100);
+      if (!sent) {
+        const confirm = await page.evaluate(confirmButton);
+        if (!confirm) return;
+        await page.locator(confirm).dblclick({ timeout: 2000 });
+      }
+      await pause(700);
+      return sent;
+    } catch {
+      return;
+    } finally {
+      await page.close().catch(() => {});
+    }
+  };
   const outcome = await repeated(async () => {
     const page = await open(browser, project, visit);
     if (!page) return;
@@ -93,7 +151,10 @@ export async function checkAction(
             : route.fallback();
         // What the page sends by itself does not belong to the button.
         if (!armed) usual.add(key(r));
-        else if (!usual.has(key(r))) state.writes.push({ at: Date.now() });
+        else if (!usual.has(key(r))) {
+          request ??= key(r);
+          state.writes.push({ at: Date.now() });
+        }
         await pause(100);
         await route
           .fulfill({ status: 500, json: { error: "Temporary test outage" } })
@@ -159,7 +220,21 @@ export async function checkAction(
       await page.close().catch(() => {});
     }
   });
-  return { outcome, forms };
+  const count = again && outcome && request ? await sentTwice() : undefined;
+  return {
+    outcome,
+    forms,
+    request,
+    double: !count
+      ? undefined
+      : count === 1
+        ? { status: "passed" }
+        : {
+            status: "broke",
+            reason: "A double click sent " + count + " requests",
+            next: "Ignore more clicks until the first request has finished.",
+          },
+  };
 }
 const unsafeRead =
   /(?:^|[/_.-])(?:delete|remove|destroy|cancel|archive|publish|approve|reject|logout|signout|unsubscribe)(?:$|[/_.-])/i;

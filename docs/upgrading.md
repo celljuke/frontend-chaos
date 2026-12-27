@@ -2,6 +2,17 @@
 
 Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
 
+## 1.6.3
+
+Run `npx frontend-chaos update` after installing, then restart your agent. Healthy changes now end as INCOMPLETE less often, so the example for GitHub sets `require-complete: "true"`. The default has not changed.
+
+- **Changes without a page.** A change to only the README, tests or similar files is SKIPPED, with exit code 0. For other files that lead to no page, `verify` checks the start page and says so.
+- **Server code.** A changed file behind an API route now leads to pages that use this route.
+- **Addresses such as `/orders/[id]`.** `verify` looks for a link to a real one on other pages. It is INCOMPLETE only if there is none.
+- **Forms and buttons.** You need no scenarios for a changed file if the built-in checks tested each of its saves and found no problem. A double click on a button outside a form is tested too, when changed code sends data.
+- **Live updates.** A stream of server-sent events now stays open. Before, it was cut off after 15 seconds and counted as missing data.
+- **Pull requests.** `frontend-chaos ci` and the GitHub Action test up to 20 requests per page. `verify` still tests eight.
+
 ## 1.6.2
 
 Run `npx frontend-chaos update` after installing, then restart your agent.

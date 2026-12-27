@@ -288,8 +288,12 @@ async function forward(
     );
     return route.abort();
   }
+  // A stream stays open, so it cannot be collected first. The browser reads it
+  // from the server itself, which is only safe where no name can lead elsewhere.
+  if (response.open) return route.continue();
   await route.fulfill(response);
 }
+const literal = /^(localhost|127(?:\.\d+){3}|\[::1\])$/;
 async function localResponse(
   route: Route,
   target: Target,
@@ -324,10 +328,13 @@ async function localResponse(
       delete headers[key];
   headers.host = url.host;
   headers["accept-encoding"] = "identity";
+  const canStay =
+    req.method() === "GET" && !target.ca && literal.test(url.hostname);
   const response = await new Promise<{
     status: number;
     headers: Record<string, string>;
     body: Buffer;
+    open?: boolean;
   }>((done, fail) => {
     const send = url.protocol === "https:" ? https : http;
     const upstream = send(
@@ -361,7 +368,15 @@ async function localResponse(
         const chunks: Buffer[] = [];
         res.on("data", (chunk) => chunks.push(chunk));
         res.on("error", fail);
-        res.on("end", () => {
+        const live =
+          status === 200 &&
+          /^text\/event-stream\b/i.test(res.headers["content-type"] ?? "");
+        if (live && canStay) {
+          done({ status, headers: {}, body: Buffer.alloc(0), open: true });
+          res.destroy();
+          return;
+        }
+        const finish = () => {
           const output: Record<string, string> = {};
           for (const [k, v] of Object.entries(res.headers)) {
             if (
@@ -377,7 +392,15 @@ async function localResponse(
               output[k] = Array.isArray(v) ? v.join("\n") : v;
           }
           done({ status, headers: output, body: Buffer.concat(chunks) });
-        });
+        };
+        res.on("end", finish);
+        // Elsewhere the page gets the first events and is told not to ask again.
+        if (live)
+          setTimeout(() => {
+            chunks.unshift(Buffer.from("retry: 600000\n\n"));
+            finish();
+            res.destroy();
+          }, 1500);
       },
     );
     upstream.on("error", fail);
@@ -455,7 +478,7 @@ async function openPage(
     if (config.nextDebug) await allowNextDebug(page, target);
     peerReads.set(page, async (route, url) => {
       const res = await localResponse(route, target, false, url);
-      if (!res || res.status < 200 || res.status >= 300)
+      if (!res || res.open || res.status < 200 || res.status >= 300)
         throw Error("Peer read failed");
       return JSON.parse(res.body.toString());
     });

@@ -17,11 +17,14 @@ export function compareVerify(now: VerifyResult, before?: VerifyResult) {
   return {
     fresh,
     known,
-    verdict: judge(
-      now.items.filter((i) => !known.includes(i)),
-      // A run without a finished page is never a pass.
-      now.items.some((i) => i.status === "passed") ? 1 : 0,
-    ),
+    verdict:
+      now.verdict === "SKIPPED"
+        ? now.verdict
+        : judge(
+            now.items.filter((i) => !known.includes(i)),
+            // A run without a finished page is never a pass.
+            now.items.some((i) => i.status === "passed") ? 1 : 0,
+          ),
   };
 }
 export type Comparison = ReturnType<typeof compareVerify>;
@@ -56,6 +59,8 @@ export function verifyMarkdown(
         problems === 1
           ? "This change breaks 1 thing."
           : "This change breaks " + problems + " things.",
+      SKIPPED:
+        "This change touches no file that a page shows, so no page was checked.",
       INCOMPLETE:
         "Nothing new broke, but some checks could not run. This is not a pass.",
     }[verdict] +

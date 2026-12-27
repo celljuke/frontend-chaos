@@ -232,9 +232,20 @@ export async function ci(root: string, args: string[]) {
         seconds,
         ".frontend-chaos/app.log",
       );
+    // With nothing changed in this folder, the start page shows that the app
+    // still works. The change may be in another folder that it uses.
+    const unchanged =
+      base &&
+      !rest.some((a) => a.startsWith("/")) &&
+      !git("diff", "--name-only", "--relative", base, "--");
     now = await verify(cli, [
+      ...(unchanged ? [project.startPath ?? "/"] : []),
       ...rest,
       ...shared,
+      // Nobody waits in front of the screen here, so test more of a busy page.
+      ...(rest.some((a) => a.startsWith("--max-reads="))
+        ? []
+        : ["--max-reads=20"]),
       ...(flags.get("browser") ? ["--browser=" + engine] : []),
     ]);
     await stop();

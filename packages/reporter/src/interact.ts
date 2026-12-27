@@ -260,6 +260,14 @@ export const unsure = (reason: string): Outcome => ({
   status: "look-at",
   reason,
 });
+// The save check words its advice for scenario files.
+export const unclearReason = (error: unknown) =>
+  error instanceof Error
+    ? error.message.replace(
+        /\s*Name the message with error\.?$/,
+        " If it is one, run verify again with its selector as --error-marker=SELECTOR.",
+      )
+    : "It is not clear";
 // A defect only counts when it happens again on a fresh page.
 export async function repeated(run: () => Promise<Outcome | undefined>) {
   const first = await run();
@@ -305,7 +313,11 @@ export function judgeClick(
     : more > 0
       ? after.lines.length < good.lines.length
       : good.media > before.media && after.media < good.media;
-  // The click changed nothing a person can see, so nothing was lost.
+  // Without a visible difference, there is nothing that could be missing.
+  if (!added.length && more <= 0 && good.media <= before.media)
+    return unsure(
+      "The click showed nothing new even when its request worked, so it is not clear what a failure hides",
+    );
   if (!missing) return { status: "passed" };
   if (
     !explicit &&
@@ -387,8 +399,20 @@ export async function checkClick(
   }
   const normal = await run(false, undefined, async (page, watch, before) => {
     if (!(await watch.outcome()).ok) return;
-    await pause(400);
-    return { before, good: await text(page, visit) };
+    // Wait until the data is on the page and nothing more is added.
+    let good = await text(page, visit),
+      still = 0;
+    for (let i = 0; i < 16 && still < 2; i++) {
+      await pause(300);
+      const now = await text(page, visit);
+      const shows = now.lines.some((l) => !before.lines.includes(l));
+      still =
+        !now.busy && shows && now.lines.length === good.lines.length
+          ? still + 1
+          : 0;
+      good = now;
+    }
+    return { before, good };
   });
   if (!normal) return unsure("The click could not be repeated");
   const failing = () =>
@@ -630,6 +654,25 @@ export function isWrite(r: Request, project: ProjectConfig) {
     ) !== "note"
   );
 }
+// Watch the page without touching it. What it sends now does not belong to any
+// button. Nothing of it reaches the server.
+export async function backgroundWrites(
+  browser: Browser,
+  project: ProjectConfig,
+  visit: Visit,
+  ms = 7000,
+) {
+  const found = new Set<string>();
+  const page = await open(browser, project, visit, false, (p) =>
+    p.on("request", (r) => {
+      if (!r.isNavigationRequest() && isWrite(r, project))
+        found.add(r.method() + " " + new URL(r.url()).pathname);
+    }),
+  );
+  if (page) await pause(ms);
+  await page?.close().catch(() => {});
+  return found;
+}
 // Wait until the page sends something. False when it never does.
 export async function arrived(
   state: { writes: unknown[]; left: boolean },
@@ -702,6 +745,8 @@ export async function checkForm(
   form: SimpleForm,
   fixes: Record<SaveProblem, string>,
   heard?: (announced: boolean | undefined) => void,
+  // What the page sends without any click, such as an automatic save.
+  background: ReadonlySet<string> = new Set(),
 ): Promise<{
   failed?: Outcome;
   double?: Outcome;
@@ -718,6 +763,7 @@ export async function checkForm(
   // What the last run sent. It stays in memory and is never reported.
   let requests: Sent[] = [];
   let lastKey: string | undefined;
+  let pressed = 0;
   // How this app marks a good answer, such as {"ok": true}. An app that does
   // this can also say no with status 200.
   let flag: "ok" | "success" | undefined;
@@ -748,6 +794,7 @@ export async function checkForm(
       writes: [] as { key: string; at: number }[],
       left: false,
     };
+    pressed = 0;
     try {
       await page.route("**/*", async (route) => {
         const r = route.request();
@@ -771,10 +818,15 @@ export async function checkForm(
           return signedOut(route).catch(() => {});
         }
         if (!isWrite(r, project)) return route.fallback();
-        state.writes.push({
-          key: r.method() + " " + url.pathname,
-          at: Date.now(),
-        });
+        const key = r.method() + " " + url.pathname;
+        // Only a request right after the click can still be the save itself.
+        if (
+          background.has(key) &&
+          !state.writes.length &&
+          Date.now() - pressed > 800
+        )
+          return answer(route).catch(() => {});
+        state.writes.push({ key, at: Date.now() });
         lastKey ??= r.method() + " " + url.pathname;
         const type = r.headers()["content-type"];
         requests.push({
@@ -792,7 +844,10 @@ export async function checkForm(
     }
   }
   const selectorOf = (f: FormField) => fieldSelector(form, f);
-  const button = (page: Page) => submitButton(page, form);
+  const button = (page: Page) => {
+    pressed = Date.now();
+    return submitButton(page, form);
+  };
   const refuse = (route: Route) =>
     pause(100).then(() =>
       route.fulfill({ status: 500, json: { error: "Temporary test outage" } }),
@@ -911,7 +966,7 @@ export async function checkForm(
       if (late) return late;
       return {
         sent: true,
-        unclear: error instanceof Error ? error.message : "It is not clear",
+        unclear: unclearReason(error),
       };
     }
   }

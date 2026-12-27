@@ -29,6 +29,7 @@ import { checkPath } from "./check-path.js";
 import { checklistFile, isApproved, readChecklist } from "./checklist.js";
 import { discover, type Discovery, type Read } from "./discover.js";
 import {
+  backgroundWrites,
   checkClick,
   checkForm,
   discoverClicks,
@@ -508,6 +509,14 @@ export async function verifyChange(
         ...common,
         loading: page.loading,
       }));
+    // The page can save something by itself. Learn that next to other checks.
+    const background: Promise<Set<string>> = input.clicks
+      ? backgroundWrites(browser, project, {
+          ...page,
+          ready,
+          timeoutMs: input.timeoutMs,
+        }).catch(() => new Set<string>())
+      : Promise.resolve(new Set<string>());
     const run = (extra: object) =>
       scan(
         browser,
@@ -535,6 +544,7 @@ export async function verifyChange(
         ),
       );
     } catch (error) {
+      await background;
       add({
         ...base,
         id: id("opens"),
@@ -610,6 +620,7 @@ export async function verifyChange(
             }),
           );
     await tasks.done();
+    await background;
     // Repeat what is doubtful with little else running next to it.
     const repeat = async (list: Read[]) => {
       const queue = new Queue(2);
@@ -868,6 +879,7 @@ export async function verifyChange(
                 action,
                 saveFixes,
                 sending,
+                await background,
               );
               if (outcome && request)
                 tested.push({
@@ -953,6 +965,7 @@ export async function verifyChange(
             form,
             saveFixes,
             listen(form.name),
+            await background,
           );
           if (request)
             tested.push({

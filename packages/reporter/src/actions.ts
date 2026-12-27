@@ -18,6 +18,7 @@ import {
   repeated,
   saveReasons,
   text,
+  unclearReason,
   unsure,
   type Control,
   type Outcome,
@@ -71,6 +72,8 @@ export async function checkAction(
   fixes: Record<SaveProblem, string>,
   // Also press twice. Only wanted when the code behind the button changed.
   again = false,
+  // What the page sends without any click, such as an automatic save.
+  background: ReadonlySet<string> = new Set(),
 ): Promise<{
   outcome?: Outcome;
   forms?: SimpleForm[];
@@ -144,6 +147,8 @@ export async function checkAction(
         );
       });
       const usual = new Set<string>();
+      // A request belongs to the button only if it follows the click closely.
+      let late = false;
       const key = (r: Request) => r.method() + " " + new URL(r.url()).pathname;
       await page.route("**/*", async (route) => {
         const r = route.request();
@@ -158,7 +163,7 @@ export async function checkAction(
             : route.fallback();
         // What the page sends by itself does not belong to the button.
         if (!armed) usual.add(key(r));
-        else if (!usual.has(key(r))) {
+        else if (!late && !usual.has(key(r)) && !background.has(key(r))) {
           request ??= key(r);
           state.writes.push({ at: Date.now() });
         }
@@ -173,13 +178,10 @@ export async function checkAction(
       armed = true;
       await page.locator(action.selector).click({ timeout: 2000 });
       if (!(await arrived(state, 8)) && !state.left) {
+        late = true;
         // A dialog can take a while to open when much runs at once.
         let added = await page.evaluate(newForms, known);
-        for (
-          let i = 0;
-          i < 10 && !added.length && !state.writes.length && !state.left;
-          i++
-        ) {
+        for (let i = 0; i < 10 && !added.length && !state.left; i++) {
           if (await page.evaluate(confirmButton)) break;
           await pause(200);
           added = await page.evaluate(newForms, known);
@@ -189,13 +191,11 @@ export async function checkAction(
           return;
         }
         // An app can ask for confirmation in its own dialog.
-        const confirm =
-          !state.writes.length && (await page.evaluate(confirmButton));
-        if (confirm) {
-          await page.locator(confirm).click({ timeout: 2000 });
-          await arrived(state, 10);
-        }
-        if (!state.writes.length) return;
+        const confirm = await page.evaluate(confirmButton);
+        if (!confirm) return;
+        late = false;
+        await page.locator(confirm).click({ timeout: 2000 });
+        if (!(await arrived(state, 10))) return;
       }
       if (state.left) return;
       let problems: SaveProblem[];
@@ -217,7 +217,7 @@ export async function checkAction(
           },
         );
       } catch (error) {
-        return unsure(error instanceof Error ? error.message : "Not clear");
+        return unsure(unclearReason(error));
       }
       const found = problems.filter((p) => reasons[p]);
       if (!found.length) return { status: "passed" };

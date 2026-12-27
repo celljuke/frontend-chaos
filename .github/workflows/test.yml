@@ -62,3 +62,27 @@ jobs:
         env:
           OUTCOME: ${{ steps.chaos.outcome }}
           VERDICT: ${{ steps.chaos.outputs.verdict }}
+  # A real pull request, checked against its target branch.
+  pull-request:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm install --global pnpm@10.5.2
+      - run: pnpm install --frozen-lockfile
+      - run: npm pack --ignore-scripts && mv frontend-chaos-*.tgz "$RUNNER_TEMP/package.tgz"
+      - uses: ./
+        with:
+          pages: /lab/contact/fixed
+          origin: http://127.0.0.1:4173
+          setup: pnpm install --frozen-lockfile && pnpm run build
+          start: node src/cli.js serve
+          require-complete: "true"
+          package: ${{ runner.temp }}/package.tgz

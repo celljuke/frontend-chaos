@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import { gitRef } from "./git-ref.js";
 import { path } from "./path.js";
 import { parseScenario, schema, type Scenario } from "./scenario.js";
 
@@ -19,7 +20,7 @@ export type BrowserName = z.output<typeof browserName>;
 export const verifyShape = {
   base: z
     .string()
-    .regex(/^\w[\w./-]*$/)
+    .regex(gitRef, "Expected a branch name or commit, such as main or HEAD^")
     .optional(),
   pages: z.array(pageShape).max(50).default([]),
   // Files or inline plans. The chaos directory is always searched too.

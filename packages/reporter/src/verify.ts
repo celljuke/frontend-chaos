@@ -1,9 +1,11 @@
 import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
+import { availableParallelism } from "node:os";
 import type { Browser } from "playwright";
 import { z } from "zod/v4";
 import {
   parseScenario,
+  problemOf,
   sendsData,
   testsDoubleClick,
   testsFailedSave,
@@ -146,14 +148,17 @@ function loadScenarios(input: (string | Record<string, unknown>)[]) {
   return { found, problems };
 }
 
-export function planVerify(raw: VerifyInput, startPath = "/") {
+export function planVerify(
+  raw: VerifyInput,
+  { startPath = "/", app }: Pick<ProjectConfig, "startPath" | "app"> = {},
+) {
   const input = verifySchema.parse(raw);
   let change: Change = { base: "", files: {} };
   let map: PageMap = { pages: [], dynamic: [], unmapped: [], ignored: [] };
   let gitProblem: string | undefined;
   try {
     change = readChange(input.base);
-    map = mapPages(Object.keys(change.files));
+    map = mapPages(Object.keys(change.files), app);
   } catch (error) {
     if (!input.pages.length || input.base) throw error;
     gitProblem = error instanceof Error ? error.message : "Git is unavailable.";
@@ -208,7 +213,7 @@ export async function verifyChange(
     progress,
   }: { previous?: string; progress?: ProgressHandler } = {},
 ): Promise<VerifyResult> {
-  const plan = planVerify(raw, config.startPath);
+  const plan = planVerify(raw, config);
   const { input, change } = plan;
   const before = previous ? readResult(previous) : undefined;
   const { found: scenarios, problems } = loadScenarios(input.scenarios);
@@ -234,12 +239,19 @@ export async function verifyChange(
     }),
   );
   const items: VerifyItem[] = [];
-  const add = (item: Omit<VerifyItem, "evidence"> & { evidence?: string[] }) =>
-    items.push({
+  type NewItem = Omit<VerifyItem, "evidence"> & { evidence?: string[] };
+  const add = (item: NewItem, to = items) =>
+    to.push({
       ...item,
       reason: item.reason && sentence(item.reason),
       evidence: item.evidence ?? [],
     });
+  // A development server names files from the folder of the app.
+  const uses = (file: string) => {
+    const app = config.app?.replace(/^\.\/|\/+$/g, "");
+    const own = app && file.startsWith(app + "/") && file.slice(app.length);
+    return [...loaded].some((m) => m.endsWith("/" + file) || m === own);
+  };
   let done = 0,
     checked = 0;
   const step = async (check: string) =>
@@ -271,6 +283,14 @@ export async function verifyChange(
         ready: page.ready,
         loading: page.loading,
         timeoutMs: input.timeoutMs,
+        limit: input.maxReads,
+        other: [
+          ...(config.startPath ? [config.startPath] : []),
+          "/",
+          ...plan.pages.map((p) => p.path),
+        ].find((p) => p.split("?")[0] !== page.path.split("?")[0]),
+        keep: (read) =>
+          !!before?.items.some((i) => i.id === id("failed-" + read.id)),
       });
     } catch (error) {
       add({
@@ -278,7 +298,7 @@ export async function verifyChange(
         id: id("opens"),
         title: opens,
         status: "not-checked",
-        reason: error instanceof Error ? error.message : "Could not open it.",
+        reason: problemOf(error, "Could not open it."),
       });
       continue;
     }
@@ -294,16 +314,34 @@ export async function verifyChange(
     }
     checked++;
     // Every error that a check made the page show.
-    const heard = { silent: new Set<string>(), spoken: false };
-    const listen = (name: string) => (announced: boolean | undefined) => {
-      if (announced === false) heard.silent.add(name);
-      else if (announced) heard.spoken = true;
-    };
+    const heard = { silent: new Map<string, string[]>(), spoken: false };
+    // Requests that travel together fail together and show the same message.
+    const listen =
+      (name: string, message = name) =>
+      (announced: boolean | undefined) => {
+        if (announced === false)
+          heard.silent.set(message, [
+            ...(heard.silent.get(message) ?? []),
+            name,
+          ]);
+        else if (announced) heard.spoken = true;
+      };
     for (const m of seen.modules) loaded.add(m);
     // Saved state needs a marker that only a signed-in page shows.
     const ready =
       seen.ready ??
       (project.storageState || page.auth ? undefined : page.ready);
+    if (!ready && (project.storageState || page.auth)) {
+      add({
+        ...base,
+        id: id("opens"),
+        title: opens,
+        status: "not-checked",
+        reason: "Nothing on the page was found that only a signed-in user sees",
+        next: "Add --ready=SELECTOR with something that only shows after sign-in, such as the title of the page.",
+      });
+      continue;
+    }
     const common = {
       path: page.path,
       ready,
@@ -332,36 +370,94 @@ export async function verifyChange(
         id: id("opens"),
         title: opens,
         status: "not-checked",
-        reason: error instanceof Error ? error.message : "The scan failed.",
-        next:
-          project.storageState && !ready
-            ? "Give a ready marker that only a signed-in page shows."
-            : undefined,
+        reason: problemOf(error, "The scan failed."),
       });
       continue;
     }
-    for (const read of seen.reads.slice(0, input.maxReads)) {
-      await step(page.path + " · " + read.label);
-      await readChecks(read);
+    const visit = { ...page, ready, timeoutMs: input.timeoutMs };
+    const report = (name: string, title: string, found: Outcome) =>
+      add({ ...base, id: id(name), title, ...advise(found, input.strict) });
+    // Most of the time goes into waiting for retries to end, so test several
+    // requests at once. Each one has its own browser context.
+    const reads = seen.reads.slice(0, input.maxReads);
+    const found: VerifyItem[][] = reads.map(() => []);
+    const again: number[] = [];
+    let next = 0;
+    const work = async () => {
+      while (next < reads.length) {
+        const i = next++;
+        await step(page.path + " · " + reads[i].label);
+        if (!(await readChecks(reads[i], found[i], reads.length > 1)))
+          again.push(i);
+      }
+    };
+    const at = items.length;
+    await Promise.all([
+      ...Array.from({ length: availableParallelism() >= 4 ? 3 : 2 }, work),
+      (async () => {
+        if (input.clicks) await interactions();
+        if (input.accessibility) await accessibility();
+      })(),
+    ]);
+    // Anything doubtful gets the browser to itself before it counts.
+    for (const i of again.sort((a, b) => a - b)) {
+      await step(page.path + " · " + reads[i].label);
+      found[i] = [];
+      await readChecks(reads[i], found[i], false);
     }
-    for (const read of seen.reads.slice(input.maxReads))
+    items.splice(at, 0, ...found.flat());
+    const rest = seen.reads.slice(input.maxReads);
+    if (rest.length)
       add({
         ...base,
-        id: id("read-" + read.id),
-        title: "Slow and failed " + read.label,
+        id: id("reads"),
+        title: "Slow and failed requests, " + rest.length + " more",
         status: "not-checked",
         reason:
           "The page makes " +
           seen.reads.length +
           " requests and the limit is " +
-          input.maxReads,
-        next: "Run again with --max-reads=" + seen.reads.length + ".",
+          input.maxReads +
+          ". Not tested: " +
+          rest
+            .slice(0, 5)
+            .map((r) => r.label)
+            .join(", ") +
+          (rest.length > 5 ? " and " + (rest.length - 5) + " more" : "") +
+          (rest.every((r) => r.shared)
+            ? ". Other pages make these requests too"
+            : ""),
+        next:
+          "Run again with --max-reads=" + Math.min(40, seen.reads.length) + ".",
       });
-    const visit = { ...page, ready, timeoutMs: input.timeoutMs };
-    const report = (name: string, title: string, found: Outcome) =>
-      add({ ...base, id: id(name), title, ...advise(found, input.strict) });
-    if (input.clicks) await interactions();
-    if (input.accessibility) await accessibility();
+    if (input.accessibility && (heard.silent.size || heard.spoken))
+      report(
+        "announced",
+        "Screen readers are told about errors",
+        heard.silent.size
+          ? {
+              status: "broke",
+              reason:
+                "The page shows an error that a screen reader does not announce · " +
+                [...heard.silent.values()]
+                  .slice(0, 3)
+                  .map(([first, ...more]) =>
+                    more.length
+                      ? first +
+                        " (" +
+                        more.length +
+                        " more " +
+                        (more.length === 1
+                          ? "request shows"
+                          : "requests show") +
+                        " the same message)"
+                      : first,
+                  )
+                  .join(" · "),
+              next: 'Put the message in an element with role="alert".',
+            }
+          : { status: "passed" },
+      );
 
     async function accessibility() {
       await step(page.path + " · labels and contrast");
@@ -379,20 +475,6 @@ export async function verifyChange(
             error instanceof Error ? error.message : "They could not be tested",
         });
       }
-      if (heard.silent.size || heard.spoken)
-        report(
-          "announced",
-          "Screen readers are told about errors",
-          heard.silent.size
-            ? {
-                status: "broke",
-                reason:
-                  "The page shows an error that a screen reader does not announce · " +
-                  [...heard.silent].slice(0, 3).join(" · "),
-                next: 'Put the message in an element with role="alert".',
-              }
-            : { status: "passed" },
-        );
     }
     async function interactions() {
       try {
@@ -589,7 +671,9 @@ export async function verifyChange(
           ...judgeLayout(row, report, input.strict),
         });
     }
-    async function readChecks(read: Read) {
+    // Returns false when a result that was found next to other checks needs a
+    // second look.
+    async function readChecks(read: Read, to: VerifyItem[], busy: boolean) {
       const title = {
         slow: "Slow " + read.label,
         failed: "Failed " + read.label,
@@ -607,14 +691,17 @@ export async function verifyChange(
       try {
         first = await scanRead();
       } catch (error) {
-        add({
-          ...base,
-          id: id("read-" + read.id),
-          title: "Slow and failed " + read.label,
-          status: "not-checked",
-          reason: error instanceof Error ? error.message : "The scan failed.",
-        });
-        return;
+        add(
+          {
+            ...base,
+            id: id("read-" + read.id),
+            title: "Slow and failed " + read.label,
+            status: "not-checked",
+            reason: problemOf(error, "The scan failed."),
+          },
+          to,
+        );
+        return !busy;
       }
       const context = {
         ready: !!ready,
@@ -641,16 +728,24 @@ export async function verifyChange(
           : forGood;
       }
       const results = judgeBoth(first);
-      const shown = first.rows.find((r) =>
-        r.name.startsWith("fails-"),
-      )?.failure;
-      if (shown?.kind === "error-shown")
-        listen(read.label)(shown.announced ?? shown.via === "alert");
-      // The scan itself repeats a request that fails for good.
+      // A scan repeats a request that fails for good.
       const twice = first.rows.some((r) => r.status === "confirmed");
       const suspicious =
         results.slow.status === "broke" ||
         (results.failed.status === "broke" && !twice);
+      if (
+        busy &&
+        (suspicious || first.rows.some((r) => r.status === "incomplete"))
+      )
+        return false;
+      const shown = first.rows.find((r) =>
+        r.name.startsWith("fails-"),
+      )?.failure;
+      if (shown?.kind === "error-shown")
+        listen(
+          read.label,
+          shown.message,
+        )(shown.announced ?? shown.via === "alert");
       // A failure only counts when it happens again.
       const again = suspicious ? judgeBoth(await scanRead()) : undefined;
       for (const kind of ["slow", "failed"] as const) {
@@ -665,21 +760,23 @@ export async function verifyChange(
             reason: "It failed once and not the second time. " + found.reason,
             next: "Run verify again.",
           };
-        add({
-          ...base,
-          id: id(kind + "-" + read.id),
-          title: title[kind],
-          ...found,
-          evidence: [first.dir + "/report.html"],
-        });
+        add(
+          {
+            ...base,
+            id: id(kind + "-" + read.id),
+            title: title[kind],
+            ...found,
+            evidence: [first.dir + "/report.html"],
+          },
+          to,
+        );
       }
+      return true;
     }
   }
 
   // Development servers that serve modules one by one show what a page uses.
-  const unproven = plan.unmapped.filter(
-    (f) => ![...loaded].some((m) => m.endsWith("/" + f)),
-  );
+  const unproven = plan.unmapped.filter((f) => !uses(f));
   const named = plan.pages.some((p) => p.named);
   if (unproven.length)
     add({
@@ -848,9 +945,7 @@ export async function verifyChange(
   for (const file of changed) {
     if (change.files[file] === "deleted") continue;
     const users = plan.pages.filter(
-      (p) =>
-        p.files.includes(file) ||
-        [...loaded].some((m) => m.endsWith("/" + file)),
+      (p) => p.files.includes(file) || uses(file),
     );
     if (!isUi(file) && !users.length) continue;
     if (!/\.([cm]?[jt]sx?|vue|svelte|astro|html)$/i.test(file)) continue;
@@ -1170,9 +1265,12 @@ export function judgeRead(
   )
     return soften({
       status: "broke",
-      reason:
-        "The page showed no data and no error message after the request kept failing",
-      next: "Show a message with a way to try again when the request fails.",
+      reason: failure.saysEmpty
+        ? "The request kept failing, and the page said that there is nothing to show instead of showing an error"
+        : "The page showed no data and no error message after the request kept failing",
+      next: failure.saysEmpty
+        ? "Show an error message with a way to try again instead of the empty state."
+        : "Show a message with a way to try again when the request fails.",
     });
   if (failure)
     switch (failure.kind) {

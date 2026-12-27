@@ -25,6 +25,14 @@ npx frontend-chaos verify --base=main   # choose what to compare with
 npx frontend-chaos verify verify-ID     # repeat the same checks after a fix
 ```
 
+**An app in a larger repository.** Set its folder in the project config, and run `verify` from the root. Changes to other packages that the app imports lead to its pages too.
+
+```ts
+export default { origin: "http://localhost:3000", app: "apps/web" }
+```
+
+**A page with many requests.** `verify` tests eight per page, starting with the ones that fill the content of this page. The report names the rest. Use `--max-reads=20` to test more.
+
 **When a request fails**, the page must try again or show an error message. The request fails until the page stops trying again. Endless loading or a blank page is then a FAIL. An empty state such as “No failed logins” is not an error message. A page that loses its data and shows no message is a FAIL too, if `verify` could tell which part of the page needs the data. Otherwise the result is INCOMPLETE. Use `--error-marker=SELECTOR` when the message is not recognized, and `--optional-read=/api/badge` for requests users do not need to know about.
 
 **When changed code sends data**, the verdict stays INCOMPLETE until two scenarios in `chaos/` test it. One double-clicks the button and expects one request. The other makes the request fail and [checks what the user sees](scenarios.md#test-a-failed-save). Responses are fake, so nothing real is sent. Your agent can write both from the templates in the skill. Scenarios can also use `hover`, `select`, `reload` and a `visible` assertion.

@@ -136,7 +136,7 @@ export async function verify(args: string[]) {
   if (flags.has("plan")) {
     const { pages, dynamic, unmapped, ignored, skipped, change } = planVerify(
       input,
-      config.startPath,
+      config,
     );
     return console.log(
       json({

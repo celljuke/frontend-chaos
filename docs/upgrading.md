@@ -2,6 +2,17 @@
 
 Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
 
+## 1.6.2
+
+Run `npx frontend-chaos update` after installing, then restart your agent.
+
+- **Apps in a larger repository.** With `app: "apps/web"` in the project config, `verify` now finds the pages for changed files when it runs from the root. It also follows imports from other packages in the repository, such as a shared UI package.
+- **Buttons on top of a row link.** A small button on an empty part of a link that fills the row is no longer reported. A button that covers the text of the link still is.
+- **Which requests are tested.** If a page makes more requests than `--max-reads` allows, `verify` tests the page's own requests before the ones that other pages make too. The rest are now one line in the report. This can bring up problems that earlier versions missed.
+- **Faster.** `verify` tests several requests at the same time. A doubtful result is repeated alone before it counts.
+- **Clearer reports.** The report says when a page shows an empty state instead of an error. Requests that lead to the same error message count as one screen reader problem.
+- **`--base=HEAD^`** and similar names now work. Wrong options are explained in words.
+
 ## 1.6.1
 
 Run `npx frontend-chaos update` after installing, then restart your agent. Then install the new test browser with the command that `npx frontend-chaos doctor` prints.

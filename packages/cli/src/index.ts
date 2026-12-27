@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { campaign } from "@frontend-chaos/reporter";
-import { explore } from "@frontend-chaos/core";
+import { explore, problemOf } from "@frontend-chaos/core";
 import { readFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -187,6 +187,6 @@ async function main() {
   }
 }
 main().catch((e) => {
-  console.error(e.message);
+  console.error(problemOf(e));
   process.exitCode = 2;
 });

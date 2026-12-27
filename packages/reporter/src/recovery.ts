@@ -21,6 +21,10 @@ export type FailureUi = {
   unclear?: boolean;
   empty?: boolean;
   defect?: boolean;
+  // The failing page shows an empty state that a normal load does not show.
+  saysEmpty?: boolean;
+  // Tells messages apart without keeping their text.
+  message?: string;
 };
 export type PageText = { lines: string[]; media: number; busy: boolean };
 export function pageText(loading: string): PageText {
@@ -42,7 +46,7 @@ export function pageText(loading: string): PageText {
 }
 const busySelector = '[aria-busy="true"],[role="progressbar"]';
 // Counters and times change on every load.
-const same = (line: string) => line.toLowerCase().replace(/\d+/g, "#");
+export const same = (line: string) => line.toLowerCase().replace(/\d+/g, "#");
 // Decide what a failing page is missing. An unknown language or wording must
 // not turn into a confirmed defect.
 export function compareLoads(
@@ -50,7 +54,7 @@ export function compareLoads(
   failing: PageText,
   readyGone: boolean,
   explicit: boolean,
-): Pick<FailureUi, "data" | "readyGone" | "unclear" | "empty"> {
+): Pick<FailureUi, "data" | "readyGone" | "unclear" | "empty" | "saysEmpty"> {
   const before = new Set(good.lines.map(same)),
     after = new Set(failing.lines.map(same));
   const lost = [...before].filter((line) => !after.has(line));
@@ -75,6 +79,7 @@ export function compareLoads(
           !/^(loading|please wait)\b/i.test(line),
       ),
     empty: failing.lines.some((line) => isEmptyState(line)),
+    saysEmpty: added.some((line) => isEmptyState(line)),
   };
 }
 // Visible lines that may be an error, an empty state or a loading message.

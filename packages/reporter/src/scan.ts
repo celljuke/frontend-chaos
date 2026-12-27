@@ -19,6 +19,7 @@ import {
 } from "./project.js";
 import {
   compareLoads,
+  same as sameLine,
   watchRead,
   type FailureUi,
   type PageText,
@@ -327,6 +328,8 @@ async function attempt(
           ),
         );
       else failure.data = "unknown";
+      if (failure.lines?.length)
+        failure.message = digest(failure.lines.map(sameLine)).slice(0, 8);
       // Page text is only needed for the comparison. Keep it out of the report.
       delete failure.lines;
       Object.assign(row, judgeFailure(failure, row.network.retries));
@@ -731,7 +734,9 @@ export function judgeFailure(
     detail:
       "The request failed" +
       after +
-      ". The page then showed no data and no error message.",
+      (failure.saysEmpty
+        ? ". The page then said that there is nothing to show, not that something failed."
+        : ". The page then showed no data and no error message."),
   };
 }
 // One normal load at the same size, to see what a failing page is missing.

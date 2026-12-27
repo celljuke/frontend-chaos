@@ -29,6 +29,8 @@ export type Read = {
     | "graphql"
     | "endpoint"
   >;
+  // Another page of the app asks for it too, such as the signed-in user.
+  shared?: boolean;
 };
 export type Discovery = {
   problem?: string;
@@ -42,7 +44,10 @@ const internal =
 
 // Elements that can prove the data arrived. Generated ids are not stable.
 function candidates() {
-  const found: string[] = [];
+  // The content of the page says more about its data than the menu around it.
+  const found: string[] = [],
+    around: string[] = [];
+  const main = document.querySelector("main,[role=main]");
   const shown = (e: Element) => {
     const r = e.getBoundingClientRect();
     return (
@@ -56,11 +61,12 @@ function candidates() {
     const test = e.getAttribute("data-testid");
     if (/loading|skeleton|spinner|error|toast/i.test((test ?? "") + e.id))
       continue;
+    const list = main && !main.contains(e) ? around : found;
     if (test && /^[\w-]{1,80}$/.test(test))
-      found.push('[data-testid="' + test + '"]');
-    else if (/^[a-zA-Z][a-zA-Z_-]{1,60}$/.test(e.id)) found.push("#" + e.id);
+      list.push('[data-testid="' + test + '"]');
+    else if (/^[a-zA-Z][a-zA-Z_-]{1,60}$/.test(e.id)) list.push("#" + e.id);
   }
-  return [...new Set(found)].slice(0, 200);
+  return [...new Set([...found, ...around])].slice(0, 200);
 }
 async function open(
   browser: Browser,
@@ -229,6 +235,56 @@ export function describe(
     ),
   ];
 }
+// The content of the page without the parts that every page shows.
+function mainText() {
+  const main = document.querySelector("main,[role=main]");
+  if (main instanceof HTMLElement) return main.innerText;
+  const around = [
+    ...document.querySelectorAll<HTMLElement>(
+      "nav,aside,body>header,body>footer,[role=navigation],[role=banner]",
+    ),
+  ].map((e) => e.innerText.trim());
+  return around.reduce(
+    (text, part) => (part ? text.replace(part, "") : text),
+    document.body.innerText,
+  );
+}
+// Names and titles in an answer. They stay in memory.
+async function valuesOf(read: Read, request: Request) {
+  const response = await request.response().catch(() => null);
+  let body: unknown = await response?.json().catch(() => undefined);
+  if (Array.isArray(body) && (read.input.trpc || read.input.graphql)) {
+    const names = read.input.trpc
+      ? procedures(new URL(request.url()), read.input.endpoint)
+      : (graphqlReads(request.postData())?.map((r) => r.name) ?? []);
+    const index = names.indexOf(read.label);
+    if (index >= 0) body = body[index];
+  }
+  const found: string[] = [];
+  let left = 5000;
+  (function collect(value: unknown) {
+    if (left-- <= 0 || found.length >= 300) return;
+    if (typeof value === "string") {
+      const text = value.trim();
+      if (text.length >= 4 && text.length <= 80 && /\p{L}{3}/u.test(text))
+        found.push(text);
+    } else if (value && typeof value === "object")
+      Object.values(value).forEach(collect);
+  })(body);
+  return found;
+}
+// /orders and orders.list or GET /api/orders.
+function namedAfter(read: Read, path: string) {
+  const words = (text: string) =>
+    text
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .toLowerCase()
+      .split(/[^\p{L}]+/u)
+      .filter((w) => w.length > 2 && w !== "api")
+      .map((w) => w.replace(/s$/, ""));
+  const own = new Set(words(path.split("?")[0]));
+  return words(read.label).some((w) => own.has(w));
+}
 // Learn what the page asks for and what it looks like once it has loaded.
 export async function discover(
   browser: Browser,
@@ -238,6 +294,12 @@ export async function discover(
     ready?: string;
     loading?: string;
     timeoutMs: number;
+    // Only this many requests get tested, so the page's own ones come first.
+    limit?: number;
+    // Another page, to tell those apart from what every page asks for.
+    other?: string;
+    // Requests that an earlier result covers stay covered.
+    keep?: (read: Read) => boolean;
   },
 ): Promise<Discovery> {
   const origin = new URL(project.origin).origin;
@@ -281,16 +343,52 @@ export async function discover(
       }
     }
     const reads = new Map<string, Read>();
-    for (const request of first.requests)
-      for (const read of describe(
+    const sources = new Map<Read, Request>();
+    const describeAll = (request: Request) =>
+      describe(
         request,
         origin,
         [...ignored].filter((k) => new URL(request.url()).searchParams.has(k)),
-      ))
-        if (!reads.has(read.id)) reads.set(read.id, read);
+      );
+    for (const request of first.requests)
+      for (const read of describeAll(request))
+        if (!reads.has(read.id)) {
+          reads.set(read.id, read);
+          sources.set(read, request);
+        }
+    let list = [...reads.values()];
+    if (input.limit !== undefined && list.length > input.limit) {
+      const elsewhere = await readsOf(input.other);
+      const text = await first.page.evaluate(mainText);
+      const scores = new Map<Read, number>();
+      for (const [read, request] of sources) {
+        read.shared = elsewhere?.has(read.id);
+        const values = await valuesOf(read, request);
+        scores.set(
+          read,
+          (input.keep?.(read) ? 20 : 0) +
+            (elsewhere && !read.shared ? 5 : 0) +
+            (values.some((v) => text.includes(v)) ? 4 : 0) +
+            (namedAfter(read, input.path) ? 2 : 0),
+        );
+      }
+      list = list.sort((a, b) => scores.get(b)! - scores.get(a)!);
+    }
+    async function readsOf(path?: string) {
+      if (!path) return;
+      const page = await open(browser, project, { ...input, path, ready: "" });
+      const at = new URL(page.page.url());
+      const found = page.requests.flatMap(describeAll).map((r) => r.id);
+      await page.close();
+      // A redirect back to this page would make its own requests look shared.
+      return at.pathname === new URL(input.path, origin).pathname ||
+        !found.length
+        ? undefined
+        : new Set(found);
+    }
     return {
       ready,
-      reads: [...reads.values()],
+      reads: list,
       modules: [...first.modules],
       notices: [...text.errors.slice(0, 20), ...text.loading],
     };

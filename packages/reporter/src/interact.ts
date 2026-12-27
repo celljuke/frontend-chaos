@@ -317,11 +317,21 @@ export function judgeClick(
         "The page shows new text that was not recognized as an error message",
       next: "Give its selector as the error marker.",
     };
-  return {
-    status: "broke",
-    reason: "The request failed, and the page showed no data and no error",
-    next: "Show a message with a way to try again when the request fails.",
-  };
+  return after.lines.some(
+    (line) =>
+      !known.has(same(line)) && !loaded.has(same(line)) && isEmptyState(line),
+  )
+    ? {
+        status: "broke",
+        reason:
+          "The request failed, and the page said that there is nothing to show",
+        next: "Show an error message with a way to try again instead of the empty state.",
+      }
+    : {
+        status: "broke",
+        reason: "The request failed, and the page showed no data and no error",
+        next: "Show a message with a way to try again when the request fails.",
+      };
 }
 export async function checkClick(
   browser: Browser,

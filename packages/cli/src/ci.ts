@@ -11,6 +11,7 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { gitRef } from "@frontend-chaos/core";
 import {
   annotations,
   compareVerify,
@@ -147,8 +148,8 @@ function verify(cli: string, args: string[]) {
 }
 // The commit that a pull request or a push is compared with.
 function findBase(name?: string) {
-  if (name && !/^\w[\w./-]*$/.test(name))
-    throw Error("Expected a branch name or commit");
+  if (name && !gitRef.test(name))
+    throw Error("Expected a branch name or commit, got " + name);
   // On GitHub a pull request is checked out merged into its target branch.
   const base = name
     ? git("merge-base", "HEAD", name)

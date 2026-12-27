@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
+import { gitRef } from "../../core/src/git-ref.js";
 
 const git = (...args: string[]) =>
   execFileSync("git", args, {
@@ -51,8 +52,8 @@ export function defaultBase() {
 export function readChange(ref?: string): Change {
   if (!attempt("rev-parse", "--is-inside-work-tree"))
     throw Error("Not a Git repository. Name the pages to check.");
-  if (ref !== undefined && !/^\w[\w./-]*$/.test(ref))
-    throw Error("Expected a branch name or commit");
+  if (ref !== undefined && !gitRef.test(ref))
+    throw Error("Expected a branch name or commit, got " + ref);
   const base = ref ? attempt("merge-base", "HEAD", ref) : defaultBase();
   if (ref && !base) throw Error("Unknown base " + ref);
   const names = [
@@ -84,12 +85,12 @@ const isSource = (file: string) =>
   /\.([cm]?[jt]sx?|vue|svelte|astro|css|scss|sass|less)$/i.test(file);
 
 type Route = { path: string; dynamic: boolean; page: boolean; dir: string };
-function frameworks() {
-  if (!existsSync("package.json"))
-    return { next: true, pages: true, kit: true };
+function frameworks(app: string) {
+  const manifest = posix.join(app, "package.json");
+  if (!existsSync(manifest)) return { next: true, pages: true, kit: true };
   let deps: Record<string, unknown> = {};
   try {
-    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+    const pkg = JSON.parse(readFileSync(manifest, "utf8"));
     deps = { ...pkg.dependencies, ...pkg.devDependencies };
   } catch {
     /* An unreadable manifest only loses route hints. */
@@ -150,11 +151,67 @@ export function matchesRoute(pattern: string, path: string) {
   return new RegExp("^" + (source || "/") + "$").test(value);
 }
 
-function importsOf(file: string, known: Set<string>) {
+type Package = { name?: string; dir: string; exports?: unknown };
+function readPackages(files: string[]): Package[] {
+  return files
+    .filter((f) => /(^|\/)package\.json$/.test(f))
+    .slice(0, 500)
+    .flatMap((f) => {
+      const dir = posix.dirname(f);
+      try {
+        const { name, exports } = JSON.parse(readFileSync(f, "utf8"));
+        return [{ name, dir, exports }];
+      } catch {
+        return [{ dir }];
+      }
+    })
+    .sort((a, b) => b.dir.length - a.dir.length);
+}
+const within = (dir: string, file: string) =>
+  dir === "." || file.startsWith(dir + "/");
+// Where another package of the same repository keeps what is imported from it.
+function packageFiles(name: string, packages: Package[]) {
+  const pkg = packages.find(
+    (p) => p.name && (name === p.name || name.startsWith(p.name + "/")),
+  );
+  if (!pkg) return [];
+  const rest = name.slice(pkg.name!.length + 1);
+  const targets: string[] = [];
+  const collect = (value: unknown, star = "") => {
+    if (typeof value === "string") targets.push(value.replaceAll("*", star));
+    else if (value && typeof value === "object")
+      for (const v of Object.values(value)) collect(v, star);
+  };
+  const { exports } = pkg;
+  if (exports && typeof exports === "object") {
+    const wanted = rest ? "./" + rest : ".";
+    for (const [key, value] of Object.entries(exports)) {
+      const [start, end] = key.split("*");
+      if (key === wanted) collect(value);
+      else if (
+        end !== undefined &&
+        wanted.length >= start.length + end.length &&
+        wanted.startsWith(start) &&
+        wanted.endsWith(end)
+      )
+        collect(value, wanted.slice(start.length, wanted.length - end.length));
+    }
+  } else if (!rest) collect(exports);
+  return [...targets, ...(rest ? ["src/" + rest, rest] : ["src", "."])].map(
+    (f) => posix.join(pkg.dir, f),
+  );
+}
+
+function importsOf(file: string, known: Set<string>, packages: Package[]) {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile() || stat.size > 400000) return [];
   const text = readFileSync(file, "utf8");
   const found: string[] = [];
+  // An alias such as @/ starts at the package that the file belongs to.
+  const home = packages.find((p) => within(p.dir, file))?.dir ?? ".";
+  const local = (roots: string[]) => [
+    ...new Set([...roots.map((r) => posix.join(home, r)), ...roots]),
+  ];
   for (const [, spec] of text.matchAll(
     /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|@(?:import|use|forward)\s+(?:url\()?)["']([^"'\n]{1,300})["']/g,
   )) {
@@ -162,15 +219,16 @@ function importsOf(file: string, known: Set<string>) {
     const roots = name.startsWith(".")
       ? [posix.join(posix.dirname(file), name)]
       : /^(@|~|\$lib|#)\//.test(name)
-        ? [
+        ? local([
             ...(name.startsWith("$lib/") ? ["src/lib/" + name.slice(5)] : []),
             ...["src/", "", "app/"].map(
               (r) => r + name.replace(/^[^/]*\//, ""),
             ),
-          ]
-        : /^[\w-]+\//.test(name)
-          ? ["src/" + name, name]
-          : [];
+          ])
+        : [
+            ...packageFiles(name, packages),
+            ...(/^[\w-]+\//.test(name) ? local(["src/" + name, name]) : []),
+          ];
     search: for (const root of roots)
       for (const base of [root, root.replace(/\.[cm]?jsx?$/, "")])
         for (const end of [
@@ -195,21 +253,33 @@ export type PageMap = {
   // Changed, but not something a page renders.
   ignored: string[];
 };
-export function mapPages(changed: string[]): PageMap {
-  const files = [
+// The app can be a folder of a larger repository, as named in the config file.
+export function mapPages(changed: string[], folder = "."): PageMap {
+  const app = posix.join(folder.replaceAll("\\", "/"), ".").replace(/\/$/, "");
+  const all = [
     ...new Set([
       ...list("ls-files", "-z"),
       ...list("ls-files", "--others", "--exclude-standard", "-z"),
     ]),
-  ].filter(isSource);
+  ];
+  const packages = readPackages(all);
+  // Keep the files of the app itself if a large repository exceeds the limit.
+  const files = all
+    .filter(isSource)
+    .sort((a, b) => Number(within(app, b)) - Number(within(app, a)));
   const known = new Set(files.slice(0, 8000));
-  const use = frameworks();
+  const use = frameworks(app);
+  const routeIn = (file: string) => {
+    if (!within(app, file)) return;
+    const route = routeOf(app === "." ? file : file.slice(app.length + 1), use);
+    return route && { ...route, dir: posix.dirname(file) };
+  };
   const importers = new Map<string, string[]>();
   for (const f of known)
-    for (const target of importsOf(f, known))
+    for (const target of importsOf(f, known, packages))
       importers.set(target, [...(importers.get(target) ?? []), f]);
   const routes = [...known].flatMap((f) => {
-    const route = routeOf(f, use);
+    const route = routeIn(f);
     return route ? [route] : [];
   });
   const real = routes.filter((r) => r.page);
@@ -245,7 +315,7 @@ export function mapPages(changed: string[]): PageMap {
       queue = [file],
       found = new Map<string, Route>();
     for (const next of queue) {
-      const own = routeOf(next, use);
+      const own = routeIn(next);
       const route = own && resolve(own);
       if (route) {
         found.set(route.path, route);

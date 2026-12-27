@@ -116,6 +116,7 @@ Scans cover layout, controls and failed page data. `verify` also tries simple fo
 - **It tests in Chromium unless you choose another browser.** Add `--browser=firefox` or `--browser=webkit` to repeat the checks there. Controls inside iframes from other sites are not measured.
 - **It misses bugs.** Our [benchmark](https://github.com/celljuke/frontend-chaos/tree/main/benchmark) has 36 planted bugs and lists the ones we do not catch. On 24 bugs from other projects, an agent [found 11 with Frontend Chaos and all 24 with IronBee or Playwright MCP](https://github.com/celljuke/frontend-chaos/blob/main/benchmark/fresh-results.md).
 - **Images can reach your AI provider.** When an agent runs a scan, it receives close-ups of confirmed defects. Emails, card numbers and tokens are masked, but names are not. Set `screenshots: "off"` to keep [all images](https://github.com/celljuke/frontend-chaos/blob/main/docs/screenshots.md) from being taken.
+- **Page text can reach it too.** When an agent uses a page step by step, it receives the page's text with the same masking. This is off for signed-in pages. Set `pageText: "off"` to [turn it off everywhere](https://github.com/celljuke/frontend-chaos/blob/main/docs/screenshots.md#page-text).
 
 ## Documentation
 

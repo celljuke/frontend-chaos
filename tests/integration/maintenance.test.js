@@ -79,7 +79,8 @@ test("doctor detects old copies, preview preserves them and update is idempotent
         "graphql (named query, sent as GET or POST)",
         "graphql (named GET operation)",
       )
-      .replace(/ The check named fails-[^\n]*? and scan again\./, "");
+      .replace(/ The check named fails-[^\n]*? and scan again\./, "")
+      .replace(/To look for bugs by hand,[^\n]*\n\n/, "");
   const legacy = previous(current);
   write(skill, legacy);
   write(alias, previous(shortcut));

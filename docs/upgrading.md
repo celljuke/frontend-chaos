@@ -11,6 +11,10 @@ Run `npx frontend-chaos update` after installing, then restart your agent. The n
 - **Empty while loading.** `verify` holds the data and reports a page that says there is nothing to show before the answer arrives.
 - **Mouse only.** `verify` reports something that reacts to a click but cannot be reached with the keyboard.
 - **Closed web components.** Their controls are measured too. `scan` can report a confirmed defect there and exit with 1.
+- **Agents can use a page step by step.** `chaos_step` can now scroll, drag, hold Shift during a click and type where the focus is. It returns the text of the page or what changed, with emails, card numbers and tokens masked. This text goes to your AI provider. It is off for signed-in pages, and `pageText: "off"` turns it off everywhere. See [Page text](screenshots.md#page-text).
+- **Made-up answers in sessions.** Undeclared saves in `chaos_start_session` get a success that repeats what was sent, and questions such as “Are you sure?” are accepted. Both were refused before. Scenarios keep refusing them unless you set `writes` or `dialogs`. Nothing reaches your server.
+- **Session results.** `chaos_start_session`, `chaos_step`, `chaos_hold_response`, `chaos_release_response` and `chaos_inject_failure` return an object with the request states under `requests`. They returned a list before.
+- **Choosing an option.** The `select` step focuses the field first, as a person would.
 - **Longer runs.** Each button that changes something opens the page at least one more time, up to six buttons on a page. Use `--no-clicks` to turn them off.
 
 ## 1.6.0

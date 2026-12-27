@@ -81,9 +81,19 @@ export const feed = z.strictObject({
   intervalMs: ms.default(15),
   interrupt: z.boolean().default(false),
 });
+const offset = z.number().int().min(-20000).max(20000);
 export const action = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("fill"), ...selector, value: z.string() }),
-  z.strictObject({ op: z.literal("click"), ...selector }),
+  z.strictObject({
+    op: z.literal("click"),
+    ...selector,
+    // Keys held during the click, such as Shift to select a range.
+    modifiers: z
+      .array(z.enum(["Shift", "Alt", "ControlOrMeta"]))
+      .min(1)
+      .max(3)
+      .optional(),
+  }),
   // Two real clicks without waiting, so a control that locks itself is handled.
   z.strictObject({ op: z.literal("doubleClick"), ...selector }),
   z.strictObject({ op: z.literal("hover"), ...selector }),
@@ -114,7 +124,30 @@ export const action = z.discriminatedUnion("op", [
     bytes: z.number().int().min(0).max(10485760),
     mime: str.default("text/plain"),
   }),
-  z.strictObject({ op: z.literal("press"), ...selector, key: str }),
+  // Without a selector the key goes to whatever has the focus.
+  z.strictObject({
+    op: z.literal("press"),
+    selector: str.optional(),
+    key: str,
+  }),
+  // Unlike fill, this never moves the focus. Text goes where a user would type.
+  z.strictObject({ op: z.literal("type"), text: z.string().min(1).max(2048) }),
+  z
+    .strictObject({
+      op: z.literal("scroll"),
+      ...selector,
+      x: offset.default(0),
+      y: offset.default(0),
+    })
+    .refine((s) => s.x || s.y, "scroll needs x or y"),
+  z
+    .strictObject({
+      op: z.literal("drag"),
+      ...selector,
+      to: str.optional(),
+      by: z.strictObject({ x: offset, y: offset }).optional(),
+    })
+    .refine((s) => !s.to !== !s.by, "drag needs either to or by"),
 ]);
 export const assertion = z.union([
   z.strictObject({
@@ -158,8 +191,13 @@ export const schema = z.strictObject({
   expect: assertion,
   mask: z.array(str).default([]),
   files: z.array(str).default([]),
-  // Leave this absent by default so saved scenario fingerprints stay valid.
+  // Leave these absent by default so saved scenario fingerprints stay valid.
   strict: z.boolean().optional(),
+  // Answer undeclared saves with a made-up success that repeats what was sent.
+  // They are blocked otherwise. Neither choice reaches the server.
+  writes: z.enum(["block", "echo"]).optional(),
+  // What to answer when the page asks, such as "Are you sure?".
+  dialogs: z.enum(["dismiss", "accept"]).optional(),
 });
 export function parseScenario(input: unknown) {
   const plan = schema.parse(input);

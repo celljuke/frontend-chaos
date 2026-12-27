@@ -8,6 +8,8 @@ export function readable(plan: Scenario) {
   if (
     !("text" in plan.expect) ||
     plan.strict ||
+    plan.writes === "echo" ||
+    plan.dialogs === "accept" ||
     plan.steps.some((s) => s.op === "wait" && s.text === undefined) ||
     plan.sockets.length ||
     plan.streams.length ||
@@ -28,10 +30,20 @@ export function readable(plan: Scenario) {
   const steps: string[] = [];
   for (const step of plan.steps) {
     const loc =
-      "selector" in step ? "page.locator(" + literal(step.selector) + ")" : "";
+      "selector" in step && step.selector
+        ? "page.locator(" + literal(step.selector) + ")"
+        : "";
     switch (step.op) {
       case "click":
-        steps.push("await " + loc + ".click();");
+        steps.push(
+          "await " +
+            loc +
+            ".click(" +
+            (step.modifiers
+              ? "{ modifiers: " + literal(step.modifiers) + " }"
+              : "") +
+            ");",
+        );
         break;
       case "doubleClick":
         steps.push("await " + loc + ".dblclick();");
@@ -41,11 +53,21 @@ export function readable(plan: Scenario) {
         break;
       case "select":
         steps.push(
+          "await " + loc + ".focus();",
           "await " + loc + ".selectOption(" + literal(step.value) + ");",
         );
         break;
       case "press":
-        steps.push("await " + loc + ".press(" + literal(step.key) + ");");
+        steps.push(
+          "await " +
+            (loc || "page.keyboard") +
+            ".press(" +
+            literal(step.key) +
+            ");",
+        );
+        break;
+      case "type":
+        steps.push("await page.keyboard.type(" + literal(step.text) + ");");
         break;
       case "fill":
         steps.push("await " + loc + ".fill(" + literal(step.value) + ");");

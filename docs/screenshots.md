@@ -18,9 +18,21 @@ Choose what to keep with `screenshots` in `frontend-chaos.config.ts`, then resta
 
 **Private text is masked first.** Form fields, avatars and email links were already covered. Email addresses, card numbers, formatted phone numbers, access tokens, labeled passwords and long opaque identifiers are now covered wherever they appear as page text. If text keeps changing and cannot be masked, no image is saved.
 
-Masking has limits. It cannot recognize names, postal addresses or account balances. It cannot read text inside images, canvas, CSS content or closed shadow DOM. Add `data-chaos-private` to those elements, or pass `--mask=SELECTOR`. Masks apply to images only, not to the text in reports. Use synthetic data.
+Masking has limits. It cannot recognize names, postal addresses or account balances. It cannot read text inside images, canvas, CSS content or closed shadow DOM. Add `data-chaos-private` to those elements, or pass `--mask=SELECTOR`. Masks apply to images and to [page text](#page-text), not to the text in reports. Use synthetic data.
 
 A plan saved before 1.3.0 may contain `"screenshot": false`. That still means no images. Remove the line to use the project setting.
+
+## Page text
+
+When your agent uses a page step by step with `chaos_start_session`, each step returns the text of the page or what changed in it. Your agent's AI provider receives this text. Scans and `verify` do not send it.
+
+Password, one-time code and card fields are hidden, and so is everything inside `[data-chaos-private]` or a selector listed under `mask` in the plan. Email addresses, card numbers, formatted phone numbers and access tokens are hidden as well. Names, postal addresses and balances are not recognized. Requests are listed with their method and path only.
+
+| `pageText` | What your agent receives |
+| --- | --- |
+| Not set | Page text, unless `storageState` is set. Signed-in pages can show real data |
+| `"on"` | Page text, also on signed-in pages |
+| `"off"` | No page text, messages or errors. Only request states and how far the page scrolled |
 
 ## What a control name can contain
 

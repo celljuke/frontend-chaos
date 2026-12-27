@@ -44,6 +44,9 @@ const schema = z.strictObject({
     .optional(),
   // Which checks keep an image. "off" wins over every flag and agent request.
   screenshots: z.enum(["failures", "all", "off"]).optional(),
+  // Whether an agent gets the text of the page after each step of a session.
+  // On unless storageState is set, because signed-in pages can show real data.
+  pageText: z.enum(["on", "off"]).optional(),
 });
 export type ProjectConfig = z.infer<typeof schema>;
 
@@ -66,7 +69,7 @@ export function readProject(): ProjectConfig | undefined {
     throw Error(
       "Invalid " +
         configFile +
-        " (expected origin, optional app, startPath, caFile, storageState, nextDebug, allowOrigins, postReads, ignoreBlocked and screenshots)",
+        " (expected origin, optional app, startPath, caFile, storageState, nextDebug, allowOrigins, postReads, ignoreBlocked, screenshots and pageText)",
     );
   return detectNext(result.data);
 }

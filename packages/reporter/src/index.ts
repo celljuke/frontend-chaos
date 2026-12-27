@@ -281,6 +281,7 @@ export {
   scanProject,
   type ProgressHandler,
 } from "./scan.js";
+export { hidePrivate } from "./privacy.js";
 export { readableScan } from "./scan-report.js";
 export { compareRow } from "./diagnosis.js";
 

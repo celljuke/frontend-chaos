@@ -2,6 +2,13 @@
 
 Upgrade with `npx frontend-chaos@latest update --latest`, then restart your agent. These versions changed some results. [Release notes](https://github.com/celljuke/frontend-chaos/releases) cover the rest.
 
+## 1.6.6
+
+Run `npx frontend-chaos update` after installing, then restart your agent.
+
+- **Failures that look like an empty list.** A tab or menu that says “Nothing to display” both when its request works and when it fails was PASSED. It is now LOOK AT, because nobody can tell a failure from an empty list there.
+- **Counts that fall to 0.** If a page shows “0 files” after a failed request and “3 files” otherwise, this was PASSED. It is now reported for pages and for clicks. A page that was PASS can become INCOMPLETE because of this.
+
 ## 1.6.5
 
 Run `npx frontend-chaos update` after installing, then restart your agent.

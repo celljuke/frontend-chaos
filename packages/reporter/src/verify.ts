@@ -1851,7 +1851,9 @@ export function judgeRead(
       case "silent":
         return soften({
           status: "not-checked",
-          reason: "The request failed, and no error message was found",
+          reason: failure.zero
+            ? "The request failed, and the page showed 0 where it usually shows another number, without an error message"
+            : "The request failed, and no error message was found",
           next: "Show a message. If it already does, give its selector as the error marker. If users do not need to know, list the request under optionalReads.",
         });
       case "error-shown":

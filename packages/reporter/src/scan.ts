@@ -726,8 +726,9 @@ export function judgeFailure(
   if (failure.data === "partly")
     return {
       status: "review",
-      detail:
-        "Some content is missing after the request kept failing, and no error message was found.",
+      detail: failure.zero
+        ? "The page showed 0 where a normal load shows another number after the request kept failing, and no error message was found."
+        : "Some content is missing after the request kept failing, and no error message was found.",
     };
   if (failure.unclear)
     return {

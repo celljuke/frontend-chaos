@@ -21,6 +21,7 @@ import { createLocalPage, type ProjectConfig } from "./project.js";
 import {
   addCounts,
   countLines,
+  fellToZero,
   noticeLines,
   pageText,
   same,
@@ -334,7 +335,23 @@ export function judgeClick(
     return unsure(
       "The click showed nothing new even when its request worked, so it is not clear what a failure hides",
     );
-  if (!missing) return { status: "passed" };
+  if (fellToZero(good.lines, after.lines))
+    return {
+      status: "broke",
+      reason:
+        "The request failed, and the page showed 0 where it usually shows another number, without an error message",
+      next: "Show an error message with a way to try again instead of a count of 0.",
+    };
+  if (!missing)
+    // Without data, the page cannot show whether it hides the failure.
+    return added.some((line) => isEmptyState(line) && now.has(line))
+      ? {
+          status: "look-at",
+          reason:
+            "After the request failed, the page said that there is nothing to show, the same as when the request works. A person cannot tell a failure from an empty list",
+          next: "Show an error message when the request fails. If the page already does, test it with data.",
+        }
+      : { status: "passed" };
   if (
     !explicit &&
     after.lines.some(

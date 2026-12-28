@@ -1,5 +1,6 @@
 // The same problem must be found in every run, also when the page is slow.
 import { expect, test } from "vitest";
+import { fellToZero } from "../../dist/packages/reporter/src/recovery.js";
 import { setup } from "../helpers/verify.js";
 
 // The page starts late, and its list needs an answer from another request.
@@ -154,5 +155,52 @@ let on; f.onsubmit = (e) => { e.preventDefault(); if (on) return; on = true; set
   expect(mixed.find("form-1")).toMatchObject({
     status: "look-at",
     reason: expect.stringContaining("not tested"),
+  });
+}, 120000);
+
+test("a count that falls to 0 is told apart from other numbers", () => {
+  expect(fellToZero(["3 files"], ["0 files"])).toBe(true);
+  expect(fellToZero(["12"], ["0"])).toBe(true);
+  expect(fellToZero(["2 of 5 done"], ["2 of 0 done"])).toBe(true);
+  for (const [good, after] of [
+    ["3 files", "4 files"],
+    ["0 files", "0 files"],
+    ["0 of 5 done", "0 of 6 done"],
+    ["Updated 2 minutes ago", "Updated 0 minutes ago"],
+    ["at 10:05", "at 10:00"],
+    ["Version 1.2", "Version 1.0"],
+    ["Rate 3", "Price 0"],
+  ])
+    expect(fellToZero([good], [after]), good).toBe(false);
+});
+
+test("a failure that looks like an empty list never passes", async (t) => {
+  const load = (ok, bad) =>
+    `fetch("/api/files").then((r) => { if (!r.ok) throw 1; slot.innerHTML = "${ok}"; }).catch(() => { slot.innerHTML = "${bad}"; });`;
+  const tab = (ok, bad) => `<h1>Alert</h1><div role="tablist">
+<button role="tab" aria-selected="true">Details</button><button role="tab" aria-selected="false" id="b">Files</button></div><div id="slot"></div><script>b.onclick = () => { ${load(ok, bad)} };</script>`;
+  const nothing = "<h2>Files</h2><p>Nothing to display</p>";
+  const error = "<p role='alert'>Could not load the files</p>";
+  const { verify } = await setup(t, {
+    "/empty": tab(nothing, nothing),
+    "/told": tab(nothing, error),
+    "/zero": tab("<p>3 files</p>", "<p>0 files</p>"),
+    "/page": `<h1>Files</h1><button>Go</button><div id="slot"></div><script>${load("<p>3 files</p>", "<p>0 files</p>")}</script>`,
+  });
+  const [empty, told, zero, page] = await Promise.all(
+    ["/empty", "/told", "/zero", "/page"].map((p) => verify(p, "--strict")),
+  );
+  expect(empty.find("#click-")).toMatchObject({
+    status: "look-at",
+    reason: expect.stringContaining("the same as when the request works"),
+  });
+  expect(told.find("#click-")).toMatchObject({ status: "passed" });
+  expect(zero.find("#click-")).toMatchObject({
+    status: "broke",
+    reason: expect.stringContaining("showed 0"),
+  });
+  expect(page.find("#failed-")).toMatchObject({
+    status: "not-checked",
+    reason: expect.stringContaining("showed 0"),
   });
 }, 120000);

@@ -23,6 +23,8 @@ export type FailureUi = {
   defect?: boolean;
   // The failing page shows an empty state that a normal load does not show.
   saysEmpty?: boolean;
+  // It shows a 0 where a normal load shows another number.
+  zero?: boolean;
   // The start of the error message, without private text.
   message?: string;
   // Other requests in the same batch that had to fail with it.
@@ -99,6 +101,33 @@ export function pageText(loading: string): PageText {
 export const busySelector = '[aria-busy="true"],[role="progressbar"]';
 // Counters and times change on every load.
 export const same = (line: string) => line.toLowerCase().replace(/\d+/g, "#");
+const timeUnit =
+  /\b(?:ago|ms|s|m|h|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?)\b/i;
+// A count of 0 looks like an empty list. "0 files" instead of "3 files" says
+// something wrong, and comparing lines without their numbers does not see it.
+export function fellToZero(good: string[], after: string[]) {
+  const usual = new Set(good);
+  const counted = new Set(
+    good
+      .filter((line) => /[1-9]/.test(line))
+      .flatMap((line) =>
+        // One entry for each number, with only that one left out.
+        [...line.matchAll(/\d+/g)]
+          .filter((m) => Number(m[0]) > 0)
+          .map((m) => same(line) + " " + place(line, m.index)),
+      ),
+  );
+  return after.some(
+    (line) =>
+      !usual.has(line) &&
+      !timeUnit.test(line) &&
+      [...line.matchAll(/(?<![\d:.,/-])0(?![\d:/-]|[.,]\d)/g)].some((m) =>
+        counted.has(same(line) + " " + place(line, m.index)),
+      ),
+  );
+}
+const place = (line: string, index: number) =>
+  line.slice(0, index).match(/\d+/g)?.length ?? 0;
 // Decide what a failing page is missing. An unknown language or wording must
 // not turn into a confirmed defect.
 export function compareLoads(
@@ -106,26 +135,32 @@ export function compareLoads(
   failing: PageText,
   readyGone: boolean,
   explicit: boolean,
-): Pick<FailureUi, "data" | "readyGone" | "unclear" | "empty" | "saysEmpty"> {
+): Pick<
+  FailureUi,
+  "data" | "readyGone" | "unclear" | "empty" | "saysEmpty" | "zero"
+> {
   const before = new Set(good.lines.map(same)),
     after = new Set(failing.lines.map(same));
   const lost = [...before].filter((line) => !after.has(line));
-  const varying = new Set([
-    ...(good.varying?.map(same) ?? []),
-    ...(good.own?.keys() ?? []),
-  ]);
+  const changing = new Set(good.varying?.map(same));
+  const varying = new Set([...changing, ...(good.own?.keys() ?? [])]);
   const added = failing.lines.filter(
     (line) => !before.has(same(line)) && !varying.has(same(line)),
   );
   const media = good.media - failing.media;
+  const zero = fellToZero(
+    good.lines,
+    failing.lines.filter((line) => !changing.has(same(line))),
+  );
   return {
     readyGone,
+    ...(zero ? { zero } : {}),
     data:
       readyGone ||
       lost.length >= 3 ||
       (lost.length && lost.length >= before.size * 0.2)
         ? "missing"
-        : lost.length || media > 0
+        : lost.length || media > 0 || zero
           ? "partly"
           : "kept",
     unclear:

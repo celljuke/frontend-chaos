@@ -8,7 +8,7 @@ Frontend Chaos opens your local app in a real browser and breaks things on purpo
 
 Use it from the terminal, or let Claude Code, Cursor or Codex run it. It runs on your machine and needs no account or API key.
 
-[![Frontend Chaos finds a Menu button covering Change status, then passes after the fix](https://raw.githubusercontent.com/celljuke/frontend-chaos/main/docs/images/demo.gif)](https://github.com/celljuke/frontend-chaos/releases/download/v1.4.0/frontend-chaos-demo.mp4)
+<a href="https://github.com/celljuke/frontend-chaos/releases/download/v1.6.6/frontend-chaos-demo.mp4"><img src="https://raw.githubusercontent.com/celljuke/frontend-chaos/main/docs/images/demo.gif" width="480" alt="An orders page goes blank when a request fails. In a chat, Frontend Chaos reports FAIL, the agent adds an error message, and the same checks pass"></a>
 
 ## See it catch a bug
 
@@ -19,7 +19,7 @@ npx playwright@1.66.1 install chromium
 npx frontend-chaos demo
 ```
 
-To see a covered button like the one above, start the demo pages.
+To see a different bug, a button that something else covers, start the demo pages.
 
 ```sh
 npx frontend-chaos serve

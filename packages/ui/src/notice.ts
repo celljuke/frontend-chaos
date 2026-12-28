@@ -41,6 +41,10 @@ const strong =
 const weak = /\b(try again|retry|reload|oops|sorry)\b/i;
 const emptyState =
   /^(no|none|nothing|empty)\b|\b(no|nothing|not|empty)\b.*\b(found|yet|available|results?|data|items?|match\w*)\b|^all (clear|caught up)\b/i;
+// "There is no observable to display" or "There are no comments". One missing
+// thing, as in "There is no answer from the server", can be a failure.
+const thereIsNone =
+  /^there(?:['’]s| (?:is|are|was|were))(?: currently)? (?:no|nothing)\b.*\bto (?:display|show|see|list|view|review)\b|^there (?:are|were)(?: currently)? no (?!.*\b(?:servers?|connections?|networks?|internet|responses?|answers?|access|permissions?|rights|longer)\b)/i;
 
 export function readNotice(line: string): Notice {
   const rest = line.replace(nothingFailed, " ").replace(notAny, " ");
@@ -48,7 +52,12 @@ export function readNotice(line: string): Notice {
   const searched = notFound.test(rest);
   const claim = searched ? rest.replace(notFound, " ") : rest;
   const count = zeroCount.test(claim);
-  const empty = negated || searched || count || emptyState.test(line);
+  const empty =
+    negated ||
+    searched ||
+    count ||
+    emptyState.test(line) ||
+    thereIsNone.test(line);
   if (count) return { error: "weak", empty };
   if (strong.test(claim)) return { error: "strong", empty };
   if (searched || weak.test(claim)) return { error: "weak", empty };

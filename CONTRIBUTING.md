@@ -1,6 +1,10 @@
 # Contributing
 
+Ask setup questions in [GitHub issues](https://github.com/celljuke/frontend-chaos/issues). Use [private reporting](SECURITY.md) for security concerns. Read the [code of conduct](CODE_OF_CONDUCT.md) before participating.
+
 Run `pnpm build`, `pnpm typecheck`, `pnpm test`, `bash tests/smoke.sh` and `pnpm run repeat` (50 runs per search implementation). Use port 4173 for the smoke checks. Submit a minimal synthetic case and a passing control. [MIT](LICENSE).
+
+See the [reproducibility guide](docs/reproducibility.md) for the baseline and release checks.
 
 ## Run from a checkout
 
@@ -8,8 +12,10 @@ Run `pnpm build`, `pnpm typecheck`, `pnpm test`, `bash tests/smoke.sh` and `pnpm
 git clone https://github.com/celljuke/frontend-chaos.git
 cd frontend-chaos
 corepack enable
+# Use Node 22.13+ and pnpm 10.5.2
 pnpm install --frozen-lockfile
 pnpm exec playwright install chromium
+pnpm run preflight
 pnpm run demo
 ```
 
@@ -60,3 +66,21 @@ node src/cli.js run skills/frontend-chaos/scenarios/race-fixed.json http://local
 ```
 
 Playwright supplies both search responses. London must remain visible after Paris arrives. The Next.js and Vue files are component examples and require their own framework development server.
+
+## Independent review
+
+Use the [contributor walkthrough](audit/walkthrough.md) to check these instructions from a clean checkout.
+
+## First contribution
+
+Try validating a fixture after building with `node src/cli.js check skills/frontend-chaos/scenarios/race-fixed.json`. Compare its expected selector with race-broken.json. Validation checks the input. Running the browser checks the behavior.
+
+### Five-minute exercise after installation
+
+1. Copy race-fixed.json to a temporary file outside the bundled scenarios. Change only the final expected selector from `#fixed` to `#broken`.
+2. Validate both files with `node src/cli.js check FILE`. Both inputs should be valid. Compare them with the [bundled broken case](skills/frontend-chaos/scenarios/race-broken.json) and [passing control](skills/frontend-chaos/scenarios/race-fixed.json).
+3. With the playground running, use `node src/cli.js run FILE http://127.0.0.1:4173`. The copy should report Paris and exit 1. The original should report London and exit 0. An exit of 2 means verification could not complete.
+
+Choose a [starter task](.github/starter-issues.md). Good first tasks include improving replay instructions, adding a synthetic broken/fixed fixture pair or writing a small reader for a sanitized result. Open an issue describing the gap before a large change. Keep discussions focused on behavior, treat contributors respectfully and flag harassment to a maintainer privately.
+
+Read the [roadmap](ROADMAP.md), [decision process](GOVERNANCE.md), [maintainer list](MAINTAINERS.md), [security guidance](SECURITY.md) and [release checklist](docs/releases.md). Use the behavior proposal template for public format changes.

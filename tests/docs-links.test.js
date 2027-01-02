@@ -6,6 +6,15 @@ import { slugger } from "../apps/docs/slug.mjs";
 const pages = [
   "README.md",
   "CONTRIBUTING.md",
+  "GOVERNANCE.md",
+  "CHARTER.md",
+  "CODE_OF_CONDUCT.md",
+  "audit/README.md",
+  "audit/walkthrough.md",
+  ".github/starter-issues.md",
+  "MAINTAINERS.md",
+  "ROADMAP.md",
+  "SECURITY.md",
   "apps/docs/PLAN.md",
   ...readdirSync("docs")
     .filter((name) => name.endsWith(".md"))

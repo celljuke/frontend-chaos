@@ -1,5 +1,21 @@
 import { build } from "esbuild";
 import { cpSync, chmodSync } from "node:fs";
+
+// Use the actual bundle graph, including tree shaking, for release review.
+async function bundle(options) {
+  const audit = process.env.FC_AUDIT_BUNDLES === "1";
+  const result = await build({ ...options, metafile: audit });
+  if (!audit) return;
+  for (const [file, output] of Object.entries(result.metafile.outputs)) {
+    const thirdParty = Object.entries(output.inputs)
+      .filter(
+        ([path, input]) =>
+          path.includes("node_modules/") && input.bytesInOutput > 0,
+      )
+      .map(([path]) => path);
+    console.log(JSON.stringify({ file, thirdParty }));
+  }
+}
 import "../apps/docs/build.mjs";
 cpSync("tests/fixtures/fixture.html", "dist/apps/playground/fixture.html");
 for (const asset of [
@@ -10,7 +26,7 @@ for (const asset of [
 ]) {
   cpSync("apps/" + asset, "dist/apps/" + asset);
 }
-await build({
+await bundle({
   entryPoints: ["apps/extension/popup.ts"],
   outfile: "dist/apps/extension/popup.js",
   bundle: true,
@@ -18,7 +34,7 @@ await build({
   target: "es2022",
   tsconfig: "tsconfig.json",
 });
-await build({
+await bundle({
   entryPoints: ["packages/playwright/src/runtime.ts"],
   outfile: "dist/standalone.mjs",
   bundle: true,

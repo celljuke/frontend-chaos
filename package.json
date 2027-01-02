@@ -30,6 +30,7 @@
   },
   "scripts": {
     "build": "tsc && tsc-alias && node scripts/assets.mjs",
+    "preflight": "node scripts/preflight.mjs",
     "typecheck": "tsc --noEmit && tsc --ignoreConfig --noEmit --module nodenext --types node --strict --target es2022 tests/api.ts tests/core.test.ts",
     "test": "pnpm build && vitest run",
     "demo": "node src/cli.js demo",
